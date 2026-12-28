@@ -369,6 +369,9 @@ namespace
         static constexpr char ascii_marker[] = "bridge_holder chosen";
         if (!bytes_contain(bytes, reinterpret_cast<const std::uint8_t*>(ascii_marker), sizeof(ascii_marker) - 1))
             return false;
+        static constexpr char build_marker[] = "noop-render-diag2";
+        if (!bytes_contain(bytes, reinterpret_cast<const std::uint8_t*>(build_marker), sizeof(build_marker) - 1))
+            return false;
         std::vector<std::uint8_t> wide_marker;
         for (const wchar_t c : std::wstring(L"skeet-debug.log")) {
             wide_marker.push_back(static_cast<std::uint8_t>(c));
