@@ -354,6 +354,72 @@ namespace
     // those markers are absent, this is a stale/non-diagnostic skeet.dll
     // (usually an old loader exe downloading from the wrong branch) and no
     // log will ever appear: refuse to inject blind.
+    // Expected sha256 of the DLL build this loader pairs with (rebuilt
+    // together with every diagnostic DLL). raw.githubusercontent.com is
+    // CDN-cached per URL and ignores both Cache-Control request headers
+    // and query-string cache-busters in practice, so freshness is proven
+    // by content hash, not by which copy the edge happened to serve.
+    static constexpr char kExpectedDllSha256[] =
+        "4bb2273cd4b74cfcebb7707b6cf68b0e1249e516abb6cce3a3503b545b21bb3d";
+
+    struct Sha256Hasher {
+        std::uint32_t h[8]{0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+                           0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+        static std::uint32_t rotr(std::uint32_t x, int n) { return (x >> n) | (x << (32 - n)); }
+        void block(const std::uint8_t* data) {
+            static constexpr std::uint32_t K[64] = {
+                0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+                0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+                0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+                0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+                0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+                0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+                0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+                0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
+            std::uint32_t w[64];
+            for (int i = 0; i < 16; ++i)
+                w[i] = (std::uint32_t(data[i * 4]) << 24) | (std::uint32_t(data[i * 4 + 1]) << 16) |
+                       (std::uint32_t(data[i * 4 + 2]) << 8) | data[i * 4 + 3];
+            for (int i = 16; i < 64; ++i) {
+                const std::uint32_t s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+                const std::uint32_t s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+                w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+            }
+            std::uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+            for (int i = 0; i < 64; ++i) {
+                const std::uint32_t s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+                const std::uint32_t ch = (e & f) ^ (~e & g);
+                const std::uint32_t t1 = hh + s1 + ch + K[i] + w[i];
+                const std::uint32_t s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+                const std::uint32_t mj = (a & b) ^ (a & c) ^ (b & c);
+                const std::uint32_t t2 = s0 + mj;
+                hh = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2;
+            }
+            h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+        }
+        std::string hex(const std::uint8_t* data, std::size_t length) {
+            std::vector<std::uint8_t> msg(data, data + length);
+            const std::uint64_t bits = std::uint64_t(length) * 8;
+            msg.push_back(0x80);
+            while (msg.size() % 64 != 56) msg.push_back(0);
+            for (int i = 7; i >= 0; --i) msg.push_back(std::uint8_t(bits >> (i * 8)));
+            for (std::size_t i = 0; i < msg.size(); i += 64) block(msg.data() + i);
+            char buf[9];
+            std::string out;
+            for (int i = 0; i < 8; ++i) {
+                std::snprintf(buf, sizeof(buf), "%08x", h[i]);
+                out += buf;
+            }
+            return out;
+        }
+    };
+
+    std::string sha256_hex(const std::vector<std::uint8_t>& bytes)
+    {
+        Sha256Hasher hasher;
+        return hasher.hex(bytes.data(), bytes.size());
+    }
+
     bool dll_has_diagnostic_markers(const std::wstring& path)
     {
         HANDLE file = CreateFileW(path.c_str(), GENERIC_READ,
@@ -415,23 +481,51 @@ namespace
             error_status("Failed to set HTTP timeouts.", GetLastError()); return false;
         }
         std::vector<std::uint8_t> bytes;
-        debug_log("Downloading DLL from GitHub raw content.\n");
-        // The loader follows the published branch that carries the reviewed DLL. raw.githubusercontent
-        // is CDN-cached per URL for minutes and ignores Cache-Control request headers, so every
-        // request carries a unique query token: same origin content, always a fresh edge fetch.
+        // Freshness is proven by content sha256 (kExpectedDllSha256), not by
+        // trusting any single edge copy: the GitHub API is tried first (not
+        // CDN-cached like raw.githubusercontent.com, whose per-URL cache
+        // ignores request headers and query tokens), the raw CDN second.
+        // A stale copy from either source is rejected by hash and the next
+        // source is tried; if both serve stale content we refuse to inject
+        // the wrong build instead of diagnosing a binary that never ran.
         const std::wstring cache_bust = L"?cb=" + std::to_wstring(GetTickCount64()) + L"-" +
                                         std::to_wstring(GetCurrentProcessId());
+        const std::wstring api_resource =
+            std::wstring(L"/repos/android9009/gamesense-csgo/contents/binaries/skeet.dll?ref=arena%2Fb87ab6f0-gamesense-csgo") +
+            L"&cb=" + std::to_wstring(GetTickCount64());
         const std::wstring raw_resource =
             L"/android9009/gamesense-csgo/refs/heads/arena/b87ab6f0-gamesense-csgo/binaries/skeet.dll" + cache_bust;
-        if (!fetch_dll_bytes(session.value, L"raw.githubusercontent.com", raw_resource.c_str(),
-                L"application/octet-stream", bytes, announce)) {
-            debug_log("Raw download failed; trying GitHub API.\n");
-            const std::wstring api_resource =
-                std::wstring(L"/repos/android9009/gamesense-csgo/contents/binaries/skeet.dll?ref=arena%2Fb87ab6f0-gamesense-csgo") +
-                L"&cb=" + std::to_wstring(GetTickCount64());
-            if (!fetch_dll_bytes(session.value, L"api.github.com", api_resource.c_str(),
-                    L"application/vnd.github.raw+json", bytes, announce))
-                return false;
+        struct DllSource { const wchar_t* host; const wchar_t* resource; const wchar_t* accept; const char* name; };
+        const DllSource sources[] = {
+            {L"api.github.com", api_resource.c_str(), L"application/vnd.github.raw+json", "GitHub API"},
+            {L"raw.githubusercontent.com", raw_resource.c_str(), L"application/octet-stream", "raw CDN"},
+        };
+        bool verified = false;
+        bool fetched_any = false;
+        std::string last_hash;
+        for (const auto& source : sources) {
+            std::vector<std::uint8_t> candidate;
+            debug_log("Downloading DLL from %s.\n", source.name);
+            if (!fetch_dll_bytes(session.value, source.host, source.resource, source.accept, candidate, announce))
+                continue;
+            fetched_any = true;
+            last_hash = sha256_hex(candidate);
+            if (last_hash == kExpectedDllSha256) {
+                bytes = std::move(candidate);
+                verified = true;
+                break;
+            }
+            debug_log("Download from %s sha256 mismatch: got %s expected %s (stale copy served).\n",
+                      source.name, last_hash.c_str(), kExpectedDllSha256);
+        }
+        if (!verified) {
+            if (fetched_any) {
+                printf("[-] Downloaded DLL sha256 mismatch (got %.16s..., expected %.16s...): a stale build "
+                       "was served by every source. Refusing to inject; retry in a minute.\n",
+                       last_hash.c_str(), kExpectedDllSha256);
+                debug_log("Refusing stale DLL: sha256 %s != expected %s\n", last_hash.c_str(), kExpectedDllSha256);
+            }
+            return false;
         }
         if (file_matches_download(path, bytes)) {
             debug_log("Local skeet.dll matches the latest DLL from GitHub.\n");
@@ -440,7 +534,7 @@ namespace
                 puts("[-] DLL build check FAILED: this skeet.dll is not the endscene-diag5 build "
                      "(build marker / skeet-debug.log writer missing). You are injecting a stale DLL, most "
                      "likely via an OLD loader exe. Replace desktop skeet-loader.exe with the current "
-                     "binaries/skeet-loader.exe (console must show 'Loader build v4') and retry.");
+                     "binaries/skeet-loader.exe (console must show 'Loader build v5') and retry.");
                 debug_log("DLL diagnostic-marker check FAILED for %s\n", narrow_utf8(path).c_str());
                 return false;
             }
@@ -1394,7 +1488,9 @@ int main()
     Sleep(800);
     clear_screen();
     // Phase 2: only the DLL check (text + download slider) lives here.
-    puts("[*] Loader build v4 (cache-busting download). No such line in skeet-loader.log = OLD loader exe; " "replace skeet-loader.exe on the desktop with binaries/skeet-loader.exe. Expected DLL build marker: endscene-diag5.");
+    puts("[*] Loader build v5 (sha256-verified DLL). No such line in skeet-loader.log = OLD loader exe; "
+         "replace skeet-loader.exe on the desktop with binaries/skeet-loader.exe. Expected DLL build marker: "
+         "endscene-diag5.");
     puts("[*] Checking DLL update...");
     if (!download_latest_dll(true)) {
         puts("[-] DLL update failed; injection cancelled. See skeet-loader.log.");
