@@ -416,13 +416,20 @@ namespace
         }
         std::vector<std::uint8_t> bytes;
         debug_log("Downloading DLL from GitHub raw content.\n");
-        // The loader follows the published branch that carries the reviewed DLL.
-        if (!fetch_dll_bytes(session.value, L"raw.githubusercontent.com",
-                L"/android9009/gamesense-csgo/refs/heads/arena/b87ab6f0-gamesense-csgo/binaries/skeet.dll",
+        // The loader follows the published branch that carries the reviewed DLL. raw.githubusercontent
+        // is CDN-cached per URL for minutes and ignores Cache-Control request headers, so every
+        // request carries a unique query token: same origin content, always a fresh edge fetch.
+        const std::wstring cache_bust = L"?cb=" + std::to_wstring(GetTickCount64()) + L"-" +
+                                        std::to_wstring(GetCurrentProcessId());
+        const std::wstring raw_resource =
+            L"/android9009/gamesense-csgo/refs/heads/arena/b87ab6f0-gamesense-csgo/binaries/skeet.dll" + cache_bust;
+        if (!fetch_dll_bytes(session.value, L"raw.githubusercontent.com", raw_resource.c_str(),
                 L"application/octet-stream", bytes, announce)) {
             debug_log("Raw download failed; trying GitHub API.\n");
-            if (!fetch_dll_bytes(session.value, L"api.github.com",
-                    L"/repos/android9009/gamesense-csgo/contents/binaries/skeet.dll?ref=arena%2Fb87ab6f0-gamesense-csgo",
+            const std::wstring api_resource =
+                L"/repos/android9009/gamesense-csgo/contents/binaries/skeet.dll?ref=arena%2Fb87ab6f0-gamesense-csgo" +
+                L"&cb=" + std::to_wstring(GetTickCount64());
+            if (!fetch_dll_bytes(session.value, L"api.github.com", api_resource.c_str(),
                     L"application/vnd.github.raw+json", bytes, announce))
                 return false;
         }
@@ -430,13 +437,14 @@ namespace
             debug_log("Local skeet.dll matches the latest DLL from GitHub.\n");
             if (announce) puts("[+] DLL is up to date.");
             if (!dll_has_diagnostic_markers(path)) {
-                puts("[-] DLL build check FAILED: this skeet.dll does not write skeet-debug.log "
-                     "(markers missing). You are injecting a stale/non-diagnostic DLL, most likely via an "
-                     "OLD loader exe. Replace skeet-loader.exe with the current build and retry.");
+                puts("[-] DLL build check FAILED: this skeet.dll is not the endscene-diag3 build "
+                     "(build marker / skeet-debug.log writer missing). You are injecting a stale DLL, most "
+                     "likely via an OLD loader exe. Replace desktop skeet-loader.exe with the current "
+                     "binaries/skeet-loader.exe (console must show 'Loader build v4') and retry.");
                 debug_log("DLL diagnostic-marker check FAILED for %s\n", narrow_utf8(path).c_str());
                 return false;
             }
-            puts("[+] DLL build check OK: diagnostic build, skeet-debug.log writer present.");
+            puts("[+] DLL build check OK: DLL is the endscene-diag3 diagnostic build.");
             return true;
         }
         debug_log("Local DLL is missing or different; installing downloaded version.\n");
@@ -463,12 +471,13 @@ namespace
         debug_log("Local skeet.dll updated from GitHub and validated.\n");
         if (announce) puts("[+] DLL updated to the latest build.");
         if (!dll_has_diagnostic_markers(path)) {
-            puts("[-] DLL build check FAILED: downloaded skeet.dll lacks diagnostic markers "
-                 "(skeet-debug.log writer). Refusing to inject blind; see skeet-loader.log.");
+            puts("[-] DLL build check FAILED: downloaded skeet.dll is not the endscene-diag3 build "
+                 "(marker missing; a stale CDN copy was served). Refusing to inject blind. "
+                 "Retry once; if it persists, replace desktop skeet-loader.exe with binaries/skeet-loader.exe.");
             debug_log("DLL diagnostic-marker check FAILED after download for %s\n", narrow_utf8(path).c_str());
             return false;
         }
-        puts("[+] DLL build check OK: diagnostic build, skeet-debug.log writer present.");
+        puts("[+] DLL build check OK: DLL is the endscene-diag3 diagnostic build.");
         return true;
     }
 
@@ -1385,7 +1394,7 @@ int main()
     Sleep(800);
     clear_screen();
     // Phase 2: only the DLL check (text + download slider) lives here.
-    puts("[*] Loader build v3 (debug-log self-check). No such line in skeet-loader.log = old loader exe.");
+    puts("[*] Loader build v4 (cache-busting download). No such line in skeet-loader.log = OLD loader exe; " "replace skeet-loader.exe on the desktop with binaries/skeet-loader.exe. Expected DLL build marker: endscene-diag3.");
     puts("[*] Checking DLL update...");
     if (!download_latest_dll(true)) {
         puts("[-] DLL update failed; injection cancelled. See skeet-loader.log.");
