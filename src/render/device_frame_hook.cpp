@@ -167,8 +167,7 @@ extern "C" __attribute__((naked)) HRESULT end_scene_entry_stub() {
         "je .Lend_scene_ret4\n"
         "ret\n"
         ".Lend_scene_ret4:\n"
-        "add esp, 4\n"
-        "ret\n"
+        "ret 4\n"
         ".att_syntax\n");
 }
 extern "C" __attribute__((naked)) HRESULT reset_entry_stub() {
@@ -188,11 +187,9 @@ extern "C" __attribute__((naked)) HRESULT reset_entry_stub() {
         "je .Lreset_ret4\n"
         "ret\n"
         ".Lreset_ret4:\n"
-        "add esp, 4\n"
-        "ret\n"
+        "ret 4\n"
         ".Lreset_ret8:\n"
-        "add esp, 8\n"
-        "ret\n"
+        "ret 8\n"
         ".att_syntax\n");
 }
 
