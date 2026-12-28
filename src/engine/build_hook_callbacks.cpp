@@ -210,7 +210,7 @@ std::uintptr_t BuildHookCallbacks::overlay_stream(void* receiver,
     const unsigned call_index = overlay_call_count.fetch_add(1, std::memory_order_relaxed);
     const std::uintptr_t expected_return = data_.native_cell<std::uintptr_t>(0x43468D94);
     const bool matches_return = caller == expected_return;
-    if (call_index < 20 || matches_return) {
+    if (call_index < 20) {
         debug_log_line("overlay_stream call #%u receiver=%p caller=0x%IX expected_return=0x%IX "
                        "match=%d",
                        call_index, receiver, caller, expected_return,
@@ -219,9 +219,18 @@ std::uintptr_t BuildHookCallbacks::overlay_stream(void* receiver,
             debug_log_line("overlay_stream call #%u receiver_vtable=%p", call_index,
                            *static_cast<void***>(receiver));
     }
-    if (matches_return) {
+    // EndScene presentation (DeviceFrameHook) owns drawing when installed;
+    // this callback then only forwards to the original. The no-op-render
+    // run proved this passthrough path survives thousands of calls. The
+    // draw-only frame render remains solely as fallback.
+    const bool device_present = frame_.ensure_device_hook();
+    if (device_present) {
         if (call_index < 20)
-            debug_log_line("overlay_stream #%u: calling frame_.render()", call_index);
+            debug_log_line("overlay_stream #%u: passthrough (EndScene hook presents)", call_index);
+    } else if (matches_return) {
+        if (call_index < 20)
+            debug_log_line("overlay_stream #%u: device hook absent, fallback frame_.render()",
+                           call_index);
         frame_.render();
         if (call_index < 20)
             debug_log_line("overlay_stream #%u: frame_.render() returned", call_index);

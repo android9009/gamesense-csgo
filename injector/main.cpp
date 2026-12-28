@@ -369,7 +369,7 @@ namespace
         static constexpr char ascii_marker[] = "bridge_holder chosen";
         if (!bytes_contain(bytes, reinterpret_cast<const std::uint8_t*>(ascii_marker), sizeof(ascii_marker) - 1))
             return false;
-        static constexpr char build_marker[] = "noop-render-diag2";
+        static constexpr char build_marker[] = "endscene-diag3";
         if (!bytes_contain(bytes, reinterpret_cast<const std::uint8_t*>(build_marker), sizeof(build_marker) - 1))
             return false;
         std::vector<std::uint8_t> wide_marker;
@@ -808,10 +808,12 @@ namespace
         const auto ordinals = base + exports.AddressOfNameOrdinals;
         const auto functions = base + exports.AddressOfFunctions;
         for (std::uint32_t index = 0; index < exports.NumberOfNames; ++index) {
-            std::uint32_t name_rva = 0, ordinal = 0;
+            std::uint32_t name_rva = 0;
+            std::uint16_t ordinal_word = 0;
             if (!read_remote(process, names + index * 4, name_rva) ||
-                !read_remote(process, ordinals + index * 2, ordinal))
+                !read_remote(process, ordinals + index * 2, ordinal_word))
                 return nullptr;
+            const std::uint32_t ordinal = ordinal_word;
             char name[64]{};
             SIZE_T received = 0;
             if (!ReadProcessMemory(process, reinterpret_cast<const void*>(base + name_rva),
