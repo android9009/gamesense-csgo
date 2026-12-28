@@ -29,11 +29,6 @@ void initialize_global_settings(ConfigRegistries& r, GlobalSettings& c) noexcept
     initialize_boolean_config(d, c.reduce_aim_step, 0x4034958C);
     initialize_integer_config(d, c.aim_step_limit, 0x20E889DE, 15);
     initialize_boolean_config(d, c.pattern_recoil_correction, 0xA434F7C7);
-    initialize_boolean_config(d, c.experimental_rage, experimental_rage_hash);
-    for (const auto option : active_experimental_rage_options) {
-        const auto i = std::size_t(option);
-        initialize_boolean_config(d, c.experimental_options[i], experimental_rage_option_hashes[i]);
-    }
 }
 void initialize_aimbot_settings(ConfigRegistries& r, AimbotSettings& c) noexcept {
     auto& d = r.descriptors;
@@ -46,8 +41,12 @@ void initialize_aimbot_settings(ConfigRegistries& r, AimbotSettings& c) noexcept
     initialize_integer_config(d, c.override_damage, 0x7DC413FE, 10);
     initialize_integer_config(d, c.multipoint_scale, 0xA25029BA, 90);
     initialize_integer_config(d, c.multipoint, 0xBFABB4A0, 0);
+    initialize_boolean_config(d, c.hit_chance_override, 0x4C7E1A93);
+    initialize_integer_config(d, c.override_hit_chance, 0x8A31C7D4, 50);
+    initialize_hotkey_config(r, c.hit_chance_override_key, 0x6F2B95E0, 0x1B, HotkeyMode::hold);
     initialize_integer_config(d, c.accuracy_boost, 0x4346EDB5, 1);
     initialize_boolean_config(d, c.delay_shot, 0xA09C0D52);
+    initialize_hotkey_config(r, c.delay_shot_key, 0x6C3E4F1A, 0x1B, HotkeyMode::hold);
     initialize_boolean_config(d, c.force_body_aim_on_peek, 0x9BBD48EA);
 }
 void initialize_tick_shift_settings(ConfigRegistries& r, TickShiftSettings& c) noexcept {

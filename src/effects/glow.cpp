@@ -119,41 +119,42 @@ void GlowRuntime::update() {
                 invoke<bool>(static_cast<std::byte*>(entity) + 8, 9) ||
                 entities.suppressed(entity) || entities.eligibility_state(entity))
                 continue;
-            if (!players.teammates.value && !entities.enemy(local_player, entity))
+            if (!entities.enemy(local_player, entity))
                 continue;
             if (entities.disable_visuals(std::uint32_t(index)))
                 continue;
             update_glow(engine, entity, entities.player_glow_index(entity), rgba);
         }
     }
-    bool enable_weapons = true;
-    if (!(world.dropped_weapons.value & 4) || entities.suspended() || !entities.activation()) {
-        if (!weapons_active)
-            goto bomb;
-        enable_weapons = false;
-    }
+    const bool enable_weapons = world.dropped_weapon_enable.value && hotkey_active(world.dropped_weapon_key.value.binding, keys) && (world.dropped_weapons.value & 4) && !entities.suspended();
+    const bool enable_grenades = world.grenade_dropped_enable.value && hotkey_active(world.grenade_key.value.binding, keys) &&
+                                 world.grenade_dropped_glow.value && !entities.suspended();
+    const bool was_weapons = weapons_active, was_grenades = grenades_active;
+    const bool needs_cleanup = was_weapons || was_grenades;
     weapons_active = enable_weapons;
-    if (engine.registry) {
-        const auto rgba = color(world.dropped_weapon_color.value);
+    grenades_active = enable_grenades;
+    if (engine.registry && (enable_weapons || enable_grenades || needs_cleanup)) {
+        const auto weapon_color = color(esp::dropped_weapon_color_for(world, 2));
+        const auto grenade_color = color(world.grenade_dropped_glow_color.value);
         const auto limit = entities.entity_limit();
         for (std::int32_t index = entities.max_clients() + 1; index < limit; ++index) {
-            if (std::uint32_t(index) & 0xFFFF0000u)
-                continue;
+            if (std::uint32_t(index) & 0xFFFF0000u) continue;
             void* entity = entities.by_index(index);
-            if (!entity || !invoke<bool>(entity, 166))
+            if (!entity || !invoke<bool>(entity, 166)) continue;
+            const bool grenade = esp::is_dropped_grenade(entities.weapon_definition(entity));
+            if (grenade ? !(enable_grenades || was_grenades) : !(enable_weapons || was_weapons))
                 continue;
-            const auto glow = entities.weapon_glow_index(entity);
-            if (enable_weapons)
-                update_glow(engine, entity, glow, rgba);
-            else
-                clear_glow(engine, entity, glow);
+            const bool enabled = entities.weapon_owner(entity) == -1 &&
+                                 (grenade ? enable_grenades : enable_weapons);
+            const auto glow_index = entities.weapon_glow_index(entity);
+            if (enabled) update_glow(engine, entity, glow_index, grenade ? grenade_color : weapon_color);
+            else clear_glow(engine, entity, glow_index);
         }
     }
-bomb:
     auto* planted_bombs = entities.planted_bombs();
     if (!planted_bombs)
         return;
-    if (world.bomb.enabled.value && !entities.suspended() && entities.activation() &&
+    if (world.bomb.enabled.value && hotkey_active(world.bomb_key.value.binding, keys) && world.bomb_glow.value && !entities.suspended() &&
         field<std::int32_t>(planted_bombs, 0xC)) {
         auto* entries = field<void**>(planted_bombs, 0);
         void* entity = entries[0];
@@ -161,13 +162,12 @@ bomb:
             const auto handle = invoke<const std::int32_t*>(entity, 2);
             if (*handle != bomb_handle)
                 clear_bomb();
-            auto rgba = color(world.bomb.color.value, 0.003921568393707275f);
-            rgba[3] = 1.0f;
+            auto rgba = color(world.bomb_glow_color.value, 0.003921568393707275f);
             const auto glow_offset = entities.bomb_glow_offset();
             const auto index = field<std::int32_t>(entity, glow_offset);
             if (index == -1) {
                 const auto assigned = engine.registration_function
-                                          ? register_glow(engine, entity, rgba.data(), 1, true)
+                                          ? register_glow(engine, entity, rgba.data(), rgba[3], true)
                                           : -1;
                 store(entity, glow_offset, assigned);
             } else

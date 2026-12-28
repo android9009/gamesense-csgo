@@ -1,16 +1,8 @@
 #pragma once
 #include "skeet/config.hpp"
 #include "skeet/movement_config.hpp"
-#include "experimental_switch.hpp"
 
 namespace skeet::rage {
-inline constexpr std::uint32_t experimental_rage_hash = 0xDCE86521u;
-enum class ExperimentalRageOption { animation, resolver, records, extrapolated_pose, damage, hitchance, count };
-inline constexpr std::array<std::uint32_t, std::size_t(ExperimentalRageOption::count)>
-    experimental_rage_option_hashes{0x7C997C9Du, 0x8A4FC503u, 0x3EDE50EDu,
-                                    0xC0303778u, 0x250AAD80u, 0xDEA7D2B2u};
-inline constexpr std::array active_experimental_rage_options{
-    ExperimentalRageOption::animation, ExperimentalRageOption::extrapolated_pose};
 // Static descriptors retain their stored boolean values. The native startup
 // routines write only the integer/key defaults identified below.
 struct GlobalSettings {
@@ -57,6 +49,8 @@ struct GlobalSettings {
                              0}; //0x434684D0
     BooleanConfig remove_recoil{{{nullptr, nullptr, 0x63660060u}, 1, ConfigType::boolean, 0},
                                 0}; //0x43467134
+    // "Duck peek assist" — только клавиша 0xD23ED2A7. Чекбокса-мастера в меню
+    // нет, поэтому отдельного дескриптора-включателя не существует.
     HotkeyConfig duck_peek_assist{{{nullptr, nullptr, 0xD23ED2A7u}, 8, ConfigType::hotkey, 0},
                                   {}}; //0x43467C7C;Escape,hold
     BooleanConfig reduce_aim_step{{{nullptr, nullptr, 0x4034958Cu}, 1, ConfigType::boolean, 0},
@@ -65,22 +59,7 @@ struct GlobalSettings {
                                  0}; // 0x4346708C; CRT default 15
     BooleanConfig pattern_recoil_correction{
         {{nullptr, nullptr, 0xA434F7C7u}, 1, ConfigType::boolean, 0}, 0}; //0x43467CA4
-    BooleanConfig jitter_fix{{{nullptr, nullptr, 0x8C2E9D71u}, 1, ConfigType::boolean, 0}, 0};
-    BooleanConfig experimental_rage{
-        {{nullptr, nullptr, experimental_rage_hash}, 1, ConfigType::boolean, 0}, 0};
-    std::array<BooleanConfig, experimental_rage_option_hashes.size()> experimental_options = [] {
-        std::array<BooleanConfig, experimental_rage_option_hashes.size()> options{};
-        for (const auto option : active_experimental_rage_options) {
-            const auto i = std::size_t(option);
-            options[i] = {{{nullptr, nullptr, experimental_rage_option_hashes[i]},
-                           1, ConfigType::boolean, 0}, 1};
-        }
-        return options;
-    }();
 
-    ExperimentalSwitch experimental(ExperimentalRageOption option) const noexcept {
-        return {&experimental_options[std::size_t(option)].value, &experimental_rage.value};
-    }
 };
 
 // Configuration subset of owner 0x434803BC. Its visualization descriptors
@@ -95,8 +74,14 @@ struct AimbotSettings {
     IntegerConfig override_damage; // +0A8; 10
     IntegerConfig multipoint_scale; // +0BC; 90
     IntegerConfig multipoint; // +0D0; 0
+    BooleanConfig hit_chance_override; // "Minimum hit chance override" row
+    IntegerConfig override_hit_chance; // its value row; 0 = Off (no override)
+    HotkeyConfig hit_chance_override_key; // "Override hit chance" key, mode-independent
     IntegerConfig accuracy_boost; // +0E4; 1
     BooleanConfig delay_shot; // +0F8
+    // "Delay shot key": the row only fires while its key is held; the checkbox
+    // above it stays the master switch (0xA09C0D52 + 0x6C3E4F1A).
+    HotkeyConfig delay_shot_key; // "Delay shot key"
     BooleanConfig force_body_aim_on_peek; // +15C
 };
 
@@ -121,6 +106,12 @@ struct PerformanceSettings {
     IntegerConfig mitigations; // owner 0x4347E6F2, +014; stored value survives
     BooleanConfig warning; // +028; shared MISC / Settings descriptor 0x740C32AE
 };
+
+// 1:1 как в старом сурсе: клавиша duck peek берётся напрямую, без чекбокса-
+// гейта.
+inline const HotkeyBinding& duck_peek_binding(const GlobalSettings& settings) noexcept {
+    return settings.duck_peek_assist.value.binding;
+}
 
 void initialize_global_settings(ConfigRegistries&, GlobalSettings&) noexcept;
 void initialize_aimbot_settings(ConfigRegistries&, AimbotSettings&) noexcept;

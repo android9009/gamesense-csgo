@@ -21,9 +21,6 @@ struct FinalTargetContextBindings {
     engine::JobDispatcher* jobs;
     const lagcomp::HistorySelectionBindings* history = nullptr;
     const PreambleBindings* preamble = nullptr;
-    bool validates_records() const noexcept;
-    bool precise_damage() const noexcept;
-    bool full_seed_hitchance() const noexcept;
     FinalTargetContextBindings with_scan(ScanContext& replacement) const noexcept {
         return {replacement, current_bone_counter, settings_menu, jobs, history, preamble};
     }
@@ -34,5 +31,6 @@ struct FinalTargetContextBindings {
 // Failure updates the same player cache and context_flags used by acquisition.
 bool evaluate_final_target(client::CommandFrame&, PreambleState&, const TargetCandidate&,
                            const AcquisitionEvaluation&, std::uint32_t& context_flags,
-                           const FinalTargetContextBindings&, float& chance);
+                           const FinalTargetContextBindings&, float& chance,
+                           bool publish_failure = true);
 } // namespace skeet::rage

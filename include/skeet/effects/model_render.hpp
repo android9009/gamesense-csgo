@@ -1,5 +1,6 @@
 #pragma once
 #include "skeet/esp/model_color_config.hpp"
+#include "skeet/esp/other_config.hpp"
 #include "skeet/esp/effects_config.hpp"
 #include "skeet/rage_hitboxes.hpp"
 #include "skeet/animation/bones.hpp"
@@ -154,6 +155,7 @@ struct ModelEntityBindings {
     std::uint32_t move_parent; // resolved 0x49D93E62 property minus 0x18
     std::int32_t game_type;
     bool teammates_are_enemies;
+    std::uint32_t weapon_definition;
 };
 struct FakeModelPose {
     bool available; // native 0x43475940
@@ -234,6 +236,7 @@ struct ModelDrawFrame {
     std::uint32_t shot_entity_handle; // 0x4346D674; -1 means absent
     const ModelShotState* shot; // null means the native shot vector is empty
     std::int32_t wall_transparency; // shared effects descriptor 0x9B4090D9
+    bool camera_thirdperson = false;
 };
 struct LocalTransparencyInterfaces {
     void* input;
@@ -293,10 +296,13 @@ class ModelRenderRuntime {
 public:
     ModelRenderHooks* hooks = nullptr;
     ModelRenderRuntime(ModelMaterialInterfaces& interfaces,
-                       const esp::ColoredModelsSettings& settings);
+                       const esp::ColoredModelsSettings& settings,
+                       const esp::WorldEspConfig* world = nullptr, InputBitmap keys = {});
     ModelMaterialInterfaces& interfaces;
     const esp::ColoredModelsSettings& settings;
-    std::array<ModelMaterial, 8> materials;
+    const esp::WorldEspConfig* world_items;
+    InputBitmap item_keys;
+    std::array<ModelMaterial, 18> materials;
     void* solid_material = nullptr; // owner +0x678; located by hash 0xF4A7A78A
     void* shadow_material = nullptr; // +0x680; hash 0x27DB215F
     void* base_texture = nullptr; // +0x694
@@ -336,13 +342,13 @@ public:
     void apply_single_pass(void* studio_render, std::size_t group);
     // Complete hands/viewmodel branches of 0x433E655C, including the two
     // material-index overrides and save/draw/restore owner sequence.
-    bool draw_viewmodel(void* studio_render, const ModelDrawArguments&, RenderedModel category);
+    bool draw_viewmodel(void* studio_render, const ModelDrawArguments&, RenderedModel category, bool thirdperson);
     // 0x434181CD and dependencies 0x43359AFA / 0x4339EF8C, valid entity contract.
     static bool teammate(void* entity, const ModelEntityBindings&);
     // Complete owned/world-weapon branches of 0x433E655C, including walking
     // the move-parent chain and using the viewmodel settings for local owners.
     bool draw_weapon(void* studio_render, const ModelDrawArguments&, RenderedModel,
-                     const ModelEntityBindings&);
+                     const ModelEntityBindings&, bool thirdperson);
     // Complete 0x43327FF7. Capture of the shot's matrices/origin/expiry belongs
     // to the event owner; the native draw helper only consumes this state.
     void draw_on_shot(void* studio_render, const ModelDrawState& saved,
@@ -371,7 +377,8 @@ public:
                                    bool player_effects, float frame_time);
     // Complete43368F23: original list builder, native linked-item traversal,
     // classification, duplicate/capacity handling, and model-type queries.
-    void build_unoccluded_list(void* renderable_list, void* view, const ModelOcclusionInterfaces&);
+    void build_unoccluded_list(void* renderable_list, void* view, const ModelOcclusionInterfaces&,
+                               const ModelEntityBindings&);
     // Complete prop-lighting hooks433B0A83/433C930C/4337D6DC/43401A33.
     // The original engine methods remain in their hook descriptor tables.
     void draw_prop_records_50(void* renderer, std::uintptr_t argument, std::int32_t count,

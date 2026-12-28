@@ -1,4 +1,6 @@
+#include "skeet/esp/local_esp_config.hpp"
 #include "skeet/esp/owner_runtime.hpp"
+#include "skeet/esp/team_esp_config.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include "skeet/engine/owner_allocation.hpp"
 #include <cstring>
@@ -20,7 +22,7 @@ EspOwnerRuntime::EspOwnerRuntime(EspOwnerBindings bindings, EspOwnerRuntime*& ac
     hud_.emplace(r.hud, owner, frame_);
     histories_.emplace(r.histories, owner.pickups, bindings_.engine_globals,
                        bindings_.tick_interval);
-    updates_.emplace(r.updates, owner.tablet, bindings_.tablet, bindings_.glow);
+    updates_.emplace(r.updates, bindings_.glow);
     packets_.emplace(r.packets, tracers_, owner.sounds, sound_, bindings_.effects,
                      bindings_.packet);
     sight_.emplace(r.frame_update, owner.sounds, events_, r.events, bindings_.world,
@@ -30,15 +32,6 @@ EspOwnerRuntime::EspOwnerRuntime(EspOwnerBindings bindings, EspOwnerRuntime*& ac
     r.histories.publish(*histories_); //434826A8, after all seven registrations
     initialize_configuration();
     initialize_state();
-    const auto templates = danger_zone_item_templates();
-    owner.entity_models.bind_config(bindings_.world);
-    for (std::size_t index = 0; index < item_labels_.size(); ++index) {
-        item_labels_[index] = templates[index].label;
-        auto& descriptor = owner.entity_models.descriptors[index];
-        descriptor.label = item_labels_[index];
-        descriptor.distance = 0;
-        descriptor.closest_origin = {};
-    }
     labels_ = {u"FRAG", u"FLASH", u"SMOKE", u"DECOY", u"MOLLY", u"NADE", u"BOMB"};
     owner.grenade_labels = {labels_[0], labels_[1], labels_[2], labels_[3], labels_[4], labels_[5]};
     owner.dropped_bomb_label = labels_[6];
@@ -53,6 +46,10 @@ void EspOwnerRuntime::initialize_configuration() {
     auto& r = registries.descriptors;
     auto& p = bindings_.player;
     auto& w = bindings_.world;
+    if (bindings_.frame.teammate_config)
+        initialize_team_esp_config(registries, *bindings_.frame.teammate_config);
+    if (bindings_.frame.local_config)
+        initialize_local_esp_config(registries, *bindings_.frame.local_config);
     auto boolean = [&](BooleanConfig& value, std::uint32_t hash) {
         initialize_boolean_config(r, value, hash);
     };
@@ -68,6 +65,7 @@ void EspOwnerRuntime::initialize_configuration() {
     tracers_.beams = bindings_.beams; //434826E5..434826EA, before activation registration
     tracers_.first = 0;
     tracers_.count = 0;
+    initialize_boolean_config(r, p.enabled, enemy_enable);
     initialize_hotkey_config(registries, p.activation, 0x4700A298u, 0x10, HotkeyMode::always);
     boolean(p.bounding_box, 0xCFF9EBADu);
     color(p.box_color, 0x4D243E0Du, 0x82FFFFFFu);
@@ -94,8 +92,12 @@ void EspOwnerRuntime::initialize_configuration() {
     boolean(p.teammates, 0x45D9D2ACu);
     boolean(w.radar, 0xD7CD1B0Bu);
     boolean(w.spectators, 0x38623779u);
+    boolean(w.watermark, 0x72F77F01u);
     integer(w.dropped_weapons, 0x6D3D6833u, 0);
     color(w.dropped_weapon_color, 0xA10DC407u, 0xC8FFFFFFu);
+    initialize_extra_weapon_colors(r, w);
+    initialize_independent_world_items(r, w);
+    initialize_world_item_hotkeys(registries, w);
     boolean(p.out_of_fov, 0x95A660ABu);
     integer(p.arrow_size, 0x4564BFC7u, 12);
     integer(p.arrow_distance, 0x09CBEDAEu, 100);
@@ -105,42 +107,10 @@ void EspOwnerRuntime::initialize_configuration() {
     boolean(w.bomb.enabled, 0xF2937E07u);
     color(w.bomb.color, 0x2ADA481Bu, 0xFF3CC896u);
     boolean(p.dormant, 0xC410C5D3u);
-    boolean(w.upgrade_tablet, 0x553D3C3Fu);
-    boolean(w.danger_zone_items, 0x89653491u);
-    struct Item {
-        ColoredWorldItem WorldEspConfig::* member;
-        std::uint32_t enabled, color, value;
-    };
-    constexpr Item items[]{
-        {&WorldEspConfig::drone_gun, 0x75A591C2u, 0xDB9A269Au, 0xFF3CC896u},
-        {&WorldEspConfig::blackhawk, 0x325AF11Eu, 0x174ABFD6u, 0xFF00E0FFu},
-        {&WorldEspConfig::drone, 0x6E6CDAD7u, 0xF407872Bu, 0xFF3CC896u},
-        {&WorldEspConfig::random_case, 0x5DA3152Cu, 0x082CE178u, 0xFFF0138Fu},
-        {&WorldEspConfig::tool_case, 0xF2A389D2u, 0x928C112Au, 0xFFFFDC00u},
-        {&WorldEspConfig::pistol_case, 0x3B6A149Eu, 0xCEE5C756u, 0xFF505050u},
-        {&WorldEspConfig::explosive_case, 0xA3B423BEu, 0x55436936u, 0xFF0082FFu},
-        {&WorldEspConfig::heavy_weapon_case, 0x52DAAA5Du, 0x72894F7Du, 0xFF0000FFu},
-        {&WorldEspConfig::light_weapon_case, 0x081D65D4u, 0xCF605580u, 0xFF3CC896u},
-        {&WorldEspConfig::dufflebag, 0xD13FFDF6u, 0x8B5C32AEu, 0xFF3B7FC8u},
-        {&WorldEspConfig::jammer, 0x6A586832u, 0x76DA764Au, 0xFF00006Eu},
-        {&WorldEspConfig::ammobox, 0xF8774353u, 0x406A4767u, 0xFF3B7FC8u},
-        {&WorldEspConfig::armor, 0xFFD5C89Du, 0xC11B6FBDu, 0xFFC8843Bu},
-        {&WorldEspConfig::parachute_pack, 0x2802A1F6u, 0xB424B6AEu, 0xFFFFDC00u},
-        {&WorldEspConfig::briefcase, 0x2B4CDE08u, 0xC8555DD4u, 0xFF3B7FC8u},
-        {&WorldEspConfig::tablet_upgrade_zone, 0x4FD3F678u, 0x58386184u, 0xFFFFF0AAu},
-        {&WorldEspConfig::tablet_upgrade_drone, 0x42694ACEu, 0x06D6A3C6u, 0xFFFFF0AAu},
-        {&WorldEspConfig::cash_stack, 0x2D915386u, 0xE5F28DFEu, 0xFF00FF00u}};
-    for (const auto& item : items) {
-        if (item.member == &WorldEspConfig::parachute_pack) {
-            boolean(field_5aadd6ed_.enabled, 0x5AADD6EDu);
-            color(field_5aadd6ed_.color, 0xEC79024Du, 0xFF3CC896u);
-            boolean(field_b1054809_.enabled, 0xB1054809u);
-            color(field_b1054809_.color, 0xA7B7F909u, 0xFF3CC896u);
-        }
-        auto& setting = w.*item.member;
-        boolean(setting.enabled, item.enabled);
-        color(setting.color, item.color, item.value);
-    }
+    boolean(field_5aadd6ed_.enabled, 0x5AADD6EDu);
+    color(field_5aadd6ed_.color, 0xEC79024Du, 0xFF3CC896u);
+    boolean(field_b1054809_.enabled, 0xB1054809u);
+    color(field_b1054809_.color, 0xA7B7F909u, 0xFF3CC896u);
 }
 void EspOwnerRuntime::initialize_state() {
     auto& owner = bindings_.state;
@@ -154,9 +124,8 @@ void EspOwnerRuntime::initialize_state() {
     owner.grenade_classes = {};
     owner.notice_entity = 0; //calloc value; reset later changes this to-1
     bindings_.glow.weapons_active = false;
+    bindings_.glow.grenades_active = false;
     bindings_.glow.bomb_handle = -1;
-    owner.tablet = TabletUpgradeState{};
-    owner.tablet.frame = 0; //constructor calloc, distinct from reset
     owner.pickups = PickupObservations{};
 }
 void EspOwnerRuntime::initialize_classes() {
@@ -206,9 +175,6 @@ EspOwnerRuntime::~EspOwnerRuntime() { //4338580A exact owned-field teardown orde
             bindings_.registries.events.remove(listeners[index - 1]);
         }
     }
-    for (auto index = item_labels_.size(); index; --index)
-        std::u16string{}.swap(item_labels_[index - 1]);
-    owner.entity_models.models.release_storage();
     std::vector<EntityOverlayHandler>{}.swap(class_handlers_);
 }
 void EspOwnerRuntime::bind_configuration() { //43485C12

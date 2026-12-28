@@ -58,7 +58,7 @@ private:
     Category category_;
     Checkbox* prefer_body_ = nullptr;
     Slider* multipoint_scale_ = nullptr;
-    std::array<VisibilityLink, 7> dependencies_{};
+    std::array<VisibilityLink, 13> dependencies_{};
 };
 
 // RAGE / Other, 0x43487B08..0x43487F7C, including the independently
@@ -81,6 +81,10 @@ private:
     Tab& tab_;
     Category category_;
     std::unique_ptr<QuickPeekMenu> quick_peek_;
-    std::array<VisibilityLink, 2> experimental_links_{};
+    std::array<VisibilityLink, 2> dependencies_{};
 };
+// Старые (gamesense) имена строк, которых в переработанном меню RAGE нет:
+// для скриптов они читают и пишут настоящие настройки, на экране их не видно.
+void append_legacy_rage_aliases(RageAimbotMenu& aimbot, RageOtherMenu& other,
+                                WidgetIdentities& identities);
 } // namespace skeet::ui

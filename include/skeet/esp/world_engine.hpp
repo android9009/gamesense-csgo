@@ -79,7 +79,8 @@ public:
     char bomb_site(std::int32_t entity_index) const; //complete433AC842, live resource
     void dispatch(ui::RenderQueue&, EspFrameOwner&, std::int32_t& indicator_cursor,
                   const EspFrameContext&, RuntimePlayer& view, void*, EntityOverlayHandler);
-    void collect_dropped(WorldEntityScan&, std::array<WorldEntity, 65>& frame_entities, void*,
+    void collect_dropped(WorldEntityScan&, WorldEntityScan& grenades,
+                         std::array<WorldEntity, 65>& frame_entities, void*,
                          std::int32_t index, std::uint32_t captured_options, const EspFrameOwner&,
                          const EspFrameContext&);
     const WorldEngineBindings& bindings() const noexcept {
@@ -89,6 +90,7 @@ public:
 private:
     WorldEngineBindings bindings_;
     void hostage(ui::RenderQueue&, const EspFrameContext&, RuntimePlayer&, void*);
+    void bomb_box(ui::RenderQueue&, const EspFrameContext&, void*);
     void dropped_bomb(ui::RenderQueue&, EspFrameOwner&, const EspFrameContext&, void*);
     void planted_bomb(ui::RenderQueue&, EspFrameOwner&, std::int32_t&, const EspFrameContext&,
                       RuntimePlayer&, void*);
@@ -97,6 +99,5 @@ private:
     void inferno(ui::RenderQueue&, EspFrameOwner&, const EspFrameContext&, RuntimePlayer&, void*);
     void defuse_kit(ui::RenderQueue&, const EspFrameOwner&, const EspFrameContext&, RuntimePlayer&,
                     void*);
-    void danger_zone(EspFrameOwner&, RuntimePlayer&, void*);
 };
 } // namespace skeet::esp

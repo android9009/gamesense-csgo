@@ -81,10 +81,7 @@ PacketTracerOffsets packet_fields(client::ClientRuntimeStorage& storage) {
             offset(storage, 0x43468E90),
             offset(storage, 0x43468FAC)};
 }
-TabletUpgradeOffsets tablet_fields(client::ClientRuntimeStorage& storage) {
-    return {offset(storage, 0x43467A74), offset(storage, 0x4346908C), offset(storage, 0x43467E74),
-            offset(storage, 0x43467000), offset(storage, 0x434693B0), offset(storage, 0x4346A770)};
-}
+
 }
 struct EspRuntimeOwner::Data {
     client::ClientRuntimeStorage& storage;
@@ -98,7 +95,6 @@ struct EspRuntimeOwner::Data {
     effects::GlowEngine glow_engine;
     effects::GlowEntityEngine glow_entities;
     effects::GlowRuntime glow;
-    TabletUpgradeBindings tablet;
     LineOfSightBindings sight;
     anti_aim::RawTargetTraceEntities trace_entities;
     rage::ShotgunPattern pattern;
@@ -139,13 +135,7 @@ struct EspRuntimeOwner::Data {
                          engine.variables.at(0x43467A8C), engine.variables.at(0x4346A568),
                          player_state.adjustments(), source.offsets()}),
           glow(configuration.player_esp_settings().player, configuration.other_esp_settings().world,
-               glow_engine, glow_entities),
-          tablet{configuration.other_esp_settings().world,
-                 source.data().native_cell<void*>(0x43475808),
-                 source.data().native_cell<void*>(0x4346A890),
-                 source.data().native_cell<std::int32_t*>(0x434678F8),
-                 source.data().native_cell<float*>(0x43467EB8),
-                 tablet_fields(source)},
+               glow_engine, glow_entities, source.input_runtime().bitmap()),
           sight{source.data().native_cell<void*>(0x4346A514),
                 source.data().native_cell<void*>(0x43468260),
                 engine.variables.at(0x4346A850),
@@ -189,7 +179,10 @@ struct EspRuntimeOwner::Data {
                     &glow_engine,
                     visual.indicators(),
                     source.input_runtime().bitmap(),
-                    player_state.adjustments()},
+                    player_state.adjustments(),
+                    &configuration.player_esp_settings().teammate,
+                    &configuration.player_esp_settings().local,
+                    &source.data().native_cell<void*>(0x4346A894u)},
                    players,
                    {scene.queries(), source.data().native_cell<void**>(0x4346A3A4),
                     source.data().native_cell<void*>(0x434688C0), engine.variables.at(0x43467C3C),
@@ -204,7 +197,6 @@ struct EspRuntimeOwner::Data {
                     WorldEngineOffsets{source.offsets().globals}},
                    {configuration.player_esp_settings().player, sound, player_state.adjustments(),
                     state.frame},
-                   tablet,
                    glow,
                    {configuration.player_esp_settings().player, player_state.adjustments(),
                     state.frame, source.data().native_cell<std::uint8_t>(0x43468E58), sight},

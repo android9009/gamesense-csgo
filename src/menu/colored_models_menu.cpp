@@ -10,6 +10,7 @@ constexpr Requirement colored_models_settings[] = {
     {0x1570AF7C, ConfigType::boolean}, {0x57BF65EC, ConfigType::boolean},
     {0x6670DB4D, ConfigType::boolean}, {0x96DB2E1C, ConfigType::boolean},
     {0x5E0E2558, ConfigType::boolean}, {0x8CCAF8DC, ConfigType::boolean},
+    {0x72F77101, ConfigType::boolean}, {0x72F77102, ConfigType::boolean},
     {0xE8407B64, ConfigType::boolean}, {0xDA411D58, ConfigType::boolean},
     {0x92EBAD93, ConfigType::boolean}, {0x8E0781AE, ConfigType::boolean},
     {0x67F8885C, ConfigType::boolean}, {0xE217C264, ConfigType::boolean},
@@ -28,6 +29,7 @@ constexpr Requirement colored_models_settings[] = {
     {0x3FC208C1, ConfigType::integer}, {0x17C5B91A, ConfigType::integer},
     {0x1A07B48F, ConfigType::integer}, {0xB7360BA6, ConfigType::integer},
     {0x2A1FA11A, ConfigType::integer}, {0x118A8443, ConfigType::integer},
+    {0x72F77C01, ConfigType::integer},
 };
 const std::vector<ComboBoxOption> materials = {
     {u"Default", 0}, {u"Solid", 1},  {u"Shaded", 2},   {u"Metallic", 3},
@@ -83,6 +85,8 @@ ColoredModelsMenu::ColoredModelsMenu(Tab& tab, ConfigRegistries& settings,
                          value<IntegerConfig>(settings, 0x3EA36C3A), identities, false);
     transparency.add_option("Grenade", 1);
     transparency.add_option("Scoped", 2);
+    local.perspective = &transparency;
+    enabled_changed(&local, *local.primary);
     auto& fake = group(3, u"Local player fake", 0x96DB2E1C, 0xA98CEAE8, 0x3FC208C1, 0xF50A4300);
     enabled_changed(&fake, *fake.primary); // 0x433AB16B
     auto& on_shot = group(4, u"On shot", 0x5E0E2558, 0xC2DBF0A4, 0x17C5B91A, 0x8B122392);
@@ -91,21 +95,70 @@ ColoredModelsMenu::ColoredModelsMenu(Tab& tab, ConfigRegistries& settings,
                      true, 0x73u, 0.1f, identities);
     enabled_changed(&on_shot, *on_shot.primary); // 0x433CE8BA
     checkbox(0x8CCAF8DC, u"Ragdolls");
+    checkbox(0x72F77101, u"Ragdolls");
     auto& hands = group(5, u"Hands", 0xE8407B64, 0x5A93F490, 0xB7360BA6, 0x2926F5DE);
     enabled_changed(&hands, *hands.primary); // 0x433E520A
     auto& viewmodel = group(6, u"Weapon viewmodel", 0xDA411D58, 0x75A868A4, 0x2A1FA11A, 0x1C678B92);
     enabled_changed(&viewmodel, *viewmodel.primary); // 0x433F9C51
+    auto& perspectives = add<MultiSelect>(category_, 0x72F77C01, u"Weapon viewmodel in",
+                                           value<IntegerConfig>(settings, 0x72F77C01), identities, false);
+    perspectives.add_option("First person", 1);
+    perspectives.add_option("Third person", 2);
+    viewmodel.perspective = &perspectives;
+    enabled_changed(&viewmodel, *viewmodel.primary);
     auto& weapons = group(7, u"Weapons", 0x92EBAD93, 0x83BE3FA7, 0x118A8443, 0x6D66C717);
     enabled_changed(&weapons, *weapons.primary); // 0x433A121B
     checkbox(0x8E0781AE, u"Disable model occlusion");
-    checkbox(0x67F8885C, u"Shadow");
+    checkbox(0x72F77102, u"Disable model occlusion");
+    checkbox(0x67F8885C, u"Backtrack");
     color(0xC2140C28);
     checkbox(0xE217C264, u"Props");
     color(0x84830790);
+    // Keep related controls adjacent; picker/selector/slider groups move together.
+    const std::uint32_t order[] = {
+        0xC51E0D3D, 0xFE06341D, 0xF6B67DE5, 0xD4699245, 0x044F7095, 0x9FF240E4,
+        0x5E0E2558, 0xC2DBF0A4, 0x17C5B91A, 0x8B122392, 0x1A07B48F,
+        0x67F8885C, 0xC2140C28, 0x8CCAF8DC, 0x8E0781AE,
+        0x1570AF7C, 0x2CEFC91C, 0x57BF65EC, 0x04AD8938, 0xE85380FA, 0xF3D8F0D1,
+        0x72F77101, 0x72F77102,
+        0x6670DB4D, 0x9201E7ED, 0x3B28B0E5, 0x9436ECB4, 0x3EA36C3A,
+        0x96DB2E1C, 0xA98CEAE8, 0x3FC208C1, 0xF50A4300,
+        0xE8407B64, 0x5A93F490, 0xB7360BA6, 0x2926F5DE,
+        0xDA411D58, 0x75A868A4, 0x2A1FA11A, 0x1C678B92, 0x72F77C01,
+        0x92EBAD93, 0x83BE3FA7, 0x118A8443, 0x6D66C717, 0xE217C264, 0x84830790};
+    category_.elements.clear();
+    for (auto hash : order) category_.elements.push_back(find(hash));
     tab.categories.push_back(&category_);
 }
 ColoredModelsMenu::~ColoredModelsMenu() {
     std::erase(tab_.categories, &category_);
+}
+
+void ColoredModelsMenu::select_visual_group(unsigned group) {
+    constexpr std::uint32_t enemy[] = {0xC51E0D3D, 0xFE06341D, 0x044F7095, 0x9FF240E4, 0xF6B67DE5, 0xD4699245,
+        0x5E0E2558, 0xC2DBF0A4, 0x17C5B91A, 0x8B122392, 0x1A07B48F,
+        0x67F8885C, 0xC2140C28, 0x8CCAF8DC, 0x8E0781AE};
+    constexpr std::uint32_t team[] = {0x1570AF7C, 0x2CEFC91C, 0xE85380FA, 0xF3D8F0D1, 0x57BF65EC, 0x04AD8938, 0x72F77101, 0x72F77102};
+    constexpr std::uint32_t local[] = {0x6670DB4D, 0x9201E7ED, 0x3B28B0E5, 0x9436ECB4,
+        0x3EA36C3A, 0x96DB2E1C, 0xA98CEAE8, 0x3FC208C1, 0xF50A4300,
+        0xE8407B64, 0x5A93F490, 0xB7360BA6, 0x2926F5DE,
+        0xDA411D58, 0x75A868A4, 0x2A1FA11A, 0x1C678B92, 0x72F77C01};
+    constexpr std::uint32_t world[] = {0x92EBAD93, 0x83BE3FA7, 0x118A8443,
+        0x6D66C717, 0xE217C264, 0x84830790};
+    const std::span<const std::uint32_t> choices[] = {enemy, team, local, world};
+    if (group >= std::size(choices)) group = 0;
+    for (const auto& binding : bindings_)
+        binding.widget->set_visible(std::find(choices[group].begin(), choices[group].end(),
+                                               binding.config_hash) != choices[group].end());
+    // Materials, secondary colors and duration remain tied to their own checkbox.
+    constexpr unsigned owners[][5] = {{0, 4, 99, 99, 99}, {1, 99, 99, 99, 99},
+                                      {2, 3, 5, 6, 99}, {7, 99, 99, 99, 99}};
+    for (const auto index : owners[group])
+        if (index < groups_.size())
+            enabled_changed(&groups_[index], *groups_[index].primary);
+    category_.name = group == 3 ? u"World" : u"Colored models";
+    category_.scroll.position = 0;
+    category_.reflow();
 }
 
 bool ColoredModelsMenu::active(const MaterialGroup& group) noexcept {
@@ -125,6 +178,8 @@ void ColoredModelsMenu::enabled_changed(void* context, Widget& source) {
     const auto enabled = active(group);
     group.material->set_visible(enabled);
     material_changed(context, source);
+    if (group.perspective)
+        group.perspective->set_visible(enabled);
     if (group.duration)
         group.duration->set_visible(enabled); // 0x433CE8EF..0x433CE8FC
 }

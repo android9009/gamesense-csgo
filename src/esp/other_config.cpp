@@ -9,34 +9,60 @@ void colored(ConfigLink& registry, ColoredWorldItem& item, std::uint32_t enabled
 }
 }
 
+void initialize_world_item_hotkeys(ConfigRegistries& r, WorldEspConfig& c) noexcept {
+    initialize_hotkey_config(r, c.dropped_weapon_key, 0x72F77801u, 0x1B, HotkeyMode::always);
+    initialize_hotkey_config(r, c.grenade_key, 0x72F77802u, 0x1B, HotkeyMode::always);
+    initialize_hotkey_config(r, c.bomb_key, 0x72F77803u, 0x1B, HotkeyMode::always);
+    initialize_hotkey_config(r, c.hostage_key, 0x72F77804u, 0x1B, HotkeyMode::always);
+}
+void initialize_independent_world_items(ConfigLink& r, WorldEspConfig& c) noexcept {
+    initialize_boolean_config(r, c.dropped_weapon_enable, 0x72F77805u);
+    c.dropped_weapon_enable.value = 1; // preserve legacy weapon ESP for old configurations
+    initialize_boolean_config(r, c.grenade_dropped_enable, 0x72F77701u);
+    initialize_boolean_config(r, c.grenade_dropped_icon, 0x72F77702u);
+    initialize_color_config(r, c.grenade_dropped_icon_color, 0x72F77703u, 0xC8FFFFFFu);
+    initialize_boolean_config(r, c.grenade_dropped_text, 0x72F77704u);
+    initialize_color_config(r, c.grenade_dropped_text_color, 0x72F77705u, 0xC8FFFFFFu);
+    initialize_boolean_config(r, c.grenade_dropped_glow, 0x72F77708u);
+    initialize_color_config(r, c.grenade_dropped_glow_color, 0x72F77709u, 0xC8FFFFFFu);
+    initialize_boolean_config(r, c.grenade_dropped_distance, 0x72F77706u);
+    initialize_color_config(r, c.grenade_dropped_distance_color, 0x72F77707u, 0xC8FFFFFFu);
+    initialize_boolean_config(r, c.bomb_box, 0x72F77A01u);
+    initialize_color_config(r, c.bomb_box_color, 0x72F77A02u, 0xC8FFFFFFu);
+    initialize_boolean_config(r, c.bomb_text, 0x72F77601u);
+    initialize_color_config(r, c.bomb_text_color, 0x72F77602u, 0xFF3CC896u);
+    initialize_boolean_config(r, c.bomb_timer, 0x72F77603u);
+    initialize_color_config(r, c.bomb_timer_color, 0x72F77604u, 0xC8FFFFFFu);
+    initialize_boolean_config(r, c.bomb_glow, 0x72F77605u);
+    initialize_color_config(r, c.bomb_glow_color, 0x72F77606u, 0xFF3CC896u);
+    initialize_boolean_config(r, c.bomb_distance, 0x72F77607u);
+    initialize_color_config(r, c.bomb_distance_color, 0x72F77608u, 0xC8FFFFFFu);
+    initialize_boolean_config(r, c.hostage_box, 0x72F77609u);
+    initialize_color_config(r, c.hostage_box_color, 0x72F7760Au, 0xC8FC9F38u);
+    initialize_boolean_config(r, c.hostage_text, 0x72F7760Bu);
+    initialize_color_config(r, c.hostage_text_color, 0x72F7760Cu, 0xC8FC9F38u);
+    initialize_boolean_config(r, c.hostage_distance, 0x72F7760Du);
+    initialize_color_config(r, c.hostage_distance_color, 0x72F7760Eu, 0xC8FFFFFFu);
+}
+
+void initialize_extra_weapon_colors(ConfigLink& registry, WorldEspConfig& c) noexcept {
+    initialize_color_config(registry, c.dropped_weapon_text_color, 0x72F77501u, 0xC8FFFFFFu);
+    initialize_color_config(registry, c.dropped_weapon_glow_color, 0x72F77502u, 0xC8FFFFFFu);
+    initialize_color_config(registry, c.dropped_weapon_ammo_color, 0x72F77503u, 0xC8FFFFFFu);
+    initialize_color_config(registry, c.dropped_weapon_distance_color, 0x72F77504u, 0xC8FFFFFFu);
+}
+
 // Selected descriptors of the native 0x43482632 owner, in constructor order.
 void initialize_world_esp_config(ConfigLink& registry, WorldEspConfig& c) noexcept {
     initialize_boolean_config(registry, c.radar, 0xD7CD1B0Bu);
     initialize_boolean_config(registry, c.spectators, 0x38623779u);
+    initialize_boolean_config(registry, c.watermark, 0x72F77F01u);
     initialize_integer_config(registry, c.dropped_weapons, 0x6D3D6833u, 0);
     initialize_color_config(registry, c.dropped_weapon_color, 0xA10DC407u, 0xC8FFFFFFu);
+    initialize_extra_weapon_colors(registry, c);
+    initialize_independent_world_items(registry, c);
     colored(registry, c.hostages, 0x559F78DCu, 0xA6B878A8u, 0xC8FC9F38u);
     colored(registry, c.bomb, 0xF2937E07u, 0x2ADA481Bu, 0xFF3CC896u);
-    initialize_boolean_config(registry, c.upgrade_tablet, 0x553D3C3Fu);
-    initialize_boolean_config(registry, c.danger_zone_items, 0x89653491u);
-    colored(registry, c.drone_gun, 0x75A591C2u, 0xDB9A269Au, 0xFF3CC896u);
-    colored(registry, c.blackhawk, 0x325AF11Eu, 0x174ABFD6u, 0xFF00E0FFu);
-    colored(registry, c.drone, 0x6E6CDAD7u, 0xF407872Bu, 0xFF3CC896u);
-    colored(registry, c.random_case, 0x5DA3152Cu, 0x082CE178u, 0xFFF0138Fu);
-    colored(registry, c.tool_case, 0xF2A389D2u, 0x928C112Au, 0xFFFFDC00u);
-    colored(registry, c.pistol_case, 0x3B6A149Eu, 0xCEE5C756u, 0xFF505050u);
-    colored(registry, c.explosive_case, 0xA3B423BEu, 0x55436936u, 0xFF0082FFu);
-    colored(registry, c.heavy_weapon_case, 0x52DAAA5Du, 0x72894F7Du, 0xFF0000FFu);
-    colored(registry, c.light_weapon_case, 0x081D65D4u, 0xCF605580u, 0xFF3CC896u);
-    colored(registry, c.dufflebag, 0xD13FFDF6u, 0x8B5C32AEu, 0xFF3B7FC8u);
-    colored(registry, c.jammer, 0x6A586832u, 0x76DA764Au, 0xFF00006Eu);
-    colored(registry, c.ammobox, 0xF8774353u, 0x406A4767u, 0xFF3B7FC8u);
-    colored(registry, c.armor, 0xFFD5C89Du, 0xC11B6FBDu, 0xFFC8843Bu);
-    colored(registry, c.parachute_pack, 0x2802A1F6u, 0xB424B6AEu, 0xFFFFDC00u);
-    colored(registry, c.briefcase, 0x2B4CDE08u, 0xC8555DD4u, 0xFF3B7FC8u);
-    colored(registry, c.tablet_upgrade_zone, 0x4FD3F678u, 0x58386184u, 0xFFFFF0AAu);
-    colored(registry, c.tablet_upgrade_drone, 0x42694ACEu, 0x06D6A3C6u, 0xFFFFF0AAu);
-    colored(registry, c.cash_stack, 0x2D915386u, 0xE5F28DFEu, 0xFF00FF00u);
 }
 void initialize_screen_overlay_config(ConfigLink& registry, ScreenOverlayConfig& c) noexcept {
     // 0x4348DC0B..49, 0x43482503..16, and static descriptor 0x4346A754.
@@ -65,6 +91,7 @@ void initialize_shared_esp_config(ConfigRegistries& registry, SharedEspConfig& c
 void initialize_other_esp_settings(ConfigRegistries& registry,
                                    OtherEspSettings& settings) noexcept {
     initialize_world_esp_config(registry.descriptors, settings.world);
+    initialize_world_item_hotkeys(registry, settings.world);
     initialize_screen_overlay_config(registry.descriptors, settings.overlays);
     initialize_grenade_esp_config(registry.descriptors, settings.grenades);
     initialize_shared_esp_config(registry, settings.shared);

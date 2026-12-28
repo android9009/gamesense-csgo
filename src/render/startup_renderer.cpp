@@ -4,6 +4,7 @@
 #include "skeet/menu_window.hpp"
 #include <array>
 #include <bit>
+#include <cstdio>
 #include <cstring>
 #include <stdexcept>
 
@@ -276,12 +277,13 @@ StartupRenderer::StartupRenderer(std::shared_ptr<engine::NativeDataImage> data, 
 void StartupRenderer::initialize() {
     initialize_window_size(renderer_.backend());
     initialize_startup_fonts(renderer_);
+    engine::debug_log_line("StartupRenderer::initialize publishing cell 43468350 = bridge_holder %p",
+                           static_cast<void*>(bindings_.bridge_holder));
     data_->native_cell<void**>(0x43468350) = bindings_.bridge_holder;
     data_->native_cell<RendererContainer*>(0x4347690C) = &renderer_;
     // Airflow-style presentation: draw inside the game device's EndScene
-    // instead of the Steam overlay callback (whose render contents poison
-    // the stream on the current overlay build). If the patch cannot be
-    // installed, the overlay callback keeps the draw-only fallback.
+    // instead of the Steam overlay bridge callback. If the patch cannot be
+    // installed, the overlay callback keeps the legacy bridge path.
     frame_.set_device_hook(&present_hook_);
     const bool device_hook_installed = present_hook_.install(*bindings_.device_slot);
     engine::debug_log_line("StartupRenderer: device EndScene hook installed=%d (fallback=%s)",

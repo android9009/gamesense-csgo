@@ -48,12 +48,6 @@ EntityOverlayHandler entity_overlay_handler(std::uint32_t hash) noexcept {
         return EntityOverlayHandler::grenade_projectile;
     case 0xABE104C9:
         return EntityOverlayHandler::inferno;
-    case 0x24E7D8E9:
-    case 0x5AA1386D:
-    case 0xAE060272:
-    case 0xD3227436:
-    case 0xDBDC655C:
-        return EntityOverlayHandler::danger_zone_item;
     case 0xCD91F684:
         return EntityOverlayHandler::defuse_kit;
     default:
@@ -133,13 +127,13 @@ void draw_dropped(ui::RenderQueue& q, const WorldEntityScan& scan, DroppedEntity
         Point measured{};
         if (options() & 1) {
             measured.x = 40;
-            draw_weapon_icon(q, providers.icons, definition, {dropped.screen.x, baseline}, color(),
+            draw_weapon_icon(q, providers.icons, definition, {dropped.screen.x, baseline}, color(0),
                              &measured.x);
             baseline = add(baseline, 12);
         }
         if (options() & 2) {
             draw_weapon_text(q, providers.names, definition,
-                             {dropped.screen.x, add(baseline, font_height / 2)}, color(),
+                             {dropped.screen.x, add(baseline, font_height / 2)}, color(1),
                              &measured);
             baseline = add(baseline, font_height);
         }
@@ -155,8 +149,8 @@ void draw_dropped(ui::RenderQueue& q, const WorldEntityScan& scan, DroppedEntity
                         sse_min(sse_max(float(ammunition) / float(capacity), 0.0f), 1.0f);
                     const auto filled = truncate(float(measured.x) * fraction);
                     q.rectangle({sub(x, 1), add(baseline, 2), add(measured.x, 2), 4,
-                                 (((color() >> 24) * 160) / 255) << 24});
-                    q.rectangle({x, add(baseline, 3), filled, 2, color()});
+                                 (((color(3) >> 24) * 160) / 255) << 24});
+                    q.rectangle({x, add(baseline, 3), filled, 2, color(3)});
                     if (fraction < 0.25f)
                         q.text(add(x, filled), add(baseline, 5), 0xC8FFFFFFu, 0x14, 0,
                                decimal(ammunition));
@@ -165,7 +159,7 @@ void draw_dropped(ui::RenderQueue& q, const WorldEntityScan& scan, DroppedEntity
             baseline = add(baseline, 6);
         }
         if (options() & 16)
-            distance_label(q, {dropped.screen.x, add(baseline, font_height / 2)}, color(),
+            distance_label(q, {dropped.screen.x, add(baseline, font_height / 2)}, color(4),
                            dropped.distance_squared);
     }
 }
@@ -173,7 +167,7 @@ void draw_dropped(ui::RenderQueue& q, const WorldEntityScan& scan, DroppedEntity
 void draw_dropped_entities(ui::RenderQueue& q, const WorldEntityScan& scan, std::uint32_t options,
                            std::uint32_t color, DroppedEntityProviders providers) {
     draw_dropped(
-        q, scan, providers, [=] { return options; }, [=] { return color; },
+        q, scan, providers, [=] { return options; }, [=](int) { return color; },
         [](const WorldEntity& entity) { return entity.ammunition; },
         [=](const WorldEntity& entity) {
             if (!providers.ammunition_capacity)
@@ -187,7 +181,18 @@ void draw_dropped_entities(ui::RenderQueue& q, const WorldEntityScan& scan,
                            WorldEntityEngine& engine) {
     draw_dropped(
         q, scan, providers, [&] { return std::uint32_t(config.dropped_weapons.value); },
-        [&] { return config.dropped_weapon_color.value; },
+        [&](int option) { return dropped_weapon_color_for(config, unsigned(option)); },
+        [&](const WorldEntity& entity) { return engine.ammunition(entity); },
+        [&](const WorldEntity& entity) { return engine.ammunition_capacity(entity); });
+}
+void draw_dropped_grenades(ui::RenderQueue& q, const WorldEntityScan& scan,
+                           const WorldEspConfig& config, DroppedEntityProviders providers,
+                           WorldEntityEngine& engine) {
+    draw_dropped(q, scan, providers,
+        [&] { return dropped_grenade_options(config); },
+        [&](int index) { return index == 1 ? config.grenade_dropped_text_color.value :
+                               index == 4 ? config.grenade_dropped_distance_color.value :
+                                            config.grenade_dropped_icon_color.value; },
         [&](const WorldEntity& entity) { return engine.ammunition(entity); },
         [&](const WorldEntity& entity) { return engine.ammunition_capacity(entity); });
 }
@@ -264,68 +269,5 @@ void draw_hostage(ui::RenderQueue& q, const Projection& projection, Vector3 loca
     }
     if (distance)
         distance_label(q, {center, baseline}, 0xC8FFFFFFu, distance_squared(local, entity.origin));
-}
-void reset_danger_zone_items(std::span<DangerZoneItem> items) noexcept {
-    for (auto& item : items)
-        item.distance = std::numeric_limits<float>::max();
-}
-std::array<DangerZoneItemTemplate, 20> danger_zone_item_templates() noexcept {
-    using C = WorldEspConfig;
-    return {{{0x6427A53Fu, u"DRONE GUN", &C::drone_gun},
-             {0x66F439F2u, u"BLACKHAWK", &C::blackhawk},
-             {0xEC5261E8u, u"DRONE", &C::drone},
-             {0x2D7C23AAu, u"RANDOM CASE", &C::random_case},
-             {0x807E926Cu, u"TOOL CASE", &C::tool_case},
-             {0xDE29550Au, u"PISTOL CASE", &C::pistol_case},
-             {0x4DF8C90Cu, u"EXPLOSIVE CASE", &C::explosive_case},
-             {0x6D711DFDu, u"HEAVY WEAPON CASE", &C::heavy_weapon_case},
-             {0xF9D1C0FCu, u"LIGHT WEAPON CASE", &C::light_weapon_case},
-             {0x31DBE954u, u"DUFFLEBAG", &C::dufflebag},
-             {0xA22A50FFu, u"JAMMER", &C::jammer},
-             {0x17927C7Au, u"AMMOBOX", &C::ammobox},
-             {0x97187BC7u, u"ARMOR", &C::armor},
-             {0xDEC16CE1u, u"ARMOR+HELMET", &C::armor},
-             {0x7CAFC101u, u"HELMET", &C::armor},
-             {0x87365B32u, u"PARACHUTE", &C::parachute_pack},
-             {0x1D83CCB9u, u"BRIEFCASE", &C::briefcase},
-             {0xDDE26198u, u"UPGRADE TABLET ZONE", &C::tablet_upgrade_zone},
-             {0x1EB563B0u, u"UPGRADE TABLET DRONE", &C::tablet_upgrade_drone},
-             {0xA44C6770u, u"CASH", &C::cash_stack}}};
-}
-void collect_danger_zone_item(std::span<DangerZoneItem> items, const WorldEntity& entity,
-                              Vector3 local) noexcept {
-    if (entity.dormant || entity.model_index < 0)
-        return;
-    for (auto& item : items) {
-        if (item.model_index != entity.model_index)
-            continue;
-        if (!(item.setting ? item.setting->enabled.value : item.enabled))
-            return;
-        const auto distance = std::sqrt(distance_squared(local, entity.origin));
-        if (distance >= item.distance)
-            return;
-        item.distance = distance;
-        item.closest_origin = entity.origin;
-        return;
-    }
-}
-void draw_danger_zone_items(ui::RenderQueue& q, const Projection& projection, i32 game_mode,
-                            bool enabled, std::span<const DangerZoneItem> items) {
-    if (game_mode != 6 || !enabled)
-        return;
-    for (const auto& item : items) {
-        if (item.distance == std::numeric_limits<float>::max())
-            continue;
-        Point screen;
-        if (!project_point(projection, item.closest_origin, screen))
-            continue;
-        const auto color = item.setting ? item.setting->color.value : item.color;
-        q.text(screen.x, screen.y, color, 0x14, 0, item.label);
-        const auto distance_color =
-            ((item.setting ? item.setting->color.value : item.color) & 0xFF000000u) | 0x00FFFFFFu;
-        auto text = decimal(mul(sub(2, truncate(item.distance / -12.0f)) / 5, 5));
-        text += u" FT";
-        q.text(screen.x, add(screen.y, 9), distance_color, 0x14, 0, text);
-    }
 }
 } // namespace skeet::esp

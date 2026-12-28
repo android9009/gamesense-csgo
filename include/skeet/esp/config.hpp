@@ -26,6 +26,7 @@ struct PlayerEspConfig : OverlayConfig {
     BooleanConfig weapon_text, weapon_icon, glow, visualize_sounds;
     BooleanConfig line_of_sight, skeleton, teammates, dormant;
     ColorConfig weapon_icon_color, glow_color, sound_color, sight_color, skeleton_color;
+    BooleanConfig enabled{{{nullptr, nullptr, 0}, 1, ConfigType::boolean, 0}, 1};
 };
 struct HitMarkerConfig {
     BooleanConfig enabled, sound;
@@ -44,6 +45,8 @@ void initialize_aimbot_visualization_config(ConfigLink& registry,
 // explicit owner registration order; it does not claim to reproduce startup.
 struct PlayerEspSettings {
     PlayerEspConfig player;
+    PlayerEspConfig teammate;
+    PlayerEspConfig local;
     HitMarkerConfig hit_marker;
     AimbotVisualizationConfig aimbot_visualization;
     BooleanConfig money{{{nullptr, nullptr, 0x53970838u}, 1, ConfigType::boolean, 0}, 0};

@@ -46,6 +46,10 @@ SettingsMenu::SettingsMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentitie
         runtime_.gui_dpi->setting_widget = &dpi;
     dpi.set_options({{u"100%", 0}, {u"125%", 1}, {u"150%", 2}, {u"175%", 3}, {u"200%", 4}});
     dpi.callbacks.push_back({this, dpi_scale_changed});
+    direct_checkbox(u"Lock menu layout", values.lock_layout)
+        .callbacks.push_back({this, lock_layout_changed});
+    add<Button>(category_, 0, u"Reset menu layout", Point{158, 28},
+                WidgetCallback{this, reset_layout}, identities);
     checkbox(0x851E6ABE, u"Anti-untrusted");
     add<Checkbox>(category_, 0x331C4230u, u"Unlock hidden cvars", &unlock_hidden_cvars_.value,
                   identities).callbacks.push_back({this, unlock_hidden_cvars_changed});
@@ -54,23 +58,19 @@ SettingsMenu::SettingsMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentitie
     custom.color = 0xBB82F0F0;
     checkbox(0x643364E6, u"Hide from OBS");
     checkbox(0x740C32AE, u"Low FPS warning");
-    direct_checkbox(u"Lock menu layout", values.lock_layout)
-        .callbacks.push_back({this, lock_layout_changed});
     direct_checkbox(u"Multithreading", values.multithreading);
-    add<Button>(category_, 0, u"Reset menu layout", Point{158, 28},
-                WidgetCallback{this, reset_layout}, identities);
-    add<Button>(category_, 0, u"Unload", Point{158, 28}, WidgetCallback{this, unload}, identities);
+    direct_checkbox(u"sv_maxusrcmdprocessticks_holdaim", values.hold_aim);
+    direct_checkbox(u"Fix viewmodel lag", values.fix_viewmodel_lag);
+    direct_checkbox(u"Fix networking", values.fix_networking);
+    direct_checkbox(u"Fix animations", values.fix_animations);
+    direct_checkbox(u"Faster grenade toss", values.faster_grenade_toss);
     auto& unlag = slider(u"sv_maxunlag2", 200, 1000, values.maximum_unlag, 0x0073006D);
     unlag.callbacks.push_back({this, maximum_unlag_changed});
     auto& ticks = slider(u"sv_maxusrcmdprocessticks2", 4, 62, values.maximum_usercmd_ticks, 0);
     maximum_usercmd_ticks_ = &ticks;
     ticks.callbacks.push_back({this, maximum_usercmd_ticks_changed});
     slider(u"sv_clockcorrection_msecs2", 0, 1000, values.clock_correction, 0x0073006D);
-    direct_checkbox(u"sv_maxusrcmdprocessticks_holdaim", values.hold_aim);
-    direct_checkbox(u"Fix viewmodel lag", values.fix_viewmodel_lag);
-    direct_checkbox(u"Fix networking", values.fix_networking);
-    direct_checkbox(u"Fix animations", values.fix_animations);
-    direct_checkbox(u"Faster grenade toss", values.faster_grenade_toss);
+    add<Button>(category_, 0, u"Unload", Point{158, 28}, WidgetCallback{this, unload}, identities);
 }
 SettingsMenu::~SettingsMenu() {
     runtime_.hidden_cvars.set_enabled(false);
