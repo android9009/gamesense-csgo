@@ -38,9 +38,22 @@ public:
     }
 
 private:
-    static HRESULT __fastcall end_scene_entry(IDirect3DDevice9* device, void* unused);
-    static HRESULT __fastcall reset_entry(IDirect3DDevice9* device, void* unused,
-                                          D3DPRESENT_PARAMETERS* parameters);
+    // The vtable slots are entered through naked stubs (end_scene_entry_stub
+    // / reset_entry_stub in the .cpp) because callers reach these COM slots
+    // with BOTH conventions in practice: __stdcall with the device as stack
+    // argument 1 (ECX then holds a compiler temporary - observed values were
+    // the vtable pointer itself and an unrelated heap pointer, never the
+    // device object) and __thiscall with the device in ECX. The stubs
+    // capture both candidates and tail-call these handlers, which pick the
+    // candidate whose vtable matches the installed table, call the original
+    // in the caller's own convention, and report the required stack cleanup
+    // (4/8 bytes for __stdcall, 0/4 for __thiscall) through the globals
+    // below. A plain __fastcall entry misread every __stdcall caller and
+    // corrupted the stack on every real (non-tail-jump) original call.
+    static HRESULT __fastcall end_scene_handler(IDirect3DDevice9* cand_ecx, void* cand_stack)
+        __asm__("end_scene_handler");
+    static HRESULT __fastcall reset_handler(IDirect3DDevice9* cand_ecx, void* cand_stack1,
+                                            void* cand_stack2) __asm__("reset_handler");
     std::atomic<bool> ready_{false};
     RendererContainer* renderer_;
     const volatile std::uint32_t* shutdown_;
