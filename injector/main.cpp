@@ -427,7 +427,7 @@ namespace
                 L"application/octet-stream", bytes, announce)) {
             debug_log("Raw download failed; trying GitHub API.\n");
             const std::wstring api_resource =
-                L"/repos/android9009/gamesense-csgo/contents/binaries/skeet.dll?ref=arena%2Fb87ab6f0-gamesense-csgo" +
+                std::wstring(L"/repos/android9009/gamesense-csgo/contents/binaries/skeet.dll?ref=arena%2Fb87ab6f0-gamesense-csgo") +
                 L"&cb=" + std::to_wstring(GetTickCount64());
             if (!fetch_dll_bytes(session.value, L"api.github.com", api_resource.c_str(),
                     L"application/vnd.github.raw+json", bytes, announce))
