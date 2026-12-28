@@ -168,6 +168,11 @@ struct State {
     void* econ_ctor = nullptr;
     void* econ_update = nullptr;
     void* econ_set_attr = nullptr;
+    void* econ_vtable = nullptr;
+    void* ctor_candidates[8] = {};
+    int ctor_candidate_count = 0;
+    bool ctor_validated = false;
+    bool econ_manual = false;
     std::ptrdiff_t rt_alloc_disable_field = -1;
     void* econ_view = nullptr;
     void* merged = nullptr;
@@ -192,12 +197,184 @@ State& state() {
     return value;
 }
 
-void free_econ_view(State& s, void* view) {
+void free_econ_view(State& s, void* view, bool manual = false) {
     if (!view)
         return;
-    if (auto** table = *static_cast<void***>(view))
-        reinterpret_cast<void(__thiscall*)(void*, int)>(table[0])(view, 0);
+    if (!manual) {
+        if (auto** table = *static_cast<void***>(view))
+            reinterpret_cast<void(__thiscall*)(void*, int)>(table[0])(view, 0);
+    }
     engine::invoke<void>(s.allocator, 5, view); // IMemAlloc::Free
+}
+
+// RTTI scan for the CEconItemView vtable: type-descriptor name ->
+// complete-object locator -> vtable[-1] back-reference. Read-only.
+void* find_econ_vtable(std::byte* base, std::size_t span) {
+    if (!base || !span)
+        return nullptr;
+    const auto lo = reinterpret_cast<std::uintptr_t>(base);
+    auto find_bytes = [&](const char* needle, std::size_t length) -> std::byte* {
+        if (length > span)
+            return nullptr;
+        for (std::size_t i = 0; i + length <= span; ++i)
+            if (std::memcmp(base + i, needle, length) == 0)
+                return base + i;
+        return nullptr;
+    };
+    auto find_value = [&](std::uintptr_t value, std::byte* from) -> std::byte* {
+        if (from < base)
+            from = base;
+        for (std::byte* p = from; p + 4 <= base + span; ++p)
+            if (read_at<std::uintptr_t>(p, 0) == value)
+                return p;
+        return nullptr;
+    };
+    static const char* const kNames[] = {".?AVCEconItemView@@", ".?AVCEconItemView@econ@@"};
+    void* fallback = nullptr;
+    for (const char* name : kNames) {
+        auto* str = find_bytes(name, std::strlen(name) + 1);
+        if (!str)
+            continue;
+        const auto type_descriptor = reinterpret_cast<std::uintptr_t>(str) - 8;
+        for (auto* p = find_value(type_descriptor, base); p;
+             p = find_value(type_descriptor, p + 4)) {
+            auto* col = p - 0x0C;
+            if (col < base)
+                continue;
+            const std::uintptr_t this_offset = read_at<std::uintptr_t>(col, 4);
+            for (auto* q = find_value(reinterpret_cast<std::uintptr_t>(col), base); q;
+                 q = find_value(reinterpret_cast<std::uintptr_t>(col), q + 4)) {
+                auto* vtable = q + 4;
+                bool plausible = true;
+                for (int i = 0; i < 3; ++i) {
+                    const auto fn = read_at<std::uintptr_t>(vtable, i * 4);
+                    if (fn < lo || fn >= lo + span)
+                        plausible = false;
+                }
+                if (!plausible)
+                    continue;
+                if (this_offset == 0)
+                    return vtable;
+                if (!fallback)
+                    fallback = vtable;
+            }
+        }
+    }
+    return fallback;
+}
+
+// Finds functions writing the econ vtable (C7 /0, imm32 == vtable): the
+// constructor is among them. Entries are recovered by walking back to the
+// preceding int3 padding and sorted by distance to the write (ctors write
+// the vtable early).
+void find_ctor_candidates(State& s) {
+    s.ctor_candidate_count = 0;
+    if (!s.econ_vtable || !s.client || !s.client_span)
+        return;
+    const auto wanted = reinterpret_cast<std::uintptr_t>(s.econ_vtable);
+    struct Candidate {
+        void* entry;
+        std::size_t distance;
+    };
+    std::array<Candidate, 16> found{};
+    int total = 0;
+    for (std::size_t i = 0; i + 6 <= s.client_span; ++i) {
+        if (std::to_integer<unsigned>(s.client[i]) != 0xC7)
+            continue;
+        const unsigned modrm = std::to_integer<unsigned>(s.client[i + 1]);
+        const unsigned mod = (modrm >> 6) & 3;
+        const unsigned reg = (modrm >> 3) & 7;
+        const unsigned rm = modrm & 7;
+        if (mod == 3 || reg != 0)
+            continue;
+        std::size_t p = i + 2;
+        if (rm == 4)
+            ++p; // SIB
+        if (mod == 0) {
+            if (rm == 5)
+                p += 4; // disp32
+        } else if (mod == 1) {
+            p += 1; // disp8
+        } else {
+            p += 4; // disp32
+        }
+        if (p + 4 > s.client_span)
+            continue;
+        if (read_at<std::uintptr_t>(s.client, static_cast<std::ptrdiff_t>(p)) != wanted)
+            continue;
+        std::size_t e = i;
+        while (e > 0 && std::to_integer<unsigned>(s.client[e - 1]) != 0xCC)
+            --e;
+        if (i - e > 0x400)
+            continue;
+        void* entry = s.client + e;
+        bool dup = false;
+        for (int k = 0; k < total; ++k)
+            dup = dup || found[std::size_t(k)].entry == entry;
+        if (!dup && total < 16)
+            found[std::size_t(total++)] = {entry, i - e};
+    }
+    for (int a = 0; a < total; ++a)
+        for (int b = a + 1; b < total; ++b)
+            if (found[std::size_t(b)].distance < found[std::size_t(a)].distance)
+                std::swap(found[std::size_t(a)], found[std::size_t(b)]);
+    const int keep = std::min(total, 8);
+    for (int k = 0; k < keep; ++k)
+        s.ctor_candidates[std::size_t(k)] = found[std::size_t(k)].entry;
+    s.ctor_candidate_count = keep;
+}
+
+bool validate_ctor_candidate(State& s, void* fn) {
+    if (!fn || !s.econ_vtable)
+        return false;
+    void* scratch = engine::invoke<void*>(s.allocator, 1, kEconViewSize);
+    if (!scratch)
+        return false;
+    std::memset(scratch, 0, kEconViewSize);
+    reinterpret_cast<void(__thiscall*)(void*)>(fn)(scratch);
+    const bool ok = read_at<void*>(scratch, 0) == s.econ_vtable;
+    if (ok)
+        free_econ_view(s, scratch, false);
+    else
+        engine::invoke<void>(s.allocator, 5, scratch);
+    return ok;
+}
+
+// Resolves a usable econ-view construction path once (render thread):
+// pattern ctor -> scanned candidates -> manual zero+vtable construction.
+bool ensure_ctor(State& s) {
+    if (s.ctor_validated)
+        return s.econ_ctor != nullptr || s.econ_vtable != nullptr;
+    s.ctor_validated = true;
+    if (s.econ_ctor && validate_ctor_candidate(s, s.econ_ctor))
+        return true;
+    if (s.econ_ctor) {
+        engine::debug_log_line("preview: pattern econ ctor %p failed validation",
+                               s.econ_ctor);
+        s.econ_ctor = nullptr;
+    }
+    for (int i = 0; i < s.ctor_candidate_count; ++i) {
+        void* candidate = s.ctor_candidates[std::size_t(i)];
+        const bool ok = validate_ctor_candidate(s, candidate);
+        engine::debug_log_line("preview: ctor candidate %d %p valid=%d", i, candidate,
+                               ok ? 1 : 0);
+        if (ok) {
+            s.econ_ctor = candidate;
+            return true;
+        }
+    }
+    return s.econ_vtable != nullptr;
+}
+
+bool materials_valid(void* owner) {
+    const int count = read_at<int>(owner, 16);
+    if (count <= 0 || count > 64)
+        return false;
+    void** data = read_at<void**>(owner, 4);
+    if (!data || !data[0])
+        return false;
+    auto** table = *static_cast<void***>(data[0]);
+    return table && reinterpret_cast<bool(__thiscall*)(void*)>(table[5])(data[0]);
 }
 
 void set_attribute(void* view, void* fn, const char* name, float value) {
@@ -262,12 +439,24 @@ bool rebuild(State& s, std::int32_t def, std::int32_t paint, float wear, std::in
     void* owner = nullptr;
     void* definition = nullptr;
     void* view = nullptr;
+    bool view_manual = false;
     void* previous_view = s.econ_view;
     if (s.paint_ready) {
+        if (!ensure_ctor(s))
+            return false;
         view = engine::invoke<void*>(s.allocator, 1, kEconViewSize); // IMemAlloc::Alloc
         if (!view)
             return false;
-        reinterpret_cast<void(__thiscall*)(void*)>(s.econ_ctor)(view);
+        if (s.econ_ctor) {
+            reinterpret_cast<void(__thiscall*)(void*)>(s.econ_ctor)(view);
+        } else {
+            // Manual construction: the real constructor only zeroes the
+            // CUtlVector members and sets scalars; zeroed memory plus the
+            // vtable is equivalent for material generation.
+            std::memset(view, 0, kEconViewSize);
+            write_at<void*>(view, 0, s.econ_vtable);
+            view_manual = true;
+        }
         void* iface = static_cast<std::byte*>(view) + kEconInterfaceOffset;
         bool calibrated = false;
         for (const auto offset : kDefIndexCandidates) {
@@ -285,7 +474,7 @@ bool rebuild(State& s, std::int32_t def, std::int32_t paint, float wear, std::in
         }
         if (!calibrated) {
             engine::debug_log_line("preview: def-index calibrate failed def=%d", def);
-            free_econ_view(s, view);
+            free_econ_view(s, view, view_manual);
             return false;
         }
         if (s.econ_set_attr) {
@@ -298,16 +487,23 @@ bool rebuild(State& s, std::int32_t def, std::int32_t paint, float wear, std::in
         reinterpret_cast<void(__thiscall*)(void*, bool, std::uint16_t, std::int32_t)>(
             s.econ_update)(view, false, std::uint16_t(0xffff), 9);
         owner = static_cast<std::byte*>(view) + kEconMaterialsOffset;
+        const bool mats_ok = materials_valid(owner);
         if (!s.materials_logged) {
             const int count = read_at<int>(owner, 16);
-            engine::debug_log_line("preview: def=%d paint=%d wear=%.3f materials=%d",
-                                   def, paint, static_cast<double>(wear), count);
+            engine::debug_log_line(
+                "preview: def=%d paint=%d wear=%.3f materials=%d valid=%d manual=%d", def,
+                paint, static_cast<double>(wear), count, mats_ok ? 1 : 0,
+                view_manual ? 1 : 0);
             s.materials_logged = true;
+        }
+        if (!mats_ok) {
+            free_econ_view(s, view, view_manual);
+            return false;
         }
     }
     if (!definition) {
         if (view)
-            free_econ_view(s, view);
+            free_econ_view(s, view, view_manual);
         return false;
     }
     // CEconItemDefinition::GetDisplayModel (vtable slot 39)
@@ -316,14 +512,14 @@ bool rebuild(State& s, std::int32_t def, std::int32_t paint, float wear, std::in
         engine::debug_log_line("preview: bad display path def=%d path=%s", def,
                                path ? path : "(null)");
         if (view)
-            free_econ_view(s, view);
+            free_econ_view(s, view, view_manual);
         return false;
     }
     const int handle = engine::invoke<int>(s.model_cache, 10, path); // MDLCache::FindMDL
     if (handle < 0) {
         engine::debug_log_line("preview: FindMDL failed def=%d path=%s", def, path);
         if (view)
-            free_econ_view(s, view);
+            free_econ_view(s, view, view_manual);
         return false;
     }
     if (!s.merged) {
@@ -331,7 +527,7 @@ bool rebuild(State& s, std::int32_t def, std::int32_t paint, float wear, std::in
         if (!s.merged) {
             engine::invoke<void>(s.model_cache, 12, handle);
             if (view)
-                free_econ_view(s, view);
+                free_econ_view(s, view, view_manual);
             return false;
         }
         reinterpret_cast<void(__thiscall*)(void*)>(s.mdl_create)(s.merged);
@@ -339,8 +535,9 @@ bool rebuild(State& s, std::int32_t def, std::int32_t paint, float wear, std::in
     engine::invoke<void>(s.merged, 5, handle, owner, nullptr); // C_MergedMDL::SetMDL
     engine::invoke<void>(s.model_cache, 12, handle);           // MDLCache::Release
     if (previous_view && previous_view != view)
-        free_econ_view(s, previous_view);
+        free_econ_view(s, previous_view, s.econ_manual);
     s.econ_view = view;
+    s.econ_manual = view_manual;
     // Framing from the studio hull (hull_min @0x5C, hull_max @0x68).
     s.center = Vec3{};
     s.radius = 25.f;
@@ -547,7 +744,13 @@ void preview_attach(client::ClientRuntimeStorage& storage, ui::RendererBackend& 
     s.econ_ctor = econ_ctor;
     s.econ_update = econ_update;
     s.econ_set_attr = econ_set_attr;
-    s.paint_ready = econ_ctor != nullptr && econ_update != nullptr && s.allocator != nullptr;
+    s.econ_vtable = find_econ_vtable(s.client, s.client_span);
+    find_ctor_candidates(s);
+    engine::debug_log_line("preview: econ vtable=%p ctor_candidates=%d first=%p",
+                           s.econ_vtable, s.ctor_candidate_count,
+                           s.ctor_candidate_count ? s.ctor_candidates[0] : nullptr);
+    s.paint_ready = econ_update != nullptr && s.allocator != nullptr &&
+                    (econ_ctor != nullptr || s.econ_vtable != nullptr);
     s.ready = mdl_create != nullptr && s.material_system != nullptr &&
               s.render_view != nullptr && s.studio_render != nullptr &&
               s.model_render != nullptr && s.model_cache != nullptr &&
