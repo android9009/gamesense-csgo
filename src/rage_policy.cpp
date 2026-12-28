@@ -47,7 +47,7 @@ RageThresholds prepare_rage_thresholds(const RageThresholdSettings& settings,
                                        std::uint16_t weapon_id, std::uint32_t configuration_flags,
                                        std::int32_t forced_chance,
                                        bool override_hotkey_active) noexcept {
-    auto chance = (configuration_flags & 0x20U) ? forced_chance : settings.minimum_chance;
+    const auto chance = (configuration_flags & 0x20U) ? forced_chance : settings.minimum_chance;
     RageThresholds result{settings.minimum_damage, float(chance) * 0.01f,
                           settings.override_enabled && override_hotkey_active, settings.delay_shot};
     if (weapon_id == 0x1fU)

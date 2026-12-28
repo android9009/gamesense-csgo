@@ -219,18 +219,9 @@ std::uintptr_t BuildHookCallbacks::overlay_stream(void* receiver,
             debug_log_line("overlay_stream call #%u receiver_vtable=%p", call_index,
                            *static_cast<void***>(receiver));
     }
-    // Airflow-style EndScene presentation took over when the device hook is
-    // installed; this Steam overlay callback then only forwards to the
-    // original. The legacy bridge render remains solely as the fallback for
-    // when the device hook could not be installed.
-    const bool device_present = frame_.ensure_device_hook();
-    if (device_present) {
+    if (matches_return) {
         if (call_index < 20)
-            debug_log_line("overlay_stream #%u: passthrough (EndScene hook presents)", call_index);
-    } else if (matches_return) {
-        if (call_index < 20)
-            debug_log_line("overlay_stream #%u: device hook absent, legacy frame_.render()",
-                           call_index);
+            debug_log_line("overlay_stream #%u: calling frame_.render()", call_index);
         frame_.render();
         if (call_index < 20)
             debug_log_line("overlay_stream #%u: frame_.render() returned", call_index);

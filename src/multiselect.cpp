@@ -1,6 +1,5 @@
 #include "skeet/multiselect.hpp"
 #include "skeet/font_metrics.hpp"
-#include "skeet/text_ellipsis.hpp"
 #include "skeet/scrollbar_render.hpp"
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -97,7 +96,6 @@ void MultiSelect::config_loaded() {
 void MultiSelect::reset_input() { // 0x433B5106
     hovered_item = -1;
     hovered = open = held = false;
-    scroll.dragging = false;
 }
 i32 MultiSelect::input_priority() const {
     return open ? 2 : 0;
@@ -131,8 +129,6 @@ bool MultiSelect::interact_options(Point cursor, bool commit) { // 0x433B24C6
     }
     hovered_item = divide(y, row_height);
     if (commit) {
-        if (!options[index].enabled)
-            return true;
         const auto count = selected_count();
         const auto current = value ? *value : 0;
         const auto mask = options[index].mask;
@@ -234,18 +230,7 @@ void MultiSelect::draw(RenderQueue& queue, Point origin, std::uint32_t accent) c
     if (!queue.fonts)
         throw std::logic_error("Multiselect text requires its native font backend");
     const auto vertical_offset = divide(sub(row_height, font_height(*queue.fonts, 0)), 2);
-    const auto full_text = display.empty() ? std::u16string(u"-") : decode_option(display);
-    auto& font = select_fonts(*queue.fonts, 0x40)[0];
-    const auto glyph_advance = [&](char16_t character) -> std::int32_t {
-        for (auto* link = &font; link; link = link->next) {
-            GlyphMetrics metrics{};
-            if (link->cache && link->cache->metrics &&
-                link->cache->metrics(link->cache->context, character, metrics))
-                return metrics.advance_first + metrics.advance_second;
-        }
-        return 0;
-    };
-    const auto text = single_line_ellipsis(full_text, maximum_width, glyph_advance);
+    const auto text = display.empty() ? std::u16string(u"-") : decode_option(display);
     if (!text.empty())
         queue.text(add(position.x, round_layout_coordinate(scale * 7.0f)),
                    add(position.y, vertical_offset), text_color, 0x40, maximum_width, text);
@@ -271,16 +256,15 @@ void MultiSelect::draw(RenderQueue& queue, Point origin, std::uint32_t accent) c
         if (index >= options.size())
             break;
         const auto row_y = add(popup.y, mul(row_height, static_cast<i32>(row)));
-        if (options[index].enabled && row == static_cast<std::uint32_t>(hovered_item))
+        if (row == static_cast<std::uint32_t>(hovered_item))
             queue.rectangle({add(popup.x, 1), add(row_y, 1), sub(geometry.bounds.width, 2),
                              sub(row_height, 2), 0xff191919});
         const auto selected = (options[index].mask & (value ? *value : 0)) != 0;
         const auto label = decode_option(options[index].name);
         if (!label.empty())
             queue.text(add(popup.x, round_layout_coordinate(scale * 7.0f)),
-                       add(row_y, vertical_offset), !options[index].enabled ? 0x50646464U :
-                       selected ? accent : 0xc8ffffffU,
-                       selected && options[index].enabled ? 1 : 0, maximum_width, label);
+                       add(row_y, vertical_offset), selected ? accent : 0xc8ffffffU,
+                       selected ? 1 : 0, maximum_width, label);
     }
     if (scroll.enabled)
         draw_scrollbar(queue, scroll, popup, scale);

@@ -9,7 +9,6 @@
 #include "skeet/multiselect.hpp"
 #include "skeet/textbox.hpp"
 #include <algorithm>
-#include <vector>
 #include <cstring>
 #include <cwchar>
 #define WIN32_LEAN_AND_MEAN
@@ -62,19 +61,13 @@ void visit_options(const LuaApi& api, void* state, bool strict, Function&& visit
         }
     }
 }
-bool equal_single_name(std::u16string_view name, const char16_t* requested) {
+bool equal_widget_name(std::u16string_view name, const char16_t* requested) {
     // 433B846C supplies 128 units to 433FAB07. Its 43418122 decoder leaves
     // the zeroed destination empty when the complete name does not fit.
     std::array<wchar_t, 128> text{};
     if (name.size() < text.size() && !name.empty())
         std::memcpy(text.data(), name.data(), name.size() * sizeof(char16_t));
     return _wcsicmp(text.data(), reinterpret_cast<const wchar_t*>(requested)) == 0;
-}
-bool equal_script_name(const ui::Widget& widget, const char16_t* requested) {
-    return !widget.script_name.empty() && equal_single_name(widget.script_name, requested);
-}
-bool equal_visible_name(const ui::Widget& widget, const char16_t* requested) {
-    return equal_single_name(widget.name, requested);
 }
 }
 
@@ -336,49 +329,24 @@ int UiModule::reference(void* state) { // 0x433B846C
     if (const auto error = parse_target(state, target))
         return error;
     auto& elements = target.category->elements;
-    // Сначала ищем строку по имени из старой раскладки gamesense, и только
-    // если его нет — по подписи, которую игрок видит в меню. Так скрипты
-    // продолжают работать после переименования строк, а новая подпись не
-    // перехватывает поиск у старой.
     auto found = std::find_if(elements.begin(), elements.end(), [&](const ui::Widget* widget) {
-        return equal_script_name(*widget, target.label.data());
+        return equal_widget_name(widget->name, target.label.data());
     });
-    if (found == elements.end())
-        found = std::find_if(elements.begin(), elements.end(), [&](const ui::Widget* widget) {
-            return equal_visible_name(*widget, target.label.data());
-        });
-    // Строка, помеченная script_skip, для скриптов является только подписью:
-    // ссылкой считается следующая за ней настройка (как в старой раскладке,
-    // где над клавишей стоял Label).
-    if (found != elements.end() && ((*found)->kind == 8 || (*found)->script_skip))
+    if (found != elements.end() && (*found)->kind == 8)
         ++found;
+    if (found == elements.end())
+        return api.lerror(state, "not found");
     auto supported = [](const ui::Widget& widget) {
         return (0x377cu & (1u << (widget.kind & 31))) != 0;
     };
-    if (found == elements.end() || !supported(**found))
-        return api.lerror(state, "not found");
-    if ((*found)->script_stub) {
-        // Прототип описывает старую строку: её значение и есть вся ссылка.
-        api.pushinteger(state, bindings_.reference(**found));
-        return 1;
-    }
-    // Собираем ссылки строки и её безымянных продолжений (значения, ключи)
-    // ровно в том порядке, в котором они стоят в меню. Скрипты адресуют их по
-    // индексу и ждут старое расположение gamesense: "главный контрол, затем
-    // его горячая клавиша, затем значения". Пересортировка по типу контрола
-    // это ломает: hotkey уезжал в конец, и ref[2] у "Double tap" /
-    // "Fake lag → Enabled" оказывался комбобоксом (строкой) вместо бинда.
+    if (!supported(**found))
+        return api.lerror(state, "control type not supported");
     int results = 0;
     do {
         api.pushinteger(state, bindings_.reference(**found));
         ++results;
         ++found;
-        // Служебные строки (горячая клавиша под своей подписью) не считаются
-        // отдельными контролами: в старой раскладке ссылок на них не было.
-        while (found != elements.end() && (*found)->script_skip && supported(**found))
-            ++found;
-    } while (found != elements.end() && supported(**found) && (*found)->name.empty() &&
-             (*found)->script_name.empty());
+    } while (found != elements.end() && supported(**found) && (*found)->name.empty());
     return results;
 }
 

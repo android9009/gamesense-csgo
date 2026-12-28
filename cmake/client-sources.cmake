@@ -73,6 +73,7 @@ target_sources(skeet_core PRIVATE
   src/rage_policy.cpp
   src/rage_selection.cpp
   src/rage_damage.cpp
+  src/rage/damage_model.cpp
   src/rage_geometry.cpp
   src/rage_hitchance.cpp
   src/rage_shot.cpp
@@ -110,7 +111,6 @@ target_sources(skeet_core PRIVATE
   src/render_queue.cpp
   src/config_storage/settings_persistence.cpp
   src/events/game_events.cpp
-  src/events/anti_dll.cpp
   src/events/registry.cpp
   src/anti_aim/freestanding.cpp
   src/anti_aim/scheduler.cpp
@@ -208,7 +208,6 @@ target_sources(skeet_core PRIVATE
   src/render/backend_container.cpp
   src/render/icon_cache.cpp
   src/render/frame_runtime.cpp
-  src/render/device_frame_hook.cpp
   src/resolver_runtime/next_attempt.cpp
   src/resolver_runtime/jitter.cpp
   src/resolver_runtime/environment_score.cpp
@@ -300,6 +299,7 @@ target_sources(skeet_core PRIVATE
   src/movement/command_state.cpp
   src/movement/extrapolation.cpp
   src/movement/extrapolation_command.cpp
+  src/movement/extrapolation_model.cpp
   src/movement/prediction_local.cpp
   src/movement/prediction_origin.cpp
   src/movement/simulation_collision.cpp
@@ -506,7 +506,6 @@ target_sources(skeet_core PRIVATE
   src/lagcomp/live_record_attachments.cpp
   src/misc/grenade_command.cpp
   src/misc/low_fps_runtime.cpp
-  src/misc/console_filter.cpp
   src/misc/network_console_handlers.cpp
   src/misc/network_fix.cpp
   src/misc/no_fall_damage.cpp
@@ -610,7 +609,7 @@ target_sources(skeet_core PRIVATE
   src/esp/map_entity_parser.cpp
   src/esp/owner_runtime.cpp
   src/esp/packet_tracers.cpp
-  src/esp/player_update_handler.cpp
+  src/esp/tablet_upgrade.cpp
   src/events/server_impacts.cpp
   src/lagcomp/history_yaw_side.cpp
   src/lagcomp/live_timeline.cpp

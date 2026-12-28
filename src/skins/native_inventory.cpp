@@ -52,18 +52,10 @@ std::int32_t NativeInventoryRuntime::stattrak_counter(void* item) {
     return random_.random_integer(1, 10000);
 }
 void NativeInventoryRuntime::process(void* local_player, std::uintptr_t incoming) {
-    std::map<void*, AppliedCounter> next_counters;
-    struct PublishCounters {
-        std::map<void*, AppliedCounter>& current; std::map<void*, AppliedCounter>& next;
-        ~PublishCounters() { current.swap(next); }
-    } publish_counters{applied_counters_, next_counters};
-    if (!local_player || !incoming)
+    if (!local_player)
         return;
-    const auto* team_config = bindings_.config_registry ? find_team_weapon_config(*bindings_.config_registry) : nullptr;
     if (std::none_of(settings_.value.begin(), settings_.value.end(),
-                     [](const WeaponSkin& value) { return value.enabled != 0; }) &&
-        (!team_config || std::none_of(team_config->value.begin(), team_config->value.end(),
-                     [](const WeaponSkin& value) { return value.reserved == 1 && value.enabled != 0; })))
+                     [](const WeaponSkin& value) { return value.enabled != 0; }))
         return;
     const auto& globals = bindings_.offsets;
     const auto offset = [&](std::uint32_t pointer, std::uint32_t mask, std::uint32_t key) {
@@ -109,14 +101,15 @@ void NativeInventoryRuntime::process(void* local_player, std::uintptr_t incoming
                 std::uint32_t(engine::invoke<std::int32_t>(bindings_.engine_client, 12)))
                 continue;
         }
-        const auto definition_offset = offset(0x4346908C, 0x43468BA0, 0x5C9F0FBB);
-        const auto definition = field<std::uint16_t>(item, definition_offset);
-        const auto team = field<std::int32_t>(local_player, offset(0x434688B0, 0x4346A518, 0x8B5586F6));
+        const auto definition =
+            field<std::uint16_t>(item, offset(0x4346908C, 0x43468BA0, 0x5C9F0FBB));
+        std::int32_t team = -1;
+        if (std::uint32_t(definition) - 500u < 26u)
+            team = field<std::int32_t>(local_player, offset(0x434688B0, 0x4346A518, 0x8B5586F6));
         const auto slot = weapon_config_slot(definition, team);
         if (slot < 0)
             continue;
-        const auto& skin = effective_weapon_skin(settings_, team_config ? &team_config->value : nullptr,
-                                                 definition, team, slot);
+        const auto& skin = settings_.value[std::size_t(slot)];
         if (!skin.enabled)
             continue;
         assign(item, offset(0x43468C1C, 0x43468F28, 0x3C5CCD57), std::int32_t(-1));
@@ -130,30 +123,13 @@ void NativeInventoryRuntime::process(void* local_player, std::uintptr_t incoming
         assign(item, paintkit, skin.paintkit);
         assign(item, offset(0x43468DC8, 0x43467A44, 0x2A595D03), skin.seed);
         assign(item, offset(0x43468950, 0x43469200, 0x67FC28B7), quality_to_wear(skin.quality));
-        bool counter_changed = false;
-        const auto counter_offset = offset(0x434682E8, 0x4346A6C8, 0xF2DC2C8A);
+        if (previous == skin.paintkit)
+            continue;
         if (skin.stattrak) {
-            const auto* team_values=find_team_attributes_config(bindings_.config_registry);
-            const auto team_index=team_values ? find_team_attributes(*team_values,definition,skin.paintkit,team) : std::nullopt;
-            const auto* legacy=find_browser_counters_config(bindings_.config_registry);
-            const auto old_index=legacy ? find_browser_counter(*legacy,definition,skin.paintkit) : std::nullopt;
-            if (team_index || old_index) {
-                const int count=std::clamp(team_index ? (*team_values)[*team_index].counter : (*legacy)[*old_index].count,0,browser_stattrak_max);
-                const auto old=applied_counters_.find(item);
-                counter_changed=old==applied_counters_.end() || old->second.definition!=definition ||
-                                old->second.paint!=skin.paintkit || old->second.team!=team || old->second.configured!=count;
-                next_counters[item]={definition,skin.paintkit,team,count};
-                if (counter_changed || previous!=skin.paintkit) assign(item,counter_offset,count);
-            } else if (previous!=skin.paintkit || field<std::int32_t>(item,counter_offset)<0) {
-                assign(item,counter_offset,stattrak_counter(item));
-                counter_changed=true;
-            }
-        } else if (field<std::int32_t>(item,counter_offset)!=-1) {
-            assign(item,counter_offset,std::int32_t(-1));
-            counter_changed=true;
+            const auto count = stattrak_counter(item);
+            assign(item, offset(0x434682E8, 0x4346A6C8, 0xF2DC2C8A), count);
         }
-        if (previous != skin.paintkit || counter_changed)
-            refresh_.schedule_full_update(refresh_.current_time() + 0.25f);
+        refresh_.schedule_full_update(refresh_.current_time() + 0.25f);
     }
 }
 } // namespace skeet::skins

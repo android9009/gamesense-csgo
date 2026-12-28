@@ -84,16 +84,6 @@ void GrenadeLiveScene::Storage::update(GrenadeWarningOwner& owner, const Grenade
     });
     if (!selected || (!config.proximity_warning.value && !b.grenade_entities_enabled))
         return;
-    // Одна запись на сущность. Раньше на каждый кадр жизни гранаты/инферно
-    // добавлялась НОВАЯ запись и следующий кадр пересимулировал все прошлые:
-    // счёт рос квадратично, и чем дольше идёт раунд с надами, тем ниже FPS.
-    const auto record_for = [&](std::uint32_t handle,
-                                std::uint32_t type) -> GrenadeWarningRecord* {
-        for (auto& entry : owner.records)
-            if (entry.handle == handle && entry.type == type)
-                return &entry;
-        return nullptr;
-    };
     const auto existing = owner.records.size();
     for (std::size_t ordinal = 0; ordinal < existing; ++ordinal) {
         auto& record = owner.records[ordinal];
@@ -168,13 +158,8 @@ void GrenadeLiveScene::Storage::update(GrenadeWarningOwner& owner, const Grenade
                                b.queries.environment().tick_interval;
             const auto reference = *engine::invoke<const std::uint32_t*>(entity, 2);
             const auto origin = field<Vector3>(entity, o.origin);
-            if (auto* known = record_for(reference, 2)) {
-                known->position = origin;
-                known->creation_time = start;
-                known->end_time = start + 7.0f;
-            } else
-                owner.records.push_back(
-                    {reference, origin, 0.0f, 2, GrenadeKind::molotov, false, start, start + 7.0f});
+            owner.records.push_back(
+                {reference, origin, 0.0f, 2, GrenadeKind::molotov, false, start, start + 7.0f});
             continue;
         } else
             continue;
@@ -218,14 +203,7 @@ void GrenadeLiveScene::Storage::update(GrenadeWarningOwner& owner, const Grenade
             continue;
         record.position = prediction.position;
         assess(record, selected, b.command_buttons);
-        if (auto* known = record_for(reference, type)) {
-            known->position = record.position;
-            known->creation_time = record.creation_time;
-            known->end_time = record.end_time;
-            known->damage = record.damage;
-            known->suppressed = record.suppressed;
-        } else
-            owner.records.push_back(record);
+        owner.records.push_back(record);
     }
     owner.command_buttons = b.command_buttons;
 }

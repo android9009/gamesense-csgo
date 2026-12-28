@@ -10,7 +10,6 @@ class ConfigStorageOwner;
 }
 namespace skeet::engine {
 class BuildStartupConVarBindings;
-class SceneQueries;
 }
 namespace skeet::effects {
 class CameraRuntime;
@@ -55,7 +54,6 @@ struct MainMenuFeatureOwners {
     ConfigStorageOwner& configuration;
     script::ScriptOwner& scripts;
     IconCache& icons;
-    engine::SceneQueries& queries;
 };
 #if defined(_M_IX86) || defined(__i386__)
 using FindMainGameWindow = std::uintptr_t(__stdcall*)(const char*, const char*);

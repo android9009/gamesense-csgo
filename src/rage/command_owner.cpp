@@ -119,8 +119,7 @@ void process_rage_command(CommandOwner& owner, client::CommandFrame& original, v
         auto readiness = owner.readiness;
         readiness.tick_interval = owner.preamble.interval;
         readiness.correction_time = 0.5f;
-        readiness.enabled = frame.weapon_id_d8 == 31 ||
-                            owner.preamble.settings.automatic_fire.value != 0;
+        readiness.enabled = owner.preamble.settings.automatic_fire.value != 0;
         readiness.mode_enabled = owner.preamble.settings.silent_aim.value != 0;
         readiness.send_mode = owner.preamble.send_mode;
         readiness.committed_marker = owner.preamble.selected_marker;
@@ -141,8 +140,7 @@ void process_rage_command(CommandOwner& owner, client::CommandFrame& original, v
         else {
             auto post = owner.post_angles;
             post.player = player;
-            post.enabled = frame.weapon_id_d8 == 31 ||
-                           owner.preamble.settings.automatic_fire.value != 0;
+            post.enabled = owner.preamble.settings.automatic_fire.value != 0;
             post.send_mode = owner.preamble.send_mode;
             post.recoil_option = owner.preamble.settings.remove_recoil.value != 0;
             post.compensate_recoil =

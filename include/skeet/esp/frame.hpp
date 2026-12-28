@@ -5,6 +5,7 @@
 #include "planted_bomb.hpp"
 #include "grenade_prediction.hpp"
 #include "sound_overlay.hpp"
+#include "tablet_upgrade.hpp"
 #include "frame_event_state.hpp"
 #include "skeet/hud/observer_panel.hpp"
 #include "skeet/players/state.hpp"
@@ -36,6 +37,7 @@ struct EspFrameOwner {
     PlayerFrameState frame;
     PlayerRuntimeState players;
     SoundOverlay sounds; // same owner: model +5C and conditional listener bytes
+    TabletUpgradeState tablet; // same owner: upgrade snapshot/frame marker
     float bomb_peak_damage = 500.0f; // constructor +6B0, next to frame.timer (+6AC)
     std::uint32_t state_6b4 = 0;
     PickupObservations pickups; // constructor +71C/+720, shared with dormant update
@@ -43,6 +45,7 @@ struct EspFrameOwner {
     std::int32_t notice_texture = -1;
     std::int32_t defuse_kit_model = -1;
     std::span<const EntityOverlayHandler> class_handlers;
+    EntityModelState entity_models;
     std::u16string_view dropped_bomb_label;
     GrenadeEntityClasses grenade_classes{};
     GrenadeEntityLabels grenade_labels{};
@@ -58,9 +61,6 @@ struct EspFrameInputs {
     InputBitmap keys;
     // Live native byte4347BE09 + slot*32, shared with PLAYERS and plist.
     const skeet::players::State& player_adjustments;
-    PlayerEspConfig* teammate_config = nullptr;
-    PlayerEspConfig* local_config = nullptr;
-    void* const* camera_input = nullptr;
 };
 struct EspFrameContext : EspFrameInputs {
     EspFrameContext(EspFrameInputs input, EnginePlayers& source, WorldEntityEngine& world)

@@ -4,21 +4,13 @@
 #include "targeting_commit.hpp"
 #include "scan_hypotheses.hpp"
 #include <atomic>
-#include <optional>
 
 namespace skeet::anti_aim {
 class TargetTraceEntities;
 }
 
 namespace skeet::rage {
-// Летальный урон: требуемый минимум не может быть больше здоровья цели.
-// По цели с 72 HP и Minimum damage = 100 корпус/ноги убивают с одного
-// попадания, поэтому порог опускается до её здоровья — иначе скан оставляет
-// только голову, а Prefer body aim нечего выбирать.
-inline std::int32_t effective_minimum_damage(std::int32_t minimum_damage,
-                                             std::int32_t health) noexcept {
-    return health > 0 && health < minimum_damage ? health : minimum_damage;
-}
+struct ExperimentalDamageContext;
 
 // Per-record settings copied by433543BF into evaluation+BC..E3. Fields unused
 // by the scanner stay with the scheduler's canonical evaluation owner.
@@ -76,6 +68,7 @@ struct ScanContext {
     // The43470404 rejection predicate is recovered source, per-call storage.
     void* const* trace_filter_vtable;
     const anti_aim::TargetTraceEntities& trace_entities;
+    const ExperimentalDamageContext* damage_context = nullptr;
 };
 struct ScanRequest {
     void* target_player;

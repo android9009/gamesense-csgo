@@ -1,6 +1,5 @@
 #pragma once
 #include "command_state.hpp"
-#include "legit_air_strafe.hpp"
 #include "duck_peek.hpp"
 #include "quick_peek.hpp"
 #include "pre_speed.hpp"
@@ -27,7 +26,6 @@ struct MovementCommandOwner {
     float angle_step = 60.0f;
     float field_1d8 = 286.0f;
     std::uint32_t callback_flags_1dc = 0;
-    StationaryJumpGuard stationary_jump;
     MovementVector previous_packet_origin; //full+56C, captured by4334659B
 };
 

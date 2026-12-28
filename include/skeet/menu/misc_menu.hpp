@@ -9,10 +9,12 @@ class SettingsRuntime;
 
 namespace skeet::ui {
 
-// MISC controls.
+// 0x4348B064..0x4348B5BB. The optional tablet control is constructed only
+// when the native build's feature byte 0x434758D4 is nonzero.
 class MiscellaneousMenu final : public BoundMenuControls {
 public:
-    MiscellaneousMenu(Tab&, ConfigRegistries&, WidgetIdentities&, misc::Runtime&);
+    MiscellaneousMenu(Tab&, ConfigRegistries&, WidgetIdentities&, misc::Runtime&,
+                      std::uint8_t& upgrade_tablet, bool expose_tablet);
     ~MiscellaneousMenu();
     Category& category() noexcept {
         return category_;
@@ -24,12 +26,13 @@ public:
 private:
     static void auto_accept_changed(void*, Widget&);
     static void ping_spike_changed(void*, Widget&);
+    static void upgrade_tablet_changed(void*, Widget&);
     static void steal_player_name(void*, Widget&);
     static void dump_matchmaking_wins(void*, Widget&);
     Tab& tab_;
     Category category_;
     misc::Runtime& runtime_;
-    std::array<VisibilityLink, 5> dependencies_{};
+    std::array<VisibilityLink, 4> dependencies_{};
 };
 
 // These settings alias native global cells. Multithreading is the value of

@@ -59,7 +59,6 @@ struct ModelRenderHookInputs {
     const std::uint32_t& shot_entity_handle; //4346D674
     const ModelShotState& shot; //same live state consumed by WorldCallbacks
     const ModelOcclusionInterfaces& occlusion;
-    void* const& camera_input;
 };
 
 class ModelRenderHooks {

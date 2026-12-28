@@ -346,10 +346,10 @@ void RendererBackend::consume(std::span<const std::byte> commands) { // 4338AD28
             const auto count = read<std::uint32_t>(payload, 4);
             if (std::uint64_t(count) * 8 + 8 > payload.size())
                 throw std::invalid_argument("Truncated polyline");
-            line_scratch_.resize(count);
+            std::vector<LinePoint> points(count);
             if (count)
-                std::memcpy(line_scratch_.data(), payload.data() + 8, count * 8);
-            polyline(line_scratch_, read<std::uint32_t>(payload));
+                std::memcpy(points.data(), payload.data() + 8, count * 8);
+            polyline(points, read<std::uint32_t>(payload));
             break;
         }
         case 6:
@@ -360,13 +360,13 @@ void RendererBackend::consume(std::span<const std::byte> commands) { // 4338AD28
             const auto count = read<std::uint32_t>(payload);
             if (std::uint64_t(count) * 12 + 4 > payload.size())
                 throw std::invalid_argument("Truncated colored vertices");
-            vertex_scratch_.resize(count);
+            std::vector<ColoredVertex> values(count);
             if (count)
-                std::memcpy(vertex_scratch_.data(), payload.data() + 4, count * 12);
+                std::memcpy(values.data(), payload.data() + 4, count * 12);
             if (header >> 27 == 7)
-                triangle_list(vertex_scratch_);
+                triangle_list(values);
             else
-                triangle_strip(vertex_scratch_);
+                triangle_strip(values);
             break;
         }
         case 9:
@@ -376,13 +376,12 @@ void RendererBackend::consume(std::span<const std::byte> commands) { // 4338AD28
             const auto count = read<std::uint16_t>(payload, 20);
             if (std::size_t(count) * 2 + 22 > payload.size())
                 throw std::invalid_argument("Truncated text");
-            // The payload already holds the UTF-16 body; the queue is 4-byte
-            // aligned and the offset is fixed, so no copy or temporary string is
-            // needed on the per-command path.
-            const auto* characters = reinterpret_cast<const char16_t*>(payload.data() + 22);
+            std::u16string value(count, u'\0');
+            if (count)
+                std::memcpy(value.data(), payload.data() + 22, count * 2);
             text(read<std::int32_t>(payload), read<std::int32_t>(payload, 4),
                  read<std::uint32_t>(payload, 8), read<std::uint32_t>(payload, 12),
-                 read<std::int32_t>(payload, 16), std::u16string_view(characters, count));
+                 read<std::int32_t>(payload, 16), value);
             break;
         }
         case 11:

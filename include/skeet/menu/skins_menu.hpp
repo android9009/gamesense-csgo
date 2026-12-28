@@ -3,7 +3,6 @@
 #include "skeet/listbox.hpp"
 #include "skeet/skins/config.hpp"
 #include "skeet/skins/catalog.hpp"
-#include "skeet/skins/browser_inventory.hpp"
 
 namespace skeet::ui {
 // SKINS, native builder 0x4348BF79..0x4348CB44.
@@ -18,15 +17,6 @@ public:
     void append_team_config(std::vector<ConfigDescriptor*>&) const;
     void select_team(std::int32_t team);
     void rebuild_skin_list();
-    bool choose_paintkit(std::uint16_t item, std::uint16_t paint);
-    bool can_equip_browser_item(const skins::BrowserItem& item, std::int32_t team);
-    bool equip_browser_item(const skins::BrowserItem& item, std::int32_t team);
-    bool remove_equipped_browser_item(const skins::BrowserItem& item);
-    bool browser_item_equipped(const skins::BrowserItem& item, std::int32_t team) const;
-    std::optional<skins::BrowserItem> equipped_browser_weapon(std::int32_t item, std::int32_t team) const;
-    void update_equipped_browser_item(const skins::BrowserItem& item, std::int32_t team);
-    void refresh_browser_decals() { refresh(); }
-    std::int32_t selected_paintkit() const noexcept;
     void initialize_schema_options();
     void rebuild_glove_paint_list();
     void activate(); // 0x4331FB95
@@ -38,7 +28,6 @@ public:
     std::int32_t selected_team() const noexcept {
         return selected_team_;
     }
-    std::int32_t selected_weapon_team() const noexcept { return selected_weapon_team_; }
 
 private:
     static void team_changed(void*, Widget&);
@@ -59,7 +48,7 @@ private:
     skins::Refresh& refresh_;
     Category models_;
     std::unique_ptr<Category> weapon_;
-    std::int32_t selected_weapon_ = 0, selected_team_ = 3, selected_weapon_team_ = 3;
+    std::int32_t selected_weapon_ = 0, selected_team_ = 3;
     std::array<std::uint32_t, 32> enabled_bits_{};
     std::uint8_t knife_state_ = 0, glove_state_ = 0, mask_state_ = 0;
     Slider *team_ = nullptr, *weapon_selector_ = nullptr, *quality_ = nullptr, *seed_ = nullptr;

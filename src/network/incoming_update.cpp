@@ -1,5 +1,4 @@
 #include "skeet/network/incoming_update.hpp"
-#include "skeet/events/anti_dll.hpp"
 #include "skeet/network/active_sound_retention.hpp"
 #include "skeet/misc/ping_spike_channel.hpp"
 #include "skeet/engine/interface_call.hpp"
@@ -95,7 +94,6 @@ void record_acknowledgement_timing(std::int32_t delta, IncomingUpdateGlobals& g,
 }
 void process_incoming_update(void* object, IncomingUpdateGlobals& g,
                              const IncomingUpdateBindings& b) {
-    events::update_anti_dll(g.engine_client);
     auto* const player = g.local_player;
     if (auto* owner = b.sound_owner) {
         const auto& context = owner->sound_context();

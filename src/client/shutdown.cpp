@@ -1,5 +1,4 @@
 #include "skeet/client/shutdown.hpp"
-#include "skeet/events/anti_dll.hpp"
 #include "skeet/misc/unload.hpp"
 #include "skeet/render/backend_container.hpp"
 #include "skeet/menu/startup_window.hpp"
@@ -47,7 +46,6 @@ void ShutdownRuntime::destroy_gui() { // 0x43336C51
     input.destroy_cursor();
 }
 void* ShutdownRuntime::finalize() { // 0x433C87F6
-    events::shutdown_anti_dll();
     restore_engine_dispatch();
     script::notify_shutdown(scripts.bridge);
     scripting_enabled = false;
@@ -64,7 +62,6 @@ void* ShutdownRuntime::finalize() { // 0x433C87F6
     return region.allocation_base;
 }
 void ShutdownRuntime::detach() { // 0x433EF91A
-    events::shutdown_anti_dll();
     (void)__atomic_exchange_n(&input.disabled, 1, __ATOMIC_SEQ_CST);
     hooks.state.unloading = true; // 433EF926, before cursor/engine/Lua teardown
     input.release_cursor();

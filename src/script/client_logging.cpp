@@ -1,4 +1,3 @@
-#include "skeet/misc/console_filter.hpp"
 #include "client_detail.hpp"
 #include "skeet/misc/logs.hpp"
 #include <array>
@@ -96,14 +95,9 @@ int ClientModule::logging(Export operation, void* state) {
         if (bindings.normal_log->disabled && *bindings.normal_log->disabled)
             return 0;
         constexpr std::uint32_t prefix = 0xff1de6b5;
-        if (misc::console_filter_active())
-            reinterpret_cast<ConsolePrint>((*static_cast<void***>(bindings.cvar))[26])(bindings.cvar,
-                                                                                       "[gamesense] %s\n", text);
-        else {
-            color_print(bindings.cvar, prefix, "%s", "[gamesense] ");
-            reinterpret_cast<ConsolePrint>((*static_cast<void***>(bindings.cvar))[26])(bindings.cvar,
-                                                                                       "%s\n", text);
-        }
+        color_print(bindings.cvar, prefix, "%s", "[gamesense] ");
+        reinterpret_cast<ConsolePrint>((*static_cast<void***>(bindings.cvar))[26])(bindings.cvar,
+                                                                                   "%s\n", text);
         if (has_output(bridge()))
             dispatch_output(bridge(), text, 255, 255, 255, 255);
         else if (bindings.hud_log) {

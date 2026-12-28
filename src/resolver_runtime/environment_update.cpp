@@ -154,16 +154,8 @@ struct LiveRequest {
         return &capsules;
     }
 };
-// Новая запись помечена фликом — враг только что переставил сторону.
-// В этом случае ограничение «не больше двух проб на один local_time»
-// снимаем: иначе пересчёт приходит уже после флика.
-bool latest_flick(const LagRecordHistory& history) noexcept {
-    if (history.count == 0)
-        return false;
-    return history.records[history.first & 31U]->header.flick != 0;
-}
 template <class Request>
-bool ready(OwnerView owner, std::uint32_t count, std::uint8_t resolver_index, bool flick,
+bool ready(OwnerView owner, std::uint32_t count, std::uint8_t resolver_index,
            const Request& input) noexcept {
     if (count == 0 || (resolver_index != 1 && resolver_index != 2) || owner.status == 3)
         return false;
@@ -171,7 +163,7 @@ bool ready(OwnerView owner, std::uint32_t count, std::uint8_t resolver_index, bo
     if (local_time == owner.reference_time && owner.status == 2 &&
         squared_distance(owner.reference_origin, input.target_origin()) < 10000.0f)
         return false;
-    if (!flick && local_time == owner.probe_time &&
+    if (local_time == owner.probe_time &&
         !(std::fabs(input.current_time() - owner.probe_stamp) > 5.0f))
         return false;
     return true;
@@ -212,8 +204,7 @@ bool update(OwnerView owner, Request& input, const EnvironmentEngine& engine) {
         return false;
     const auto previous_attempt = input.strict() ? header.resolver_mode : *owner.attempts[mode];
     const auto local_time = input.local_time();
-    const bool flick = source.header.flick != 0;
-    if (!flick && local_time == owner.probe_time &&
+    if (local_time == owner.probe_time &&
         (owner.probe_count >= 2 || std::fabs(input.current_time() - owner.probe_stamp) < 5.0f))
         return false;
     if (local_time == owner.reference_time && owner.status == 2 &&
@@ -246,9 +237,7 @@ bool update(OwnerView owner, Request& input, const EnvironmentEngine& engine) {
                                                  engine.trigonometry, input.strict());
     } else
         selection = score_environment_hypotheses(source, *hitboxes, direction, origin, input.strict());
-    // Равные проекции сторон ничего не доказывают: в этом случае не
-    // перетираем уже подтверждённый attempt, оставляем как есть.
-    if (!selection.valid())
+    if (input.strict() && !selection.valid())
         return false;
     owner.probe_time = local_time;
     owner.last_update_tick = input.tick();
@@ -262,14 +251,12 @@ bool environment_update_ready(EnvironmentOwner& owner, const LagRecordHistory& h
                               std::uint8_t resolver_index,
                               const EnvironmentUpdateInput& input) noexcept {
     const CapturedRequest request{input, history};
-    return ready(view(owner), history.count, resolver_index, latest_flick(history), request);
+    return ready(view(owner), history.count, resolver_index, request);
 }
 bool environment_update_ready(client::PlayerState& owner,
                               const EnvironmentLiveUpdateInput& input) noexcept {
     const LiveRequest request{owner, input, {}};
-    return ready(view(owner), owner.history.count, owner.native.resolver_index,
-                 latest_flick({owner.history.records, owner.history.first, owner.history.count}),
-                 request);
+    return ready(view(owner), owner.history.count, owner.native.resolver_index, request);
 }
 bool update_environment(EnvironmentOwner& owner, LagRecordHistory& history,
                         const EnvironmentUpdateInput& input, const EnvironmentEngine& engine) {

@@ -109,7 +109,9 @@ private:
     Slider* arrow_distance_ = nullptr;
 };
 
-// VISUALS / Other ESP.
+// VISUALS / Other ESP, 0x4348A2D1..0x4348ABAD. The Danger Zone tail is
+// refreshed during construction; the other two visibility lists are refreshed
+// by Checkbox::config_loaded, matching their distinct native lifecycles.
 class OtherEspMenu final : public BoundMenuControls {
 public:
     OtherEspMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentities& identities);
@@ -122,12 +124,11 @@ public:
     }
 
 private:
+    static void danger_zone_changed(void* context, Widget& source);
     Tab& tab_;
     Category category_;
     std::array<VisibilityLink, 4> dependencies_{};
-    BooleanConfig logs_window_, hotkeys_window_, misses_log_;
-    IntegerConfig watermark_options_;
-    ColorConfig watermark_color_, hit_color_, miss_color_, purchase_color_, indicator_color_, indicator_low_color_;
+    Widget* last_danger_zone_control_ = nullptr;
 };
 
 // VISUALS / Colored models, 0x434897F6..0x4348A2C7. All eight material
@@ -137,8 +138,6 @@ class ColoredModelsMenu final : public BoundMenuControls {
 public:
     ColoredModelsMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentities& identities);
     ~ColoredModelsMenu();
-    // 0 enemy, 1 teammate, 2 local, 3 world.
-    void select_visual_group(unsigned group);
     Category& category() noexcept {
         return category_;
     }
@@ -153,7 +152,6 @@ private:
         ComboBox* material = nullptr;
         ColorPicker* secondary_color = nullptr;
         Slider* duration = nullptr;
-        MultiSelect* perspective = nullptr;
     };
     static bool active(const MaterialGroup& group) noexcept;
     static void enabled_changed(void* context, Widget& source);

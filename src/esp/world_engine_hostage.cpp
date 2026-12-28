@@ -28,13 +28,12 @@ Vector3 transform(const Matrix3x4& matrix, Vector3 value, bool second) {
 void WorldEntityEngine::hostage(ui::RenderQueue& queue, const EspFrameContext& frame,
                                 RuntimePlayer& view, void* entity) {
     auto* const viewer = view.engine_entity;
-    const auto& config = frame.world_config;
-    const bool active = config.hostages.enabled.value &&
-                        hotkey_active(config.hostage_key.value.binding, frame.keys);
+    if (!frame.world_config.hostages.enabled.value)
+        return;
+    if (dormant(entity))
+        return;
     const auto& offsets = bindings_.offsets;
-    if (!active || !(config.hostage_box.value || config.hostage_text.value ||
-                     config.hostage_distance.value) || dormant(entity) ||
-        (field<std::uint8_t>(entity, offsets.hostage_effects) & 2) ||
+    if ((field<std::uint8_t>(entity, offsets.hostage_effects) & 2) ||
         field<std::int32_t>(entity, offsets.hostage_life_state) >= 2)
         return;
     std::array<Matrix3x4, 256> matrices;
@@ -90,25 +89,24 @@ void WorldEntityEngine::hostage(ui::RenderQueue& queue, const EspFrameContext& f
         return;
     const auto width = detail::sub(right, left), height = detail::sub(bottom, top);
     const auto center = detail::add(left, width / 2);
-    if (config.hostage_text.value)
-        queue.text(center, detail::sub(top, 5), config.hostage_text_color.value, 0x14, 0,
-                   u"HOSTAGE");
+    queue.text(center, detail::sub(top, 5), frame.world_config.hostages.color.value, 0x14, 0,
+               u"HOSTAGE");
     auto baseline = detail::add(top, 3);
-    if (config.hostage_box.value) {
+    if (frame.player_config.bounding_box.value) {
         queue.rectangle_outline({detail::sub(left, 1), detail::sub(top, 1), detail::add(width, 2),
                                  detail::add(height, 2), 0x8C000000u},
                                 1);
-        queue.rectangle_outline({left, top, width, height, config.hostage_box_color.value},
+        queue.rectangle_outline({left, top, width, height, frame.world_config.hostages.color.value},
                                 1);
         queue.rectangle_outline({detail::add(left, 1), detail::add(top, 1), detail::sub(width, 2),
                                  detail::sub(height, 2), 0x8C000000u},
                                 1);
         baseline = detail::add(bottom, 6);
     }
-    if (config.hostage_distance.value)
+    if (frame.player_config.distance.value)
         distance(
             queue, {center, baseline},
             squared(field<Vector3>(viewer, offsets.origin), field<Vector3>(entity, offsets.origin)),
-            config.hostage_distance_color.value);
+            0xC8FFFFFFu);
 }
 } // namespace skeet::esp

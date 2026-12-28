@@ -349,6 +349,8 @@ struct MiscRuntimeOwner::Data {
         miscellaneous.quick_switch = &quick;
         // Auto-accept's descriptor lives inside its separate complete owner.
         // MiscellaneousMenu binds that registered value before its callback.
+        miscellaneous.upgrade_tablet_enabled =
+            &source.data().native_cell<std::uint8_t>(0x43478C6Cu);
         miscellaneous.clan_tag.set_tag = source.data().native_cell<misc::SetClanTag>(0x43467550u);
         miscellaneous.clan_tag.clan_id_cvar = variable(engine, 0x43467128u);
         miscellaneous.clan_tag.clock = &clan_clock;
@@ -368,11 +370,7 @@ void MiscRuntimeOwner::Data::KnifeSource::process(const misc::KnifeConfig& setti
                                                   CommandFrame& frame, Command& command,
                                                   void* player, std::uint8_t& packet,
                                                   std::uint32_t& flags) {
-    const auto& rage = data.configuration.rage_settings().global;
-    const auto* enabled = &rage.enabled.value;
-    if (!*enabled || !hotkey_active(rage.activation.value.binding,
-                                     data.storage.input_runtime().bitmap()))
-        return;
+    const auto* enabled = &data.configuration.rage_settings().global.enabled.value;
     if (!misc::knife_command_enabled(settings, frame, command, enabled))
         return;
     const auto invoke = [&](const rage::RuntimeFrameBindings& views) {

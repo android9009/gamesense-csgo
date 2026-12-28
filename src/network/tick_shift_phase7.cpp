@@ -190,8 +190,7 @@ void capture_generated_frame(client::CommandFrame& frame, void* player, client::
 void run_generated_player(void* player, client::Command& command,
                           const client::CommandFrame& original, TickShiftPhase7Bindings& bindings,
                           float current_time) {
-    auto* weapon = frame_weapon(original);
-    WeaponTime weapon_time(weapon, bindings.capture_offsets, current_time);
+    WeaponTime weapon_time(frame_weapon(original), bindings.capture_offsets, current_time);
     if (bindings.prediction_bindings.flag_head)
         prediction::set_prediction_flags(*bindings.prediction_bindings.flag_head, 1);
     client::save_final_command(command);

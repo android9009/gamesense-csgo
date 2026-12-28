@@ -1,6 +1,5 @@
 #pragma once
 #include "backend_container.hpp"
-#include "device_frame_hook.hpp"
 #include "device_listener.hpp"
 #include "frame_runtime.hpp"
 #include "skeet/engine/native_data_image.hpp"
@@ -48,9 +47,6 @@ public:
     FrameRuntime& frame() noexcept {
         return frame_;
     }
-    DeviceFrameHook& device_hook() noexcept {
-        return present_hook_;
-    }
     GuiDpiState& dpi() const noexcept {
         return dpi_;
     }
@@ -63,7 +59,6 @@ private:
     std::optional<RendererDeviceListener> owned_listener_;
     RendererDeviceListener* listener_;
     FrameRuntime frame_;
-    DeviceFrameHook present_hook_;
     void initialize();
 };
 }

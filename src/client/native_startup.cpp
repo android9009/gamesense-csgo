@@ -6,7 +6,6 @@
 #include "skeet/events/event_name_storage.hpp"
 #include "skeet/events/registry.hpp"
 #include "skeet/engine/startup_vector_cleanup.hpp"
-#include "skeet/engine/debug_log.hpp"
 #include "skeet/engine/startup_container_cleanup.hpp"
 #include "skeet/client/misc_runtime_factories.hpp"
 #include "skeet/client/combat_runtime_factories.hpp"
@@ -416,9 +415,7 @@ void NativeStartupSources::initialize(std::uint32_t operand, std::uint32_t addre
     const auto source = initializers_.find(address);
     if (source == initializers_.end() || !source->second.invoke)
         throw UnmappedNativeInitializer(operand, address, false);
-    engine::debug_log_line("native initializer invoke operand=0x%X address=0x%X owner=%p", operand, address, source->second.owner);
     source->second.invoke(source->second.owner);
-    engine::debug_log_line("native initializer returned address=0x%X", address);
 }
 std::uint32_t NativeStartupSources::check(std::uint32_t operand, std::uint32_t address) const {
     const auto source = preflight_.find(address);
@@ -450,24 +447,14 @@ NativeStartupRuntime::NativeStartupRuntime(NativeStartupSources& sources,
       sources_(sources), imports_(require_imports(imports)) {}
 
 std::uint32_t NativeStartupRuntime::initialize(std::uintptr_t third_argument) {
-    engine::debug_log_line("NativeStartupRuntime::initialize enter arg=0x%IX", third_argument);
     preflight_crt_initialization(sources_);
-    engine::debug_log_line("preflight_crt_initialization done");
     begin_startup(state_, imports_, third_argument);
-    engine::debug_log_line("begin_startup done");
     const auto precheck = crt_initialization_precheck();
     if (precheck.identifier && sources_.check(precheck.operand, precheck.identifier))
         (void)imports_.terminate_thread(reinterpret_cast<void*>(~std::uintptr_t(1)), 5);
-    {
-        std::size_t slot_index = 0;
-        for (const auto& slot : crt_initialization_plan()) {
-            engine::debug_log_line("crt plan slot %zu operand=0x%X id=0x%X", slot_index, slot.operand, slot.identifier);
-            if (slot.identifier)
-                sources_.initialize(slot.operand, slot.identifier);
-            ++slot_index;
-        }
-    }
-    engine::debug_log_line("NativeStartupRuntime::initialize done");
+    for (const auto& slot : crt_initialization_plan())
+        if (slot.identifier)
+            sources_.initialize(slot.operand, slot.identifier);
     return 0;
 }
 void NativeStartupRuntime::fatal() {

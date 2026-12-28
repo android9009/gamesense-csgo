@@ -62,26 +62,10 @@ Category::Category(Widget* owner, std::u16string_view label, GridPosition positi
     : Widget(owner, label, 7, false, identities), column(position.column),
       column_span(position.column_span), row(position.row), row_span(position.row_span),
       resizable(allow_resize), movable(position.row_span != -1) {
-    script_name = label; // Stable Lua category identity, independent of display renames.
     geometry.horizontal_offset = 0;
     text_flags = 9;
     if (reserve_elements)
         elements.reserve(reserve_elements);
-}
-Widget* Category::add_script_stub(std::u16string_view script_name, std::uint8_t kind,
-                                  bool has_value, WidgetIdentities& identities,
-                                  Widget* script_target) {
-    // Строку-прототип держит категория: она попадает в elements, но помечена
-    // script_stub, поэтому раскладка, отрисовка и ввод её пропускают.
-    auto* stub = new Widget(this, script_name, kind, has_value, identities);
-    stub->script_name = script_name;
-    stub->script_stub = true;
-    // С целью строка становится алиасом: скрипт читает и меняет настоящую
-    // настройку, даже если она живёт в другом листе меню.
-    stub->script_target = script_target;
-    stub->set_visible(false);
-    elements.push_back(stub);
-    return stub;
 }
 void Category::reset_children() { // 0x433E4282
     drag_state = 0;
@@ -362,12 +346,7 @@ FocusPath Tab::path_to(const Widget* target) const noexcept { // 0x4332AA08
 void Tab::focus_widget(Widget* target) { // 0x433B1444
     auto* previous = focused_widget();
     if (!target || previous != target) {
-        // Only the old widget's own input state may be cleared when focus moves
-        // between the tab and one of its controls: View gear panels keep the
-        // tab focused after every handled click, and routing that through the
-        // tab's reset_input() override would close the open panel mid-click.
-        // An explicit defocus (target == nullptr) still performs the tab reset.
-        if (previous && (previous != this || !target))
+        if (previous)
             previous->reset_input();
         focus = path_to(target);
     }

@@ -1,6 +1,5 @@
 #pragma once
 #include "skeet/skins/config.hpp"
-#include "skeet/skins/agent_patch_state.hpp"
 #include "skeet/skins/native_catalog.hpp"
 #include "skeet/skins/model_resources.hpp"
 #include "skeet/engine/interface_call.hpp"
@@ -21,7 +20,6 @@ struct NativeAgentBindings {
     const std::uint32_t& original_handle; // 4346D648
     SupportModels const& support_models; // actual 4346D64C, ECX=model path
     const engine::NativeOffsetGlobals& offsets;
-    ConfigLink* config_registry = nullptr;
 };
 // Concrete43472978 slot1 body registered at secondary receiver+8 by
 // 4347DAB7/4337EFD9 in the separate43475760 data-update registry.
@@ -30,8 +28,6 @@ public:
     NativeAgentRuntime(const Settings& settings, NativeCatalog& catalog,
                        NativeAgentBindings bindings, ModelInfo& models, StringTables& tables,
                        network::DataUpdateObserverRegistry& observers);
-    ~NativeAgentRuntime();
-    void update_local_patches(void* player);
     void process(void* player, std::int32_t update); // complete433466F7
 private:
     friend class network::DataUpdateObserverRegistry;
@@ -41,9 +37,5 @@ private:
     ModelInfo& models_;
     StringTables& tables_;
     network::NativeDataUpdateReceiver data_update_receiver_{};
-    AgentPatchState patch_state_;
-    void update_patches(void* player, int team, bool enabled, std::uint32_t selected);
 };
-// Called after each entity update, independently of interpolation/model capture.
-void update_local_agent_patches(void* player);
 } // namespace skeet::skins

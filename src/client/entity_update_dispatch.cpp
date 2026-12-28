@@ -1,7 +1,6 @@
 #include "skeet/client/entity_update_dispatch.hpp"
 #include "skeet/engine/unload.hpp"
 #include "skeet/menu/skins_menu.hpp"
-#include "skeet/skins/native_agents.hpp"
 #include <cstring>
 
 namespace skeet::client {
@@ -50,7 +49,6 @@ void dispatch_entity_update(void* object, std::uintptr_t incoming, EntityUpdateG
     // The concrete registry captures its range after the team-menu update and
     // directly invokes the recovered bodies for the registered native tables.
     globals.receivers.update_entities(local, incoming);
-    skins::update_local_agent_patches(local);
     globals.phase = 4;
 }
 void bind_entity_update_runtime(EntityUpdateRuntime& value) noexcept {

@@ -62,9 +62,6 @@ void free_look(void* context) { //43493241,43468264
 }
 void duck_peek(void* context) { //434933C0,43467C7C
     auto& source = bindings(context);
-    // "Duck peek assist" — одна клавиша без чекбокса-мастера. Hold-привязка
-    // дополнительно удерживает нативный сентинел "клавиши нет" (Escape, бит 31)
-    // подальше от проверки по битмапу.
     hold_key(source, source.rage.duck_peek_assist, 0x6cu);
 }
 void shared_esp(void* context) { //434934A1,43467F88
@@ -191,7 +188,6 @@ void double_tap_hit_chance(void* context) { //434938BC,4346A4A0
 void automatic_scope(void* context) { //434938E1,434693C4
     auto& source = bindings(context);
     append(source, source.rage.automatic_scope);
-
 }
 }
 

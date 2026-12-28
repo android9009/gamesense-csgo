@@ -1,6 +1,5 @@
 #include "skeet/esp/world_engine.hpp"
 #include "skeet/engine/interface_call.hpp"
-#include "skeet/esp/player_overlay.hpp"
 #include "world_engine_detail.hpp"
 
 #pragma STDC FENV_ACCESS ON
@@ -64,12 +63,10 @@ void WorldEntityEngine::dispatch(ui::RenderQueue& queue, EspFrameOwner& owner, s
         hostage(queue, frame, view, entity);
         break;
     case EntityOverlayHandler::dropped_bomb:
-        if (hotkey_active(frame.world_config.bomb_key.value.binding, frame.keys))
-            dropped_bomb(queue, owner, frame, entity);
+        dropped_bomb(queue, owner, frame, entity);
         break;
     case EntityOverlayHandler::planted_bomb:
-        if (hotkey_active(frame.world_config.bomb_key.value.binding, frame.keys))
-            planted_bomb(queue, owner, cursor, frame, view, entity);
+        planted_bomb(queue, owner, cursor, frame, view, entity);
         break;
     case EntityOverlayHandler::grenade_projectile:
         grenade(queue, owner, frame, entity);
@@ -77,23 +74,21 @@ void WorldEntityEngine::dispatch(ui::RenderQueue& queue, EspFrameOwner& owner, s
     case EntityOverlayHandler::inferno:
         inferno(queue, owner, frame, view, entity);
         break;
+    case EntityOverlayHandler::danger_zone_item:
+        danger_zone(owner, view, entity);
+        break;
     case EntityOverlayHandler::defuse_kit:
-        if (frame.world_config.dropped_weapon_enable.value &&
-            hotkey_active(frame.world_config.dropped_weapon_key.value.binding, frame.keys))
-            defuse_kit(queue, owner, frame, view, entity);
+        defuse_kit(queue, owner, frame, view, entity);
         break;
     case EntityOverlayHandler::none:
         break;
     }
 }
-void WorldEntityEngine::collect_dropped(WorldEntityScan& scan, WorldEntityScan& grenades,
+void WorldEntityEngine::collect_dropped(WorldEntityScan& scan,
                                         std::array<WorldEntity, 65>& frame_entities, void* entity,
                                         std::int32_t index, std::uint32_t options,
                                         const EspFrameOwner& owner, const EspFrameContext& frame) {
-    const auto& config = frame.world_config;
-    const bool grenade_enabled = config.grenade_dropped_enable.value &&
-        hotkey_active(config.grenade_key.value.binding, frame.keys);
-    if (!options && !grenade_enabled)
+    if (!options)
         return;
     const auto& offsets = bindings_.offsets;
     std::uint16_t definition;
@@ -114,15 +109,12 @@ void WorldEntityEngine::collect_dropped(WorldEntityScan& scan, WorldEntityScan& 
             return;
         definition = 55;
     }
-    const bool grenade = is_dropped_grenade(definition);
-    if (grenade ? !grenade_enabled : !options)
-        return;
     Point screen;
     if (!project_point(frame.draw.projection, field<Vector3>(entity, offsets.origin), screen) ||
         definition >= 65)
         return;
     const auto distance = squared(bindings_.view_origin, field<Vector3>(entity, offsets.origin));
-    auto& selected = (grenade ? grenades : scan).dropped[definition];
+    auto& selected = scan.dropped[definition];
     if (selected.entity && !(distance < selected.distance_squared))
         return;
     auto& value = frame_entities[definition];
@@ -131,38 +123,38 @@ void WorldEntityEngine::collect_dropped(WorldEntityScan& scan, WorldEntityScan& 
     value.definition = definition;
     selected = {&value, distance, screen};
 }
-void WorldEntityEngine::bomb_box(ui::RenderQueue& queue, const EspFrameContext& frame, void* entity) {
-    const auto* minimum = engine::invoke<const Vector3*>(entity, 76);
-    const auto* maximum = engine::invoke<const Vector3*>(entity, 77);
-    const auto* origin = engine::invoke<const Vector3*>(entity, 10);
-    if (!minimum || !maximum || !origin) return;
-    Rectangle box{};
-    if (world_bounds_box(frame.draw.projection, *origin, *minimum, *maximum, box))
-        draw_box(queue, box, frame.world_config.bomb_box_color.value);
+void WorldEntityEngine::danger_zone(EspFrameOwner& owner, RuntimePlayer& view, void* entity) {
+    const auto model = field<std::int16_t>(entity, bindings_.offsets.model_index);
+    if (model < 0)
+        return;
+    const auto* item = owner.entity_models.models.find(static_cast<std::uint16_t>(model));
+    if (!item || !item->setting->enabled.value)
+        return;
+    WorldEntity value;
+    value.model_index = model;
+    value.origin = field<Vector3>(entity, bindings_.offsets.origin);
+    collect_danger_zone_model(owner.entity_models, value,
+                              field<Vector3>(view.engine_entity, bindings_.offsets.origin));
 }
 void WorldEntityEngine::dropped_bomb(ui::RenderQueue& queue, EspFrameOwner& owner,
                                      const EspFrameContext& frame, void* entity) {
-    const auto& config = frame.world_config;
-    if (!config.bomb.enabled.value || !(config.bomb_box.value || config.bomb_text.value || config.bomb_distance.value))
+    if (!frame.world_config.dropped_weapons.value)
         return;
     if (bindings_.game_rules && *bindings_.game_rules &&
         !field<std::uint8_t>(*bindings_.game_rules, bindings_.offsets.rules_allow_bomb))
         return;
     if (field<std::int32_t>(entity, bindings_.offsets.dropped_bomb_state))
         return;
-    if (config.bomb_box.value) bomb_box(queue, frame, entity);
-    if (!(config.bomb_text.value || config.bomb_distance.value)) return;
     Point screen;
     if (!project_point(frame.draw.projection, field<Vector3>(entity, bindings_.offsets.origin),
                        screen))
         return;
-    if (config.bomb_text.value)
-        queue.text(screen.x, screen.y, config.bomb_text_color.value, 0x14, 0,
-                   owner.dropped_bomb_label);
-    if (config.bomb_distance.value)
-        distance(queue, {screen.x, detail::add(screen.y, config.bomb_text.value ? 10 : 0)},
+    queue.text(screen.x, screen.y, frame.world_config.bomb.color.value, 0x14, 0,
+               owner.dropped_bomb_label);
+    if (frame.world_config.dropped_weapons.value & 16)
+        distance(queue, {screen.x, detail::add(screen.y, 10)},
                  squared(bindings_.view_origin, field<Vector3>(entity, bindings_.offsets.origin)),
-                 config.bomb_distance_color.value);
+                 frame.world_config.bomb.color.value);
 }
 void WorldEntityEngine::defuse_kit(ui::RenderQueue& queue, const EspFrameOwner& owner,
                                    const EspFrameContext& frame, RuntimePlayer& view,
