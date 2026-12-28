@@ -250,6 +250,30 @@ HRESULT __fastcall DeviceFrameHook::end_scene_handler(IDirect3DDevice9* cand_ecx
     auto call_original = [&]() -> HRESULT {
         return stdcall_caller ? original_stdcall(device) : original(device);
     };
+    // The callee's true stack cleanup is measured, not assumed: diag6 died
+    // returning into the device pointer value, i.e. the original cleaned a
+    // different number of bytes than the __stdcall call site pushed. ECX is
+    // also loaded with the device so both conventions see a valid this.
+    auto call_measured = [&](const char* what) -> HRESULT {
+        std::uint32_t esp_before = 0, esp_after = 0;
+        __asm__ volatile("movl %%esp, %0" : "=r"(esp_before));
+        __asm__ volatile("movl %0, %%ecx" ::"r"(device) : "ecx");
+        const HRESULT result = call_original();
+        __asm__ volatile("movl %%esp, %0" : "=r"(esp_after));
+        const int delta = static_cast<int>(esp_after) - static_cast<int>(esp_before);
+        if (delta == -4)
+            __asm__ volatile(".intel_syntax noprefix\nadd esp, 4\n.att_syntax\n");
+        else if (delta == 4)
+            __asm__ volatile(".intel_syntax noprefix\nsub esp, 4\n.att_syntax\n");
+        else if (delta == -8)
+            __asm__ volatile(".intel_syntax noprefix\nadd esp, 8\n.att_syntax\n");
+        else if (delta == 8)
+            __asm__ volatile(".intel_syntax noprefix\nsub esp, 8\n.att_syntax\n");
+        if (trace)
+            engine::debug_log_line("EndScene call #%u %s orig esp_delta=%d hr=0x%08lX", call_index, what,
+                                   delta, static_cast<unsigned long>(result));
+        return result;
+    };
     if (trace)
         engine::debug_log_line("EndScene call #%u tid=%lu cand_ecx=%p ecx_vt=%p cand_stack=%p stack_vt=%p "
                                "chosen=%p mode=%s stored_device=%p stored_table=%p orig=%p ready=%d",
@@ -261,19 +285,19 @@ HRESULT __fastcall DeviceFrameHook::end_scene_handler(IDirect3DDevice9* cand_ecx
     if (!original_end_scene_)
         return E_FAIL;
     if (!self)
-        return call_original();
+        return call_measured("passthrough");
     thread_local bool inside = false;
     if (inside || *self->shutdown_ || !self->renderer_ ||
         !self->renderer_->backend_if_alive()) {
         if (trace)
             engine::debug_log_line("EndScene call #%u passthrough (guard inside=%d shutdown=%u)", call_index,
                                    inside ? 1 : 0, *self->shutdown_);
-        return call_original();
+        return call_measured("passthrough");
     }
     if (!self->ready()) {
         if (trace)
             engine::debug_log_line("EndScene call #%u passthrough (initialize not ready)", call_index);
-        return call_original();
+        return call_measured("passthrough");
     }
     const unsigned ready_index = ready_frame_count.fetch_add(1, std::memory_order_relaxed);
     const bool rtrace = ready_index < 20;
@@ -310,7 +334,7 @@ HRESULT __fastcall DeviceFrameHook::end_scene_handler(IDirect3DDevice9* cand_ecx
     inside = false;
     if (rtrace)
         engine::debug_log_line("EndScene ready #%u before original call", ready_index);
-    const HRESULT result = call_original();
+    const HRESULT result = call_measured("ready");
     if (rtrace)
         engine::debug_log_line("EndScene ready #%u original returned hr=0x%08lX", ready_index,
                                static_cast<unsigned long>(result));
@@ -371,8 +395,25 @@ HRESULT __fastcall DeviceFrameHook::reset_handler(IDirect3DDevice9* cand_ecx, vo
         return E_FAIL;
     if (trace)
         engine::debug_log_line("device Reset call #%u before original", call_index);
+    std::uint32_t esp_before = 0, esp_after = 0;
+    __asm__ volatile("movl %%esp, %0" : "=r"(esp_before));
+    __asm__ volatile("movl %0, %%ecx" ::"r"(device) : "ecx");
     const HRESULT result = stdcall_caller ? original_stdcall(device, parameters)
                                           : original(device, parameters);
+    __asm__ volatile("movl %%esp, %0" : "=r"(esp_after));
+    {
+        const int delta = static_cast<int>(esp_after) - static_cast<int>(esp_before);
+        if (delta == -4)
+            __asm__ volatile(".intel_syntax noprefix\nadd esp, 4\n.att_syntax\n");
+        else if (delta == 4)
+            __asm__ volatile(".intel_syntax noprefix\nsub esp, 4\n.att_syntax\n");
+        else if (delta == -8)
+            __asm__ volatile(".intel_syntax noprefix\nadd esp, 8\n.att_syntax\n");
+        else if (delta == 8)
+            __asm__ volatile(".intel_syntax noprefix\nsub esp, 8\n.att_syntax\n");
+        if (trace)
+            engine::debug_log_line("device Reset call #%u orig esp_delta=%d", call_index, delta);
+    }
     if (trace)
         engine::debug_log_line("device Reset call #%u: original returned hr=0x%08lX", call_index,
                                static_cast<unsigned long>(result));
