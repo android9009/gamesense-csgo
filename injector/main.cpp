@@ -272,7 +272,8 @@ namespace
     // Each source is an explicit HTTPS host and fixed repository path. Do not
     // follow arbitrary redirects or use an old local DLL if both sources fail.
     bool fetch_dll_bytes(HINTERNET session, const wchar_t* host, const wchar_t* resource,
-                         const wchar_t* accept, std::vector<std::uint8_t>& bytes, bool progress)
+                         const wchar_t* accept, std::vector<std::uint8_t>& bytes, bool progress,
+                         bool require_dll = true)
     {
         bytes.clear();
         struct BarGuard { ~BarGuard() { finish_progress(); } } bar_guard;
@@ -323,7 +324,7 @@ namespace
         if (has_length && bytes.size() != content_length) {
             print_status("[-]", "Download length did not match HTTP response."); return false;
         }
-        if (!loader::valid_x86_dll(bytes)) {
+        if (require_dll && !loader::valid_x86_dll(bytes)) {
             print_status("[-]", "Download is not a complete Windows x86 DLL."); return false;
         }
         return true;
@@ -461,6 +462,136 @@ namespace
         return result;
     }
 
+    static constexpr int kLoaderVersion = 6;
+
+    int loader_version_of(const std::vector<std::uint8_t>& bytes)
+    {
+        static constexpr char needle[] = "Loader build v";
+        constexpr std::size_t needle_len = sizeof(needle) - 1;
+        if (bytes.size() < needle_len) return 0;
+        for (std::size_t i = 0; i + needle_len <= bytes.size(); ++i) {
+            if (std::memcmp(bytes.data() + i, needle, needle_len) != 0) continue;
+            int value = 0;
+            std::size_t j = i + needle_len;
+            bool any = false;
+            while (j < bytes.size() && bytes[j] >= '0' && bytes[j] <= '9') {
+                value = value * 10 + (bytes[j] - '0');
+                ++j;
+                any = true;
+            }
+            if (any) return value;
+        }
+        return 0;
+    }
+
+    bool valid_x86_exe_bytes(const std::vector<std::uint8_t>& bytes)
+    {
+        if (bytes.size() < 0x40 || bytes[0] != 'M' || bytes[1] != 'Z') return false;
+        const std::uint32_t pe_offset = *reinterpret_cast<const std::uint32_t*>(bytes.data() + 0x3c);
+        if (pe_offset + 24 > bytes.size()) return false;
+        const std::uint8_t* pe = bytes.data() + pe_offset;
+        if (pe[0] != 'P' || pe[1] != 'E' || pe[2] != 0 || pe[3] != 0) return false;
+        const std::uint16_t machine = *reinterpret_cast<const std::uint16_t*>(pe + 4);
+        const std::uint16_t characteristics = *reinterpret_cast<const std::uint16_t*>(pe + 22);
+        const std::uint16_t magic = *reinterpret_cast<const std::uint16_t*>(pe + 24);
+        return machine == 0x14c && magic == 0x10b && !(characteristics & 0x2000);
+    }
+
+    // The loader exe does not update itself through the DLL channel, and
+    // forgetting to copy a fresh skeet-loader.exe over the desktop one was
+    // the recurring cause of stale-loader runs. So on startup the loader
+    // fetches its own latest build; only a strictly higher "Loader build
+    // vN" replaces the running exe (running image renamed aside, new file
+    // moved in, relaunched with the original command line). A stale CDN
+    // copy (same or older version) is ignored and startup continues. Any
+    // failure restores the running exe and continues here.
+    bool maybe_self_update()
+    {
+        wchar_t own_path[MAX_PATH * 4]{};
+        if (!GetModuleFileNameW(nullptr, own_path, MAX_PATH * 4)) return false;
+        const std::wstring own(own_path);
+        const std::wstring backup = own + L".old";
+        DeleteFileW(backup.c_str()); // leftovers from a previous relaunch
+        HttpHandle session(WinHttpOpen(L"Skeet-Loader/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                                       WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
+        if (!session.value) return false;
+        WinHttpSetTimeouts(session.value, 15000, 15000, 30000, 30000);
+        const std::wstring cache_bust = L"?cb=" + std::to_wstring(GetTickCount64()) + L"-" +
+                                        std::to_wstring(GetCurrentProcessId());
+        const std::wstring raw_resource =
+            L"/android9009/gamesense-csgo/refs/heads/arena/b87ab6f0-gamesense-csgo/binaries/skeet-loader.exe" + cache_bust;
+        const std::wstring api_resource =
+            std::wstring(L"/repos/android9009/gamesense-csgo/contents/binaries/skeet-loader.exe?ref=arena%2Fb87ab6f0-gamesense-csgo") +
+            L"&cb=" + std::to_wstring(GetTickCount64());
+        struct SelfSource { const wchar_t* host; const wchar_t* resource; const wchar_t* accept; const char* name; };
+        const SelfSource sources[] = {
+            {L"raw.githubusercontent.com", raw_resource.c_str(), L"application/octet-stream", "raw CDN"},
+            {L"api.github.com", api_resource.c_str(), L"application/vnd.github.raw+json", "GitHub API"},
+        };
+        std::vector<std::uint8_t> candidate;
+        int candidate_version = 0;
+        for (const auto& source : sources) {
+            std::vector<std::uint8_t> fetched;
+            debug_log("Self-update: downloading loader from %s.\n", source.name);
+            if (!fetch_dll_bytes(session.value, source.host, source.resource, source.accept,
+                                 fetched, false, false))
+                continue;
+            const int version = loader_version_of(fetched);
+            debug_log("Self-update: %s served loader build v%d (running v%d).\n",
+                      source.name, version, kLoaderVersion);
+            if (version > kLoaderVersion && valid_x86_exe_bytes(fetched)) {
+                candidate = std::move(fetched);
+                candidate_version = version;
+                break;
+            }
+        }
+        if (candidate_version == 0) return false;
+        const std::wstring temporary = own + L".new";
+        DeleteFileW(temporary.c_str());
+        HANDLE file = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                                  FILE_ATTRIBUTE_NORMAL, nullptr);
+        bool saved = file != INVALID_HANDLE_VALUE;
+        if (saved) {
+            DWORD written = 0;
+            saved = WriteFile(file, candidate.data(), static_cast<DWORD>(candidate.size()), &written, nullptr) &&
+                    written == candidate.size() && FlushFileBuffers(file);
+            CloseHandle(file);
+        }
+        if (!saved) {
+            DeleteFileW(temporary.c_str());
+            debug_log("Self-update: cannot write %s; continuing with running loader.\n",
+                      narrow_utf8(temporary).c_str());
+            return false;
+        }
+        if (!MoveFileW(own.c_str(), backup.c_str())) {
+            DeleteFileW(temporary.c_str());
+            debug_log("Self-update: cannot rename running exe aside (Win32 %lu); continuing.\n",
+                      GetLastError());
+            return false;
+        }
+        if (!MoveFileW(temporary.c_str(), own.c_str())) {
+            MoveFileW(backup.c_str(), own.c_str());
+            debug_log("Self-update: cannot install new exe (Win32 %lu); restored.\n", GetLastError());
+            return false;
+        }
+        std::wstring command_line = GetCommandLineW();
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION process{};
+        if (!CreateProcessW(own.c_str(), command_line.data(), nullptr, nullptr, FALSE, 0,
+                            nullptr, nullptr, &startup, &process)) {
+            DeleteFileW(own.c_str());
+            MoveFileW(backup.c_str(), own.c_str());
+            debug_log("Self-update: relaunch failed (Win32 %lu); restored.\n", GetLastError());
+            return false;
+        }
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+        printf("[*] Loader self-update: v%d -> v%d installed, relaunched.\n", kLoaderVersion, candidate_version);
+        debug_log("Self-update: v%d -> v%d installed and relaunched.\n", kLoaderVersion, candidate_version);
+        return true;
+    }
+
     bool download_latest_dll(bool announce)
     {
         std::wstring directory, path;
@@ -534,7 +665,7 @@ namespace
                 puts("[-] DLL build check FAILED: this skeet.dll is not the endscene-diag6 build "
                      "(build marker / skeet-debug.log writer missing). You are injecting a stale DLL, most "
                      "likely via an OLD loader exe. Replace desktop skeet-loader.exe with the current "
-                     "binaries/skeet-loader.exe (console must show 'Loader build v5') and retry.");
+                     "binaries/skeet-loader.exe (console must show 'Loader build v6') and retry.");
                 debug_log("DLL diagnostic-marker check FAILED for %s\n", narrow_utf8(path).c_str());
                 return false;
             }
@@ -1483,13 +1614,15 @@ int main()
 {
     enable_console();
     SessionLog log;
+    puts("[*] Checking for loader updates...");
+    if (maybe_self_update())
+        return 0; // a newer loader replaced this exe and was relaunched
     // Phase 1: the title alone, then it leaves the screen.
     print_banner();
     Sleep(800);
     clear_screen();
     // Phase 2: only the DLL check (text + download slider) lives here.
-    puts("[*] Loader build v5 (sha256-verified DLL). No such line in skeet-loader.log = OLD loader exe; "
-         "replace skeet-loader.exe on the desktop with binaries/skeet-loader.exe. Expected DLL build marker: "
+    puts("[*] Loader build v6 (self-updating, sha256-verified DLL). Expected DLL build marker: "
          "endscene-diag6.");
     puts("[*] Checking DLL update...");
     if (!download_latest_dll(true)) {
