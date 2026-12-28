@@ -4,6 +4,7 @@
 #include "skeet/client/entity_command_owner.hpp"
 #include "skeet/client/prediction_history_owner.hpp"
 #include "skeet/engine/interface_call.hpp"
+#include "skeet/rage/peek_state.hpp"
 #include <algorithm>
 #include <bit>
 #include <cstring>
@@ -79,6 +80,9 @@ void select_mode(TickShiftState& state, void* player, const TickShiftRuntimeSett
     const auto budget = network_command_budget(rules != nullptr, rule0, rule1, rule_mode,
                                                settings.configured_budget_43469274);
     state.mode = 0;
+    // Retain the independent defensive-peek state; the native DT budget and
+    // readiness below intentionally use the original Skeet calculations.
+    state.flags &= ~tick_shift_defensive_flag;
     state.budget = budget;
     state.minimum = sub(budget, 1);
     if (!engine::invoke<bool>(bindings.engine_client, 26) || !bindings.checksum || state.budget < 7)
@@ -106,6 +110,14 @@ void select_mode(TickShiftState& state, void* player, const TickShiftRuntimeSett
     state.limit = std::clamp(sub(sub(state.budget, tick_shift_fake_lag_setting(settings)), 1), 1, 15);
     if (state.mode == 2)
         state.flags &= ~1U;
+    // These flags are consumed by the separate defensive-peek/rage code, not
+    // by the restored native double-tap state machine.
+    if (state.mode == 1 && tick_shift_double_tap_setting(settings) == 1)
+        state.flags |= tick_shift_defensive_flag;
+    if (rage::rage_peek())
+        state.flags |= tick_shift_peek_flag;
+    else
+        state.flags &= ~tick_shift_peek_flag;
 }
 void copy_snapshot(TickShiftRuntimeBindings& bindings, std::uint32_t previous, std::uint32_t next) {
     //433671B7 reads the owner after the checksum callback on each clone.

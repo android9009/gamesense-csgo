@@ -1,4 +1,7 @@
 #include "skeet/rage/command_owner.hpp"
+#include "skeet/rage/peek_state.hpp"
+#include "skeet/rage/defensive_peek.hpp"
+#include "skeet/rage/local_chance_prediction.hpp"
 #include "skeet/rage/acquisition_frame.hpp"
 #include "skeet/rage/final_target_context.hpp"
 #include "skeet/rage/post_firing.hpp"
@@ -64,7 +67,14 @@ void capture_rage_command_frame(CommandOwner& owner, const client::CommandFrame&
 }
 void process_rage_command(CommandOwner& owner, client::CommandFrame& original, void* player,
                           client::Command& command, std::uint8_t& send_packet) {
+    publish_rage_peek(false);
     auto& state = owner.state;
+    if (defensive_probe_enabled() && original.weapon_address && original.weapon_kind_124 != 0 &&
+        original.weapon_kind_124 != 9 && original.weapon_id_d8 != 31 && original.weapon_id_d8 != 64)
+        probe_defensive_peek(original, owner.multiple_targets.records.scanner,
+                             owner.multiple_targets.record_candidates,
+                             owner.multiple_targets.maximum_clients, owner.post_firing.collision,
+                             owner.multiple_targets.body_probe.trace_flag);
     auto& storage = owner.acquisition;
     auto preamble = prepare_rage_command(state, original, command, player, storage, owner.preamble);
     switch (preamble.continuation) {
@@ -119,7 +129,8 @@ void process_rage_command(CommandOwner& owner, client::CommandFrame& original, v
         auto readiness = owner.readiness;
         readiness.tick_interval = owner.preamble.interval;
         readiness.correction_time = 0.5f;
-        readiness.enabled = owner.preamble.settings.automatic_fire.value != 0;
+        readiness.enabled = frame.weapon_id_d8 == 31 ||
+                            owner.preamble.settings.automatic_fire.value != 0;
         readiness.mode_enabled = owner.preamble.settings.silent_aim.value != 0;
         readiness.send_mode = owner.preamble.send_mode;
         readiness.committed_marker = owner.preamble.selected_marker;
@@ -137,10 +148,30 @@ void process_rage_command(CommandOwner& owner, client::CommandFrame& original, v
             firing = {TargetFiringStatus::retained_target, choice};
         else if (ready == FiringReadiness::stopped)
             firing = {TargetFiringStatus::readiness_stopped, choice};
-        else {
+        else if (owner.preamble.settings.automatic_fire.value &&
+                 frame.weapon_id_d8 != 31 && frame.weapon_id_d8 != 64 &&
+                 frame.weapon_kind_124 != 0 && frame.weapon_kind_124 != 4 &&
+                 (frame.flags & 0x400U) && !(frame.flags & 0x4000U) &&
+                 !(original.field_1a0 & 0x1fU) && &selected_command == &command &&
+                 !(command.movement.buttons & 0x801U) &&
+                 choice.candidate->primary.chance > 0.0f &&
+                 choice.candidate->primary.chance <= 0.90f && rage::prediction_wait_safe() &&
+                 !(rage::defensive_probe_enabled() && rage::rage_peek()) &&
+                 state.chance_wait.allow_prediction(std::uint32_t(command.number)) &&
+                 [&] {
+                     const auto& timing = single ? current.single_frame.scanner_timing
+                                                 : current.multiple_frame.scanner_timing;
+                     const auto forecast = predict_next_local_chance(owner, frame, player, command,
+                                                        *choice.candidate, evaluation, timing);
+                     return state.chance_wait.should_wait(std::uint32_t(command.number),
+                                      choice.candidate->primary.chance, forecast.chance, forecast.ready);
+                 }()) {
+            firing = {TargetFiringStatus::retained_target, choice};
+        } else {
             auto post = owner.post_angles;
             post.player = player;
-            post.enabled = owner.preamble.settings.automatic_fire.value != 0;
+            post.enabled = frame.weapon_id_d8 == 31 ||
+                           owner.preamble.settings.automatic_fire.value != 0;
             post.send_mode = owner.preamble.send_mode;
             post.recoil_option = owner.preamble.settings.remove_recoil.value != 0;
             post.compensate_recoil =

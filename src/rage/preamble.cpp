@@ -30,6 +30,23 @@ bool convar_nonzero(const void* object) noexcept {
     return field<std::uint32_t>(object, 0x30) !=
            std::uint32_t(reinterpret_cast<std::uintptr_t>(object));
 }
+} // namespace
+// The override value is a second chance number that only wins while its key is
+// held down and the override checkbox is on. Anything else keeps the weapon's
+// own Minimum hit chance, so the base slider is never rewritten in its place.
+// Override "Off" (0) is a real value, not a missing one: it switches the chance
+// test off completely, exactly like Minimum hit chance "Off". It used to be
+// treated as "no override", which made Off silently fall back to the base
+// slider and keep rejecting shots.
+std::int32_t effective_hit_chance(const AimbotSettings& weapon, const GlobalSettings& global,
+                                  InputBitmap input, const PreambleState& state) noexcept {
+    if (weapon.hit_chance_override.value &&
+        hotkey_active(weapon.hit_chance_override_key.value.binding, input))
+        return weapon.override_hit_chance.value;
+    return (state.flags & 0x20U) ? global.double_tap_hit_chance.value
+                                 : weapon.minimum_hit_chance.value;
+}
+namespace {
 std::int32_t sub(std::int32_t first, std::int32_t second) noexcept {
     return std::bit_cast<std::int32_t>(std::uint32_t(first) - std::uint32_t(second));
 }
@@ -86,18 +103,20 @@ PreambleScanTemplate prepare_template(const PreambleState& state, const client::
     result.scale = w.multipoint_scale.value == 24
                        ? 1.0f
                        : minimum_number(0.9f, float(w.multipoint_scale.value) * 0.01f - 0.01f);
-    result.multipoint = hotkey_active(g.multipoint_key.value.binding, b.input)
-                            ? std::uint32_t(w.multipoint.value)
-                            : 0;
+    // Мультипоинты больше не висят на хоткее: если в настройках выбраны
+    // хитбоксы для мультипоинтов, они работают всегда.
+    result.multipoint = std::uint32_t(w.multipoint.value);
     result.damage = w.minimum_damage.value;
-    result.chance = float((state.flags & 0x20U) ? b.settings.double_tap_hit_chance.value
-                                                : w.minimum_hit_chance.value) *
-                    0.01f;
+    result.chance =
+        float(effective_hit_chance(b.weapon_settings, b.settings, b.input, state)) * 0.01f;
     result.minimum_cosine =
         b.trigonometry.cosine(float(w.maximum_fov.value) * 0.01745329238474369049f);
     result.options[0] = g.prefer_safe_point.value;
     result.options[1] = g.prefer_body_aim.value;
-    result.options[2] = w.delay_shot.value;
+    // Delay shot only applies while its own key is held, like the other
+    // key-gated rows of the sheet.
+    result.options[2] = w.delay_shot.value &&
+                        hotkey_active(w.delay_shot_key.value.binding, b.input);
     result.options[3] = w.force_body_aim_on_peek.value;
     if (frame.weapon_id_d8 == 31) {
         if (result.damage < 105)
@@ -195,8 +214,7 @@ PreambleResult prepare_rage_command(PreambleState& state, client::CommandFrame& 
     state.flags = (original.flags & 0x8000000U) ? 0x20U : 0;
     if (original.flags & 0x4000U)
         state.flags |= 4;
-    else if ((state.flags & 0x20U) ? b.settings.double_tap_hit_chance.value > 0
-                                   : b.weapon_settings.minimum_hit_chance.value > 0)
+    else if (effective_hit_chance(b.weapon_settings, b.settings, b.input, state) > 0)
         state.flags |= 0x10;
     if (original.flags & 8U)
         state.flags |= 0x200;

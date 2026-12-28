@@ -42,10 +42,12 @@ struct Image {
                    address = reinterpret_cast<std::uintptr_t>(pointer);
         return address >= first && length <= size && address - first <= size - length;
     }
-    const std::byte* unique(std::initializer_list<int> pattern) const {
+    const std::byte* find(std::initializer_list<int> pattern) const {
         const std::byte* found = nullptr;
-        for (std::uint32_t offset = text_begin; offset - text_begin <= text_size - pattern.size();
-             ++offset) {
+        if (pattern.size() > text_size)
+            return nullptr;
+        for (std::uint32_t offset = text_begin;
+             offset - text_begin <= text_size - pattern.size(); ++offset) {
             std::size_t index = 0;
             bool matches = true;
             for (int value : pattern) {
@@ -60,6 +62,10 @@ struct Image {
                 found = base + offset;
             }
         }
+        return found;
+    }
+    const std::byte* unique(std::initializer_list<int> pattern) const {
+        const auto found = find(pattern);
         require(found != nullptr, "A required final startup instruction pattern is absent");
         return found;
     }
@@ -96,8 +102,24 @@ Image checked(void* pointer, std::uint32_t nt_offset, std::uint32_t timestamp, s
     return result;
 }
 Image checked_overlay(void* pointer) {
-    const auto identity = require_overlay_build_identity(static_cast<const std::byte*>(pointer));
-    return checked(pointer, 0x130, identity.timestamp, 0x190000, identity.checksum);
+    auto* const base = static_cast<std::byte*>(pointer);
+    const auto identity = require_overlay_build_identity(base);
+    Image result{base, identity.image_size, 0, 0};
+    unsigned found = 0;
+    for (unsigned index = 0; index < identity.section_count; ++index) {
+        const auto* section = base + identity.section_table_offset + index * 40;
+        if (!std::memcmp(section, ".text\0\0\0", 8)) {
+            result.text_begin = read<std::uint32_t>(section, 12);
+            result.text_size = read<std::uint32_t>(section, 8);
+            require(result.text_size && result.text_begin < identity.image_size &&
+                        result.text_size <= identity.image_size - result.text_begin &&
+                        (read<std::uint32_t>(section, 36) & 0x60000000u) == 0x60000000u,
+                    "Final startup overlay text extent or protection differs");
+            ++found;
+        }
+    }
+    require(found == 1, "Final startup overlay has no unique executable text section");
+    return result;
 }
 }
 BuildFinalStartupBindings initialize_build_final_startup_bindings(NativeDataImage& data) {
@@ -122,13 +144,42 @@ BuildFinalStartupBindings initialize_build_final_startup_bindings(NativeDataImag
     engine.code(0x1FD950,
                 {0x55, 0x8B, 0xEC, 0x56, 0x8B, 0x75, 8, 0x8B, 0x56, 0x34, 0x8B, 0x4E, 0x30, 0xE8});
     auto** const float_slot = reinterpret_cast<void**>(table + 8);
-    const auto* const returned =
-        overlay.unique({0x3D, -1, -1,   -1, -1,   0x73, 0x1A, 0x68, -1,   -1,   -1,   -1,
-                        0xE8, -1, -1,   -1, -1,   0x8B, 0x0D, -1,   -1,   -1,   -1,   0x83,
-                        0xC4, 4,  0x8B, 1,  0x6A, 0,    0xFF, 0x50, 0x14, 0x3B, 0x7B, 0x3C});
-    auto** const stream = read<void**>(returned + 19);
-    const auto* const stored = overlay.unique({0x89, 0x1D, -1, -1, -1, -1, 0xF3, 0x0F, 0x10, 0x83});
-    const auto* const matrix = read<const std::byte*>(stored + 2);
+    const std::byte* returned = nullptr;
+    std::size_t stream_operand = 0;
+    const auto try_overlay_return = [&](std::initializer_list<int> pattern,
+                                        std::size_t operand) {
+        if (returned)
+            return;
+        returned = overlay.find(pattern);
+        if (returned)
+            stream_operand = operand;
+    };
+    // Keep the older generic signature and both specific Steam layouts. The
+    // operand follows 8B 0D, so its offset depends on the matched prefix.
+    try_overlay_return({0x3D, -1, -1, -1, -1, 0x73, -1, 0x68, -1, -1, -1, -1,
+                        0xE8, -1, -1, -1, -1, 0x8B, 0x0D, -1, -1, -1, -1,
+                        0x83, 0xC4, -1, -1, -1, 0x6A, -1, 0xFF, 0x50, -1, 0x3B, 0x5F},
+                       19);
+    try_overlay_return({0x3D, -1, -1, -1, -1, -1, 0x73, 0x1A, 0x68, -1, -1, -1, -1,
+                        0xE8, -1, -1, -1, -1, 0x8B, 0x0D, -1, -1, -1, -1,
+                        0x83, 0xC4, 4, 0x8B, 1, 0x6A, 0, 0xFF, 0x50, 0x14, 0x3B, -1, 0x3C},
+                       20);
+    try_overlay_return({0x3D, -1, -1, -1, -1, 0x73, 0x1A, 0x68, -1, -1, -1, -1,
+                        0xE8, -1, -1, -1, -1, 0x8B, 0x0D, -1, -1, -1, -1,
+                        0x83, 0xC4, 4, 0x8B, 1, 0x6A, 0, 0xFF, 0x50, 0x14, 0x3B, -1, 0x3C},
+                       19);
+    require(returned != nullptr, "A required final startup overlay return pattern is absent");
+    auto** const stream = read<void**>(returned + stream_operand);
+    // The first xref form is the original one. Some Steam builds use the
+    // other destination register and a different trailing opcode; its operand
+    // still starts immediately after the two-byte MOV opcode.
+    const std::byte* overlay_reference =
+        overlay.find({0x89, 0x1D, -1, -1, -1, -1, 0xF3, 0x0F, 0x10, 0x83});
+    if (!overlay_reference)
+        overlay_reference =
+            overlay.find({0x89, 0x3D, -1, -1, -1, -1, 0xF3, 0x0F, 0x10, 0x87});
+    require(overlay_reference != nullptr, "A required final startup overlay xref is absent");
+    const auto* const matrix = read<const std::byte*>(overlay_reference + 2);
     require(overlay.contains(stream, sizeof(void*)) && overlay.contains(matrix, sizeof(void*)),
             "Final overlay operands do not refer to their actual module storage");
     data.native_cell<const std::byte*>(0x4346D540u) = client.base + 0x3DC9B0;

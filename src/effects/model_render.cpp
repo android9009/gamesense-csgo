@@ -1,3 +1,4 @@
+#include "skeet/esp/viewmodel_views.hpp"
 #include "skeet/effects/model_render.hpp"
 #include "skeet/effects/model_entity_relationships.hpp"
 #include "skeet/engine/native_data_image.hpp"
@@ -99,16 +100,32 @@ ModelShotState::ModelShotState(engine::NativeDataImage& data)
       bones_end(data.native_cell<void*>(0x434797A4u)),
       origin(data.native_cell<std::array<float, 3>>(0x4347BDF0u)) {}
 ModelRenderRuntime::ModelRenderRuntime(ModelMaterialInterfaces& i,
-                                       const esp::ColoredModelsSettings& s)
-    : interfaces(i), settings(s) {
+                                       const esp::ColoredModelsSettings& s,
+                                       const esp::WorldEspConfig* world, InputBitmap keys)
+    : interfaces(i), settings(s), world_items(world), item_keys(keys) {
     const esp::ModelColorGroup* groups[] = {&s.player,           &s.teammate, &s.local_player,
                                             &s.local_fake,       &s.on_shot,  &s.hands,
                                             &s.weapon_viewmodel, &s.weapons};
-    for (std::size_t n = 0; n != materials.size(); ++n) {
+    for (std::size_t n = 0; n != std::size(groups); ++n) {
         materials[n].kind = &groups[n]->material;
         materials[n].secondary = &groups[n]->secondary_color;
     }
     materials[4].on_shot = true;
+    materials[8].kind = &s.shadow_material;
+    materials[8].secondary = &s.shadow_secondary;
+    materials[9].kind = &s.ragdoll_material;
+    materials[9].secondary = &s.ragdoll_secondary;
+    materials[10].kind = &s.teammate_ragdoll_material;
+    materials[10].secondary = &s.teammate_ragdoll_secondary;
+    materials[11].kind = &s.weapon_behind_wall.material;
+    materials[11].secondary = &s.weapon_behind_wall.secondary_color;
+    const esp::ModelColorGroup* item_groups[] = {&s.grenade_visible, &s.grenade_behind_wall,
+                                                  &s.bomb_visible, &s.bomb_behind_wall,
+                                                  &s.hostage_visible, &s.hostage_behind_wall};
+    for (std::size_t n = 0; n != std::size(item_groups); ++n) {
+        materials[12 + n].kind = &item_groups[n]->material;
+        materials[12 + n].secondary = &item_groups[n]->secondary_color;
+    }
 }
 void ModelRenderRuntime::initialize_resources() {
     void** textures[] = {&base_texture, &metallic_environment, &glow_environment,
@@ -376,17 +393,22 @@ PlayerModelColors player_model_colors(const esp::ColoredModelsSettings& settings
         p.visible_color = group.primary_color.value;
         p.occluded_color = group.behind_wall_color.value;
     }
-    if (ragdoll)
+    if (ragdoll) {
         p.flags = std::uint8_t((p.flags & ~24u) | 1u);
+        if (!local) {
+            p.flags |= 4;
+            p.visible_color = teammate ? settings.teammate_ragdoll_color.value
+                                       : settings.ragdoll_color.value;
+        }
+    }
     return p;
 }
 ModelPassSettings ModelRenderRuntime::player_pass(bool local, bool teammate, bool history,
                                                   bool ragdoll) noexcept {
     const auto colors = player_model_colors(settings, local, teammate, history, ragdoll);
     return {colors.flags, colors.visible_color, colors.occluded_color,
-            &materials[local      ? 2
-                       : teammate ? 1
-                                  : 0]};
+            &materials[ragdoll && !local ? (teammate ? 10 : 9)
+                       : local ? 2 : teammate ? 1 : 0]};
 }
 void ModelRenderRuntime::apply_single_pass(void* studio, std::size_t group) {
     const esp::ModelColorGroup* groups[] = {
@@ -398,14 +420,15 @@ void ModelRenderRuntime::apply_single_pass(void* studio, std::size_t group) {
     limit_alpha(studio, groups[group]->primary_color.value);
 }
 bool ModelRenderRuntime::draw_viewmodel(void* studio, const ModelDrawArguments& args,
-                                        RenderedModel category) {
+                                        RenderedModel category, bool thirdperson) {
     if (category != RenderedModel::hands && category != RenderedModel::viewmodel)
         return false;
     const auto saved = save_state(studio);
     if (category == RenderedModel::hands) {
         if (settings.hands.enabled.value)
             apply_single_pass(studio, 5);
-    } else if (settings.weapon_viewmodel.enabled.value) {
+    } else if (settings.weapon_viewmodel.enabled.value && !thirdperson &&
+               esp::viewmodel_view_enabled(settings.weapon_viewmodel_views.value, false)) {
         const auto* model = read<const std::byte*>(args.info, 0);
         std::uint32_t hash = 0;
         if (model) {
@@ -441,12 +464,57 @@ bool ModelRenderRuntime::teammate(void* entity, const ModelEntityBindings& b) {
     return model_teammate(entity, b);
 }
 bool ModelRenderRuntime::draw_weapon(void* studio, const ModelDrawArguments& args,
-                                     RenderedModel category, const ModelEntityBindings& b) {
+                                     RenderedModel category, const ModelEntityBindings& b, bool thirdperson) {
+    auto* renderable = read<std::byte*>(args.info, 0x18);
+    auto* entity = renderable ? renderable - 4 : nullptr;
+    const auto definition =
+        entity && b.weapon_definition ? read<std::uint16_t>(entity, b.weapon_definition) : 0;
+    const bool grenade = esp::is_dropped_grenade(definition);
+    const bool bomb = definition == 49;
+    // World weapon models (grenades, dropped C4, ...) share a renderable table
+    // with ordinary world weapons. Definition-specific entities must use the
+    // grenade/bomb passes instead of the generic weapon chams.
+    if (category == RenderedModel::unowned_weapon ||
+        (category == RenderedModel::world_weapon_model && (grenade || bomb))) {
+        if (!entity || !b.weapon_definition) return false;
+        if (world_items) {
+            const bool enabled = grenade ? world_items->grenade_dropped_enable.value :
+                                 bomb ? world_items->bomb.enabled.value : world_items->dropped_weapon_enable.value;
+            const auto& key = grenade ? world_items->grenade_key : bomb ? world_items->bomb_key : world_items->dropped_weapon_key;
+            if (!enabled || !hotkey_active(key.value.binding, item_keys)) return false;
+        }
+        const auto& visible = grenade ? settings.grenade_visible : bomb ? settings.bomb_visible : settings.weapons;
+        const auto& behind = grenade ? settings.grenade_behind_wall : bomb ? settings.bomb_behind_wall : settings.weapon_behind_wall;
+        const auto visible_index = grenade ? 12u : bomb ? 14u : 7u;
+        const auto behind_index = grenade ? 13u : bomb ? 15u : 11u;
+        const auto saved = save_state(studio);
+        if (behind.enabled.value) {
+            if (auto* material = prepare_material(&materials[behind_index])) {
+                invoke<void>(material, 29, std::int32_t(0x8000), true);
+                invoke<void>(material, 29, std::int32_t(0x4000), true);
+                override_material(studio, material);
+                modulate(studio, behind.primary_color.value);
+                limit_alpha(studio, behind.primary_color.value);
+                original_draw(studio, args);
+                override_material(studio, nullptr);
+                invoke<void>(material, 29, std::int32_t(0x8000), false);
+                invoke<void>(material, 29, std::int32_t(0x4000), false);
+                restore_state(studio, saved);
+            }
+        }
+        if (visible.enabled.value) {
+            if (auto* material = prepare_material(&materials[visible_index]))
+                override_material(studio, material);
+            modulate(studio, visible.primary_color.value);
+            limit_alpha(studio, visible.primary_color.value);
+        }
+        original_draw(studio, args);
+        restore_state(studio, saved);
+        return true;
+    }
     if (category != RenderedModel::owned_weapon && category != RenderedModel::world_weapon_model)
         return false;
     const auto saved = save_state(studio);
-    auto* renderable = read<std::byte*>(args.info, 0x18);
-    auto* entity = renderable ? renderable - 4 : nullptr;
     while (entity) {
         if (invoke<bool>(entity, 158))
             break;
@@ -458,7 +526,8 @@ bool ModelRenderRuntime::draw_weapon(void* studio, const ModelDrawArguments& arg
         entity = static_cast<std::byte*>(invoke<void*>(b.entity_list, 4, handle));
     }
     if (entity && entity == b.local_player) {
-        if (settings.weapon_viewmodel.enabled.value)
+        if (settings.weapon_viewmodel.enabled.value && thirdperson &&
+            esp::viewmodel_view_enabled(settings.weapon_viewmodel_views.value, true))
             apply_single_pass(studio, 6);
     } else if (settings.weapons.enabled.value) {
         if (!entity || !teammate(entity, b) || settings.teammate.enabled.value)
@@ -567,9 +636,10 @@ void ModelRenderRuntime::draw_shadow_matrices(void* studio, const ModelDrawArgum
     const auto alpha = read<float>(studio, 0x24C);
     modulate(studio, settings.shadow_color.value);
     limit_alpha(studio, settings.shadow_color.value);
-    if (solid_material) {
-        invoke<void>(solid_material, 29, std::int32_t(0x8000), settings.player.behind_wall.value);
-        override_material(studio, solid_material);
+    auto* material = prepare_material(&materials[8]);
+    if (material) {
+        invoke<void>(material, 29, std::int32_t(0x8000), settings.player.behind_wall.value);
+        override_material(studio, material);
     }
     auto draw_args = args;
     draw_args.bones = matrices.data();
@@ -577,6 +647,7 @@ void ModelRenderRuntime::draw_shadow_matrices(void* studio, const ModelDrawArgum
     draw_args.flags |= 0x824;
     original_draw(studio, draw_args);
     override_material(studio, nullptr);
+    if (material) invoke<void>(material, 29, std::int32_t(0x8000), false);
     invoke<void>(studio, 28, alpha);
 }
 void ModelRenderRuntime::apply_player_passes(void* studio, const ModelDrawState& saved,
@@ -662,9 +733,48 @@ void ModelRenderRuntime::draw_model(void* studio, const ModelDrawArguments& args
     const auto saved = save_state(studio);
     if (!frame.suppress_effects && read<std::int32_t>(studio, 0x260) != 2 &&
         !(args.flags & 0x204)) {
+        if (world_items) {
+            const auto renderable = reinterpret_cast<std::uintptr_t>(read<void*>(args.info, 0x18));
+            const bool hostage = world_items->item_models.contains(false, renderable);
+            const bool bomb = !hostage && world_items->item_models.contains(true, renderable);
+            if (hostage || bomb) {
+                const bool enabled = hostage ? world_items->hostages.enabled.value : world_items->bomb.enabled.value;
+                const auto& key = hostage ? world_items->hostage_key : world_items->bomb_key;
+                const auto& visible = hostage ? settings.hostage_visible : settings.bomb_visible;
+                const auto& behind = hostage ? settings.hostage_behind_wall : settings.bomb_behind_wall;
+                if (enabled && hotkey_active(key.value.binding, item_keys) &&
+                    (visible.enabled.value || behind.enabled.value)) {
+                    const auto visible_index = hostage ? 16u : 14u;
+                    const auto behind_index = hostage ? 17u : 15u;
+                    if (behind.enabled.value) {
+                        if (auto* material = prepare_material(&materials[behind_index])) {
+                            invoke<void>(material, 29, std::int32_t(0x8000), true);
+                            invoke<void>(material, 29, std::int32_t(0x4000), true);
+                            override_material(studio, material);
+                            modulate(studio, behind.primary_color.value);
+                            limit_alpha(studio, behind.primary_color.value);
+                            original_draw(studio, args);
+                            override_material(studio, nullptr);
+                            invoke<void>(material, 29, std::int32_t(0x8000), false);
+                            invoke<void>(material, 29, std::int32_t(0x4000), false);
+                            restore_state(studio, saved);
+                        }
+                    }
+                    if (visible.enabled.value) {
+                        if (auto* material = prepare_material(&materials[visible_index]))
+                            override_material(studio, material);
+                        modulate(studio, visible.primary_color.value);
+                        limit_alpha(studio, visible.primary_color.value);
+                    }
+                    original_draw(studio, args);
+                    restore_state(studio, saved);
+                    return;
+                }
+            }
+        }
         const auto category = classify(args.info, frame.classification);
-        if (draw_viewmodel(studio, args, category) ||
-            draw_weapon(studio, args, category, frame.entities))
+        if (draw_viewmodel(studio, args, category, frame.camera_thirdperson) ||
+            draw_weapon(studio, args, category, frame.entities, frame.camera_thirdperson))
             return;
         auto* renderable = read<std::byte*>(args.info, 0x18);
         auto* entity = renderable ? renderable - 4 : nullptr;
@@ -690,7 +800,10 @@ void ModelRenderRuntime::draw_model(void* studio, const ModelDrawArguments& args
                 const auto handle = read<std::uint32_t>(entity, frame.ragdoll_owner);
                 if (handle != UINT32_MAX) {
                     auto* owner = invoke<void*>(frame.entities.entity_list, 4, handle);
-                    if (owner && settings.ragdolls.value) {
+                    if (owner && (read<std::uint8_t>(owner, frame.local_player_flag) != 0
+                                      ? settings.ragdolls.value
+                                      : teammate(owner, frame.entities) ? settings.teammate_ragdolls.value
+                                                                         : settings.ragdolls.value)) {
                         const auto pass = packet(owner, true);
                         if (pass.flags & 4)
                             apply_gated_player(studio, saved, args, owner, pass, frame);
@@ -792,13 +905,15 @@ void ModelRenderRuntime::update_local_transparency(void* player, void* renderabl
     local_alpha_overridden = byte != 255;
 }
 void ModelRenderRuntime::build_unoccluded_list(void* list, void* view,
-                                               const ModelOcclusionInterfaces& i) {
+                                               const ModelOcclusionInterfaces& i,
+                                               const ModelEntityBindings& entities) {
     const auto vtable = *static_cast<void***>(list);
     auto* descriptor = read<void*>(reinterpret_cast<const std::byte*>(vtable) - 8, 0);
     auto** original = read<void**>(descriptor, 8);
     reinterpret_cast<engine::MemberFunction<void, void*>>(original[16])(list, view);
-    if (!settings.disable_model_occlusion.value ||
-        (!settings.player.behind_wall.value && !settings.teammate.behind_wall.value) ||
+    const bool enemy_enabled = settings.disable_model_occlusion.value && settings.player.behind_wall.value;
+    const bool teammate_enabled = settings.teammate_disable_model_occlusion.value && settings.teammate.behind_wall.value;
+    if ((!enemy_enabled && !teammate_enabled) ||
         read<std::int32_t>(view, 0x2c) != 0)
         return;
     auto* storage = read<ModelOcclusionStorage*>(view, 4);
@@ -815,6 +930,14 @@ void ModelRenderRuntime::build_unoccluded_list(void* list, void* view,
         if (item.renderable &&
             (*static_cast<void**>(item.renderable) == i.player_renderable_vtable ||
              (marker && item.renderable == marker))) {
+            const bool is_marker = marker && item.renderable == marker;
+            auto* player = static_cast<std::byte*>(item.renderable) - 4;
+            if (is_marker ? !enemy_enabled
+                          : (player == entities.local_player || !entities.local_player ||
+                             !(teammate(player, entities) ? teammate_enabled : enemy_enabled))) {
+                index = read<ModelOcclusionItem*>(list, 0x24)[index].next;
+                continue;
+            }
             bool other = (item.flags & 0xc0) != 0x40;
             if (other && item.metadata && (read<std::uint16_t>(item.metadata, 10) & 0x1e0) &&
                 read<std::uint8_t>(item.metadata, 14) != 255)

@@ -1,4 +1,5 @@
 #include "skeet/effects/model_hooks.hpp"
+#include "skeet/engine/interface_call.hpp"
 #include "skeet/effects/bullet_impact_command_owner.hpp"
 #include "skeet/anti_aim/command_owner.hpp"
 #include <bit>
@@ -164,14 +165,29 @@ void ModelRenderHooks::draw(void* studio, const ModelDrawArguments& args) {
                                inputs_.bone_runtime,
                                inputs_.shot_entity_handle,
                                &inputs_.shot,
-                               world_.settings.wall_transparency.value};
+                               world_.settings.wall_transparency.value,
+                               inputs_.camera_input && engine::invoke<std::int32_t>(
+                                   inputs_.camera_input, 32, std::int32_t(-1)) != 0};
     models_.draw_model(studio, args, frame);
 }
 void ModelRenderHooks::unoccluded(void* list, void* view) {
     auto bindings = inputs_.occlusion;
     bindings.player_renderable_vtable = inputs_.classification.renderable_vtables[0];
     bindings.shot_entity_handle = inputs_.shot_entity_handle;
-    models_.build_unoccluded_list(list, view, bindings);
+    auto entities = inputs_.entities;
+    // Do not dereference engine ConVars on ordinary frames with the feature off.
+    const bool enabled = (models_.settings.disable_model_occlusion.value &&
+                          models_.settings.player.behind_wall.value) ||
+                         (models_.settings.teammate_disable_model_occlusion.value &&
+                          models_.settings.teammate.behind_wall.value);
+    if (enabled && inputs_.game_type.get() && inputs_.teammates_are_enemies.get()) {
+        entities.local_player = inputs_.local_player;
+        entities.game_type = convar_integer(inputs_.game_type);
+        entities.teammates_are_enemies = convar_integer(inputs_.teammates_are_enemies) != 0;
+    } else {
+        entities.local_player = nullptr;
+    }
+    models_.build_unoccluded_list(list, view, bindings, entities);
 }
 void ModelRenderHooks::prop50(void* receiver, std::uintptr_t first, std::int32_t count,
                               void* records, std::uintptr_t last) {

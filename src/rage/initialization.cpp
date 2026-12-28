@@ -10,6 +10,7 @@ void initialize_prefix(const RageResetBindings& bindings) noexcept {
     bindings.field_174 = -1;
     bindings.highlight.target_handle = -1;
     bindings.state.spread.generation = UINT32_MAX;
+    bindings.state.chance_wait.reset();
     bindings.shot_index = 0;
     bindings.highlight.entries = {{{0, 0}, {3, 0}, {9, 0}, {10, 0}}};
     bindings.state.evaluation_count = 0;
@@ -23,7 +24,6 @@ void initialize_storage(const RageResetBindings& bindings) noexcept {
         evaluation.record.header.field_00 = 0;
         evaluation.extrapolated = false;
         evaluation.rebuild_usage = {};
-        evaluation.forecast_status = PoseForecastStatus::no_request;
         evaluation.extrapolation_ticks = 0;
         evaluation.target_handle = UINT32_MAX;
         restore_evaluation_state(evaluation.native, bindings.acquisition.candidates[index],

@@ -1,3 +1,5 @@
+#include "skeet/skins/team_loadout.hpp"
+#include "skeet/skins/browser_counters.hpp"
 #include "skeet/events/deaths.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include <bit>
@@ -106,6 +108,8 @@ void StatTrakDeath::player_death(GameEventReader& event, const DeathBindings& bi
     auto definition = static_cast<std::uint32_t>(field<std::uint16_t>(item, offsets.definition));
     if (!definition)
         return;
+    const auto original_definition = definition;
+    const auto local_team = field<std::int32_t>(bindings.local_player, offsets.team);
     if (definition - 500 <= 25) {
         definition = 42;
         const auto team = field<std::int32_t>(bindings.local_player, offsets.team);
@@ -113,17 +117,19 @@ void StatTrakDeath::player_death(GameEventReader& event, const DeathBindings& bi
             definition = 59;
     } else if (definition >= 65)
         return;
-    const auto& settings = weapons.value[definition];
+    const auto* team_config = config_registry ? skins::find_team_weapon_config(*config_registry) : nullptr;
+    const auto& settings = skins::effective_weapon_skin(weapons, team_config ? &team_config->value : nullptr,
+                                                         int(original_definition), local_team, int(definition));
     if (!settings.enabled || !settings.stattrak)
         return;
-    assign(item, offsets.stattrak, field<std::uint32_t>(item, offsets.stattrak) + 1);
+    assign(item, offsets.stattrak, skins::increment_stattrak(field<std::uint32_t>(item, offsets.stattrak)));
     const auto count = field<std::int32_t>(item, offsets.attributes + 0x10);
     if (count <= 0)
         return;
     auto attribute = field<std::byte*>(item, offsets.attributes + 4);
     for (std::int32_t entry = 0; entry < count; ++entry, attribute += 0x18)
         if (field<std::uint32_t>(attribute, 4) == 80) {
-            assign(attribute, 8, field<std::uint32_t>(attribute, 8) + 1);
+            assign(attribute, 8, skins::increment_stattrak(field<std::uint32_t>(attribute, 8)));
             return;
         }
 }

@@ -1,7 +1,6 @@
 #include "skeet/skins/agent_receive.hpp"
 #include "skeet/client/entity_update_dispatch.hpp"
 #include "skeet/engine/interface_call.hpp"
-#include <bit>
 #include <cstring>
 
 namespace skeet::skins {
@@ -34,7 +33,9 @@ void bind_agent_model_receiver(AgentModelReceiver& receiver,
     active_receiver = &receiver;
     receiver.bindings_.original =
         reinterpret_cast<engine::RecvVarProxy>(std::uintptr_t(std::uint32_t(patch.after)));
-    patch.before = std::bit_cast<std::int32_t>(
-        std::uint32_t(reinterpret_cast<std::uintptr_t>(descriptor.replacement)));
+    // Build port: clang 19 crashes on i386 for std::bit_cast in this context;
+    // static_cast yields the identical 32-bit bit pattern.
+    patch.before = static_cast<std::int32_t>(
+        static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(descriptor.replacement)));
 }
 } //namespace skeet::skins

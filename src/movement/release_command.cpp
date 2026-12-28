@@ -1,3 +1,5 @@
+#include "skeet/movement/legit_air_strafe.hpp"
+#include "skeet/movement/optimal_air_strafe.hpp"
 #include "skeet/movement/release_command.hpp"
 #include "skeet/movement/air_feedback.hpp"
 #include "skeet/movement/air_input.hpp"
@@ -45,17 +47,17 @@ PreSpeedLimits limits(const MovementReleaseRuntime& runtime) noexcept {
 }
 ZHopSettings z_hop(const MovementReleaseRuntime& runtime) noexcept {
     const auto& config = runtime.config;
-    return {config.z_hop.value != 0, config.config_2b499e77.value.binding,
+    return {false, config.config_2b499e77.value.binding,
             config.config_3027dc11.value, config.config_3127de82.value};
 }
 AirStrafeSelection select_modes(const MovementReleaseRuntime& runtime, bool normalized,
                                 const UserCommand& command) {
-    const auto direction = static_cast<std::uint32_t>(runtime.config.air_strafe_direction.value);
+    auto direction = static_cast<std::uint32_t>(runtime.config.air_strafe_direction.value);
+    if (direction & stop_air_strafe_bit)
+        direction &= ~1u;
     AirStrafeSelection result{true, (direction & 1u) != 0, (direction >> 1) & 0xFFFFFF01u, false,
                               false};
-    result.pre_speed_requested =
-        runtime.config.pre_speed.value &&
-        hotkey_active(runtime.config.config_712c1936.value.binding, runtime.input);
+    result.pre_speed_requested = false; // Removed feature; old configs cannot enable it.
     if (normalized && result.pre_speed_requested)
         result.pre_speed_effective = !convar_self_integer(runtime.pre_speed_guard);
     const bool no_input = command.side_move == 0.0f && command.forward_move == 0.0f;
@@ -248,11 +250,13 @@ void synthesize_raw(MovementReleaseRuntime& runtime, void* player, void* weapon,
         -1};
     steer_live_air_wall(wall, feedback, command, angles,
                         wall_bindings(runtime, player, simulation.position, simulation.velocity));
-    const float ideal_step =
+    float ideal_step =
         minimum_number(tuning.maximum_angle, tuning.angle_scale / (speed + epsilon));
     const float velocity_yaw = planar_movement_yaw(velocity);
     auto smoothing = runtime.config.air_strafe_smoothing.value;
+    bool ordinary_strafe = true;
     if (selection.pre_speed_requested) {
+        ordinary_strafe = false;
         selection.pre_speed_effective = !convar_self_integer(runtime.pre_speed_guard);
         if (selection.pre_speed_effective) {
             angles.yaw =
@@ -269,7 +273,19 @@ void synthesize_raw(MovementReleaseRuntime& runtime, void* player, void* weapon,
                                             tuning.maximum_angle, angles);
         }
     } else if (apply_z_hop_heading(z_hop(runtime), runtime.input, runtime.engine_time, angles)) {
+        ordinary_strafe = false;
         smoothing = 0;
+    }
+    if (ordinary_strafe && !runtime.config.avoid_collisions.value &&
+        !(simulation.player_flags & (on_ground | 2u)) && !simulation.ducking &&
+        simulation.stamina <= 0.0f && !(command.movement.buttons & duck_button) &&
+        command.movement.up_move == 0.0f && runtime.air_acceleration && runtime.environment.interval) {
+        const auto physics = capture_movement_command_physics(player, runtime.environment);
+        if (std::isfinite(physics.player_speed_limit) && std::isfinite(physics.player_max_speed) &&
+            std::isfinite(tuning.side_magnitude))
+            ideal_step = optimal_air_strafe_step(ideal_step, speed,
+                std::min(tuning.side_magnitude, std::min(physics.player_speed_limit, physics.player_max_speed)),
+                convar_float(runtime.air_acceleration), *runtime.environment.interval, simulation.surface_friction);
     }
     const AirSteeringInput steering{velocity_yaw, ideal_step,
                                     speed,        tuning.side_magnitude,
@@ -299,16 +315,24 @@ void synthesize_release_command(MovementReleaseRuntime& runtime, void* player, v
                 command.movement.buttons |= duck_button;
         }
         if (runtime.config.air_strafe.value && !(feedback.original_buttons & speed_button)) {
-            const bool normalized = runtime.config.config_ad536de0.value != 0;
-            const auto selection = select_modes(runtime, normalized, command.movement);
-            if (selection.continue_solver) {
-                MovementAngleView angles{command.angles};
-                if (normalized)
-                    synthesize_normalized(runtime, player, weapon, simulation, history, selection,
-                                          feedback, command, angles);
-                else
-                    synthesize_raw(runtime, player, weapon, simulation, history, selection,
-                                   feedback, command, angles);
+            const auto direction = std::uint32_t(runtime.config.air_strafe_direction.value);
+            if (!(simulation.player_flags & on_ground) &&
+                should_stop_in_air(direction, feedback.original_buttons)) {
+                apply_air_stop(command.movement, simulation.velocity, command.angles[1],
+                               runtime.tuning.side_magnitude);
+            } else if (!use_legit_air_strafe(direction) &&
+                       (!(direction & stop_air_strafe_bit) || (direction & 2u))) {
+                const bool normalized = runtime.config.config_ad536de0.value != 0;
+                const auto selection = select_modes(runtime, normalized, command.movement);
+                if (selection.continue_solver) {
+                    MovementAngleView angles{command.angles};
+                    if (normalized)
+                        synthesize_normalized(runtime, player, weapon, simulation, history, selection,
+                                              feedback, command, angles);
+                    else
+                        synthesize_raw(runtime, player, weapon, simulation, history, selection,
+                                       feedback, command, angles);
+                }
             }
         }
     }
