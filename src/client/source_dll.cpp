@@ -1,6 +1,7 @@
 #include "skeet/client/source_dll.hpp"
 #include "skeet/client/source_application.hpp"
 #include "skeet/engine/debug_log.hpp"
+#include "skeet/render/device_frame_hook.hpp"
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -58,7 +59,7 @@ void publish_failure(const char* reason) noexcept {
 DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     skeet::engine::debug_log_reset();
     static_cast<void>(skeet::engine::install_debug_exception_handler());
-    skeet::engine::debug_log_line("build: endscene-diag3");
+    skeet::engine::debug_log_line("build: endscene-diag4");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                                   GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;
@@ -79,6 +80,10 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
         application.store(created, std::memory_order_release);
         skeet::engine::debug_log_line("SourceApplication constructed, calling initialize");
         created->initialize(reinterpret_cast<std::uintptr_t>(loaded_module));
+        // Only now may the device hook draw: EndScene entries during
+        // initialize (game thread) are passthrough by the ready gate.
+        skeet::ui::DeviceFrameHook::mark_ready();
+        skeet::engine::debug_log_line("device presentation ready (EndScene draw enabled)");
         skeet::engine::debug_log_line("initialize returned, publishing ready");
         // This is the last application access on the worker. Publishing ready
         // admits deferred menu unload; its completion may now delete created.

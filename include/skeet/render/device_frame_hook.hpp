@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <cstdint>
 #include <d3d9.h>
 
@@ -27,6 +28,11 @@ public:
     // Reinstall when the engine hands us a fresh device object (mode change).
     bool ensure_current() noexcept;
     bool installed() const noexcept { return original_end_scene_ != nullptr; }
+    // Drawing stays gated off until the whole initialization returned (the
+    // game thread can enter EndScene the moment the slots are patched, in
+    // the middle of initialize; backend/render state is not ready then).
+    static void mark_ready() noexcept;
+    bool ready() const noexcept { return ready_.load(std::memory_order_acquire); }
     bool installed_for(IDirect3DDevice9* device) const noexcept {
         return device != nullptr && device == device_;
     }
@@ -35,6 +41,7 @@ private:
     static HRESULT __fastcall end_scene_entry(IDirect3DDevice9* device, void* unused);
     static HRESULT __fastcall reset_entry(IDirect3DDevice9* device, void* unused,
                                           D3DPRESENT_PARAMETERS* parameters);
+    std::atomic<bool> ready_{false};
     RendererContainer* renderer_;
     const volatile std::uint32_t* shutdown_;
     IDirect3DDevice9** device_slot_;

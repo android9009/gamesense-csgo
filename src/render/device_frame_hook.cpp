@@ -126,56 +126,102 @@ bool DeviceFrameHook::ensure_current() noexcept {
     return install(device);
 }
 
+void DeviceFrameHook::mark_ready() noexcept {
+    if (active_)
+        active_->ready_.store(true, std::memory_order_release);
+}
+
 HRESULT __fastcall DeviceFrameHook::end_scene_entry(IDirect3DDevice9* device, void*) {
     static std::atomic<unsigned> frame_count{0};
     const unsigned frame_index = frame_count.fetch_add(1, std::memory_order_relaxed);
     const bool trace = frame_index < 20;
     auto* const self = active_;
     const auto original = reinterpret_cast<EndSceneFunction>(original_end_scene_);
+    if (trace)
+        engine::debug_log_line("EndScene #%u entry device=%p self=%p orig=%p ready=%d", frame_index,
+                               static_cast<void*>(device), static_cast<void*>(self),
+                               reinterpret_cast<void*>(original),
+                               self && self->ready() ? 1 : 0);
     if (!original)
         return E_FAIL;
     if (!self)
         return original(device);
     thread_local bool inside = false;
     if (inside || *self->shutdown_ || !self->renderer_ ||
-        !self->renderer_->backend_if_alive())
+        !self->renderer_->backend_if_alive()) {
+        if (trace)
+            engine::debug_log_line("EndScene #%u passthrough (guard inside=%d shutdown=%u)", frame_index,
+                                   inside ? 1 : 0, *self->shutdown_);
         return original(device);
+    }
+    if (!self->ready()) {
+        if (trace)
+            engine::debug_log_line("EndScene #%u passthrough (initialize not ready)", frame_index);
+        return original(device);
+    }
     inside = true;
     IDirect3DStateBlock9* block = nullptr;
+    if (trace)
+        engine::debug_log_line("EndScene #%u before CreateStateBlock", frame_index);
     const HRESULT created = device->CreateStateBlock(D3DSBT_ALL, &block);
+    bool drawn = false;
     if (SUCCEEDED(created) && block) {
+        if (trace)
+            engine::debug_log_line("EndScene #%u before Capture block=%p", frame_index,
+                                   static_cast<void*>(block));
         block->Capture();
-        const bool drawn = self->renderer_->draw();
+        if (trace)
+            engine::debug_log_line("EndScene #%u before draw", frame_index);
+        drawn = self->renderer_->draw();
+        if (trace)
+            engine::debug_log_line("EndScene #%u after draw=%d, before Apply", frame_index,
+                                   drawn ? 1 : 0);
         block->Apply();
         block->Release();
         if (trace)
-            engine::debug_log_line("EndScene #%u: stateblock draw=%d device=%p", frame_index,
-                                   drawn ? 1 : 0, static_cast<void*>(device));
+            engine::debug_log_line("EndScene #%u after Apply/Release", frame_index);
     } else if (trace) {
         engine::debug_log_line("EndScene #%u: CreateStateBlock failed hr=0x%08lX, skipping draw",
                                frame_index, static_cast<unsigned long>(created));
     }
     inside = false;
-    return original(device);
+    if (trace)
+        engine::debug_log_line("EndScene #%u before original call", frame_index);
+    const HRESULT result = original(device);
+    if (trace)
+        engine::debug_log_line("EndScene #%u original returned hr=0x%08lX", frame_index,
+                               static_cast<unsigned long>(result));
+    return result;
 }
 
 HRESULT __fastcall DeviceFrameHook::reset_entry(IDirect3DDevice9* device, void*, D3DPRESENT_PARAMETERS* parameters) {
     static std::atomic<unsigned> reset_count{0};
     const unsigned reset_index = reset_count.fetch_add(1, std::memory_order_relaxed);
-    if (reset_index < 20)
-        engine::debug_log_line("device Reset #%u: releasing backend objects before original reset",
-                               reset_index);
+    const bool trace = reset_index < 20;
+    if (trace)
+        engine::debug_log_line("device Reset #%u entry device=%p params=%p ready=%d", reset_index,
+                               static_cast<void*>(device), static_cast<void*>(parameters),
+                               active_ && active_->ready() ? 1 : 0);
     if (auto* self = active_) {
-        if (self->renderer_) {
-            if (auto* backend = self->renderer_->backend_if_alive())
+        if (self->renderer_ && self->ready()) {
+            if (auto* backend = self->renderer_->backend_if_alive()) {
+                if (trace)
+                    engine::debug_log_line("device Reset #%u: releasing backend objects", reset_index);
                 backend->release_device_objects();
+                if (trace)
+                    engine::debug_log_line("device Reset #%u: backend objects released", reset_index);
+            }
+        } else if (trace) {
+            engine::debug_log_line("device Reset #%u: skipping release (not ready)", reset_index);
         }
     }
     const auto original = reinterpret_cast<ResetFunction>(original_reset_);
     if (!original)
         return E_FAIL;
+    if (trace)
+        engine::debug_log_line("device Reset #%u before original", reset_index);
     const HRESULT result = original(device, parameters);
-    if (reset_index < 20)
+    if (trace)
         engine::debug_log_line("device Reset #%u: original returned hr=0x%08lX", reset_index,
                                static_cast<unsigned long>(result));
     return result;
