@@ -1,6 +1,5 @@
 #pragma once
 #include "settings.hpp"
-#include "one_tick_chance_wait.hpp"
 #include "spread.hpp"
 #include "firing.hpp"
 #include "skeet/client/command_frame.hpp"
@@ -54,7 +53,6 @@ struct PreambleState {
     std::array<std::uint32_t, 2> target_mask{}; // +19C
     std::array<std::uint32_t, 2> previous_targets{}; // +1A4
     SpreadCache spread; // primary+D14, compensated+1114
-    OneTickChanceWait chance_wait;
     std::uint32_t frame_first = 0; // +1514
     std::int32_t frame_count = 0; // +1518
     std::array<client::CommandFrame, 16> frames; // +151C
@@ -74,12 +72,6 @@ struct PreambleOffsets {
 using PreambleTargetRefresh =
     std::variant<std::reference_wrapper<const anti_aim::TargetRefreshContext>,
                  std::reference_wrapper<const client::TargetRefreshRuntimeOwner>>;
-// Effective minimum hit chance in whole percent. The override row wins only
-// while its hotkey is held and only when it is not "Never" (1); otherwise the
-// double-tap chance or the weapon's own Minimum hit chance applies. Kept free
-// of the bindings structs so acquisition paths can share it.
-std::int32_t effective_hit_chance(const AimbotSettings& weapon, const GlobalSettings& global,
-                                  InputBitmap input, const PreambleState& state) noexcept;
 struct PreambleBindings {
     const GlobalSettings& settings;
     const AimbotSettings& weapon_settings;

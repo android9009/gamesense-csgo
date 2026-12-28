@@ -14,9 +14,7 @@ std::vector<Point> points(const client::CommandFrame& frame,
                                          policy.words[4],
                                          std::bit_cast<float>(policy.words[3]),
                                          std::bit_cast<float>(frame.field_160),
-                                         effective_hit_chance(bindings.preamble.weapon_settings,
-                                             bindings.preamble.settings,
-                                             bindings.preamble.input, bindings.state),
+                                         bindings.preamble.weapon_settings.minimum_hit_chance.value,
                                          (bindings.state.flags & 4U) != 0};
     std::vector<Point> result;
     if (safe) {

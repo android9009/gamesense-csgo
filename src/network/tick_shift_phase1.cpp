@@ -2,7 +2,6 @@
 #include "skeet/network/tick_shift_controls.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include "skeet/misc/grenade_owner.hpp"
-#include "skeet/rage/peek_state.hpp"
 #include <algorithm>
 #include <bit>
 #include <cstring>
@@ -40,9 +39,6 @@ void select_mode(TickShiftState& state, void* player, const TickShiftRuntimeSett
     state.budget = network_command_budget(rules != nullptr, rule0, rule1, rule_mode,
                                           settings.configured_budget_43469274);
     state.mode = 0;
-    // Retain the independent defensive-peek state; the native DT budget and
-    // readiness below intentionally use the original Skeet calculations.
-    state.flags &= ~tick_shift_defensive_flag;
     state.minimum = sub(state.budget, 1);
     if (!engine::invoke<bool>(bindings.engine_client, 26) || !bindings.checksum || state.budget < 7)
         return;
@@ -69,14 +65,6 @@ void select_mode(TickShiftState& state, void* player, const TickShiftRuntimeSett
     state.limit = std::clamp(sub(sub(state.budget, tick_shift_fake_lag_setting(settings)), 1), 1, 15);
     if (state.mode == 2)
         state.flags &= ~1U;
-    // These flags are consumed by the separate defensive-peek/rage code, not
-    // by the restored native double-tap state machine.
-    if (state.mode == 1 && tick_shift_double_tap_setting(settings) == 1)
-        state.flags |= tick_shift_defensive_flag;
-    if (rage::rage_peek())
-        state.flags |= tick_shift_peek_flag;
-    else
-        state.flags &= ~tick_shift_peek_flag;
 }
 void* active_weapon(void* player, const TickShiftPhase1Bindings& bindings) {
     const auto handle = field<std::uint32_t>(player, bindings.active_weapon_cd812654);
@@ -114,12 +102,7 @@ void process_tick_shift_phase1(TickShiftRuntimeState& runtime, TickShiftPhaseSta
     command_flags &= ~0x800U;
     state.flags &= ~0x20U;
     select_mode(state, player, settings, native, command_flags);
-    if (state.mode != 1 || state.available >= state.limit)
-        phases.recharge_charge_next = false;
-    rage::set_defensive_probe_enabled(state.mode == 1 &&
-        (state.flags & tick_shift_defensive_flag) && state.available >= state.limit);
     if (state.mode == 0) {
-        rage::set_prediction_wait_safe(state.available == 0);
         if (state.available > 0)
             state.minimum = (std::max)(1, tick_shift_fake_lag_setting(settings));
         state.timer_124 = 0.0f;
@@ -137,7 +120,6 @@ void process_tick_shift_phase1(TickShiftRuntimeState& runtime, TickShiftPhaseSta
         if (state.available > remaining)
             state.available = remaining;
     }
-    rage::set_prediction_wait_safe(state.available >= state.limit);
     if (*native.choked_commands != 0)
         return;
     if (command_flags & 0x200000U) {
