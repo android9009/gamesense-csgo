@@ -77,9 +77,12 @@ inline LONG WINAPI debug_exception_handler(EXCEPTION_POINTERS* info) noexcept {
     if (!info || !info->ExceptionRecord)
         return EXCEPTION_CONTINUE_SEARCH;
     const DWORD code = info->ExceptionRecord->ExceptionCode;
+    // 0xC0000374 = STATUS_HEAP_CORRUPTION and 0xC0000409 = STATUS_STACK_BUFFER_OVERRUN
+    // arrive via __fastfail; logging them at least timestamps the death.
     if (code != EXCEPTION_ACCESS_VIOLATION && code != EXCEPTION_ILLEGAL_INSTRUCTION &&
         code != EXCEPTION_PRIV_INSTRUCTION && code != EXCEPTION_STACK_OVERFLOW &&
-        code != EXCEPTION_INT_DIVIDE_BY_ZERO && code != EXCEPTION_IN_PAGE_ERROR)
+        code != EXCEPTION_INT_DIVIDE_BY_ZERO && code != EXCEPTION_IN_PAGE_ERROR &&
+        code != 0xC0000374u && code != 0xC0000409u)
         return EXCEPTION_CONTINUE_SEARCH;
     const void* address = info->ExceptionRecord->ExceptionAddress;
     HMODULE module = nullptr;

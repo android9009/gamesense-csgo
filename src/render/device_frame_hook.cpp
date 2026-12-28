@@ -133,15 +133,17 @@ void DeviceFrameHook::mark_ready() noexcept {
 
 HRESULT __fastcall DeviceFrameHook::end_scene_entry(IDirect3DDevice9* device, void*) {
     static std::atomic<unsigned> frame_count{0};
+    static std::atomic<unsigned> ready_frame_count{0};
     const unsigned frame_index = frame_count.fetch_add(1, std::memory_order_relaxed);
     const bool trace = frame_index < 20;
     auto* const self = active_;
     const auto original = reinterpret_cast<EndSceneFunction>(original_end_scene_);
     if (trace)
-        engine::debug_log_line("EndScene #%u entry device=%p self=%p orig=%p ready=%d", frame_index,
-                               static_cast<void*>(device), static_cast<void*>(self),
-                               reinterpret_cast<void*>(original),
-                               self && self->ready() ? 1 : 0);
+        engine::debug_log_line("EndScene #%u entry device=%p self=%p orig=%p ready=%d stored_device=%p stored_table=%p",
+                               frame_index, static_cast<void*>(device), static_cast<void*>(self),
+                               reinterpret_cast<void*>(original), self && self->ready() ? 1 : 0,
+                               self ? static_cast<void*>(self->device_) : nullptr,
+                               self ? static_cast<void*>(self->table_) : nullptr);
     if (!original)
         return E_FAIL;
     if (!self)
@@ -159,37 +161,52 @@ HRESULT __fastcall DeviceFrameHook::end_scene_entry(IDirect3DDevice9* device, vo
             engine::debug_log_line("EndScene #%u passthrough (initialize not ready)", frame_index);
         return original(device);
     }
+    // First ready frames get their own staged trace (the pre-ready trace
+    // window is already burned by passthrough frames).
+    const unsigned ready_index = ready_frame_count.fetch_add(1, std::memory_order_relaxed);
+    const bool rtrace = ready_index < 20;
     inside = true;
     IDirect3DStateBlock9* block = nullptr;
-    if (trace)
-        engine::debug_log_line("EndScene #%u before CreateStateBlock", frame_index);
-    const HRESULT created = device->CreateStateBlock(D3DSBT_ALL, &block);
+    // The ECX seen here alternated between the vtable pointer and an unrelated
+    // heap pointer and never equalled the installed device object, so the
+    // state block is created on the stored (bindings) device instead. The
+    // original is still called with the caller's ECX untouched, exactly as
+    // in the surviving passthrough frames.
+    IDirect3DDevice9* const state_device = self->device_ ? self->device_ : device;
+    if (rtrace)
+        engine::debug_log_line("EndScene ready #%u: ecx=%p ecx_vtable=%p state_device=%p shutdown=%u",
+                               ready_index, static_cast<void*>(device),
+                               device ? *reinterpret_cast<void***>(device) : nullptr,
+                               static_cast<void*>(state_device), *self->shutdown_);
+    if (rtrace)
+        engine::debug_log_line("EndScene ready #%u before CreateStateBlock", ready_index);
+    const HRESULT created = state_device->CreateStateBlock(D3DSBT_ALL, &block);
     bool drawn = false;
     if (SUCCEEDED(created) && block) {
-        if (trace)
-            engine::debug_log_line("EndScene #%u before Capture block=%p", frame_index,
+        if (rtrace)
+            engine::debug_log_line("EndScene ready #%u before Capture block=%p", ready_index,
                                    static_cast<void*>(block));
         block->Capture();
-        if (trace)
-            engine::debug_log_line("EndScene #%u before draw", frame_index);
+        if (rtrace)
+            engine::debug_log_line("EndScene ready #%u before draw", ready_index);
         drawn = self->renderer_->draw();
-        if (trace)
-            engine::debug_log_line("EndScene #%u after draw=%d, before Apply", frame_index,
+        if (rtrace)
+            engine::debug_log_line("EndScene ready #%u after draw=%d, before Apply", ready_index,
                                    drawn ? 1 : 0);
         block->Apply();
         block->Release();
-        if (trace)
-            engine::debug_log_line("EndScene #%u after Apply/Release", frame_index);
-    } else if (trace) {
-        engine::debug_log_line("EndScene #%u: CreateStateBlock failed hr=0x%08lX, skipping draw",
-                               frame_index, static_cast<unsigned long>(created));
+        if (rtrace)
+            engine::debug_log_line("EndScene ready #%u after Apply/Release", ready_index);
+    } else if (rtrace) {
+        engine::debug_log_line("EndScene ready #%u: CreateStateBlock failed hr=0x%08lX, skipping draw",
+                               ready_index, static_cast<unsigned long>(created));
     }
     inside = false;
-    if (trace)
-        engine::debug_log_line("EndScene #%u before original call", frame_index);
+    if (rtrace)
+        engine::debug_log_line("EndScene ready #%u before original call", ready_index);
     const HRESULT result = original(device);
-    if (trace)
-        engine::debug_log_line("EndScene #%u original returned hr=0x%08lX", frame_index,
+    if (rtrace)
+        engine::debug_log_line("EndScene ready #%u original returned hr=0x%08lX", ready_index,
                                static_cast<unsigned long>(result));
     return result;
 }

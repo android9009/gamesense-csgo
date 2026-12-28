@@ -369,7 +369,7 @@ namespace
         static constexpr char ascii_marker[] = "bridge_holder chosen";
         if (!bytes_contain(bytes, reinterpret_cast<const std::uint8_t*>(ascii_marker), sizeof(ascii_marker) - 1))
             return false;
-        static constexpr char build_marker[] = "endscene-diag4";
+        static constexpr char build_marker[] = "endscene-diag5";
         if (!bytes_contain(bytes, reinterpret_cast<const std::uint8_t*>(build_marker), sizeof(build_marker) - 1))
             return false;
         std::vector<std::uint8_t> wide_marker;
@@ -437,14 +437,14 @@ namespace
             debug_log("Local skeet.dll matches the latest DLL from GitHub.\n");
             if (announce) puts("[+] DLL is up to date.");
             if (!dll_has_diagnostic_markers(path)) {
-                puts("[-] DLL build check FAILED: this skeet.dll is not the endscene-diag4 build "
+                puts("[-] DLL build check FAILED: this skeet.dll is not the endscene-diag5 build "
                      "(build marker / skeet-debug.log writer missing). You are injecting a stale DLL, most "
                      "likely via an OLD loader exe. Replace desktop skeet-loader.exe with the current "
                      "binaries/skeet-loader.exe (console must show 'Loader build v4') and retry.");
                 debug_log("DLL diagnostic-marker check FAILED for %s\n", narrow_utf8(path).c_str());
                 return false;
             }
-            puts("[+] DLL build check OK: DLL is the endscene-diag4 diagnostic build.");
+            puts("[+] DLL build check OK: DLL is the endscene-diag5 diagnostic build.");
             return true;
         }
         debug_log("Local DLL is missing or different; installing downloaded version.\n");
@@ -471,13 +471,13 @@ namespace
         debug_log("Local skeet.dll updated from GitHub and validated.\n");
         if (announce) puts("[+] DLL updated to the latest build.");
         if (!dll_has_diagnostic_markers(path)) {
-            puts("[-] DLL build check FAILED: downloaded skeet.dll is not the endscene-diag4 build "
+            puts("[-] DLL build check FAILED: downloaded skeet.dll is not the endscene-diag5 build "
                  "(marker missing; a stale CDN copy was served). Refusing to inject blind. "
                  "Retry once; if it persists, replace desktop skeet-loader.exe with binaries/skeet-loader.exe.");
             debug_log("DLL diagnostic-marker check FAILED after download for %s\n", narrow_utf8(path).c_str());
             return false;
         }
-        puts("[+] DLL build check OK: DLL is the endscene-diag4 diagnostic build.");
+        puts("[+] DLL build check OK: DLL is the endscene-diag5 diagnostic build.");
         return true;
     }
 
@@ -1394,7 +1394,7 @@ int main()
     Sleep(800);
     clear_screen();
     // Phase 2: only the DLL check (text + download slider) lives here.
-    puts("[*] Loader build v4 (cache-busting download). No such line in skeet-loader.log = OLD loader exe; " "replace skeet-loader.exe on the desktop with binaries/skeet-loader.exe. Expected DLL build marker: endscene-diag4.");
+    puts("[*] Loader build v4 (cache-busting download). No such line in skeet-loader.log = OLD loader exe; " "replace skeet-loader.exe on the desktop with binaries/skeet-loader.exe. Expected DLL build marker: endscene-diag5.");
     puts("[*] Checking DLL update...");
     if (!download_latest_dll(true)) {
         puts("[-] DLL update failed; injection cancelled. See skeet-loader.log.");

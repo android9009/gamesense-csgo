@@ -225,8 +225,12 @@ std::uintptr_t BuildHookCallbacks::overlay_stream(void* receiver,
     // draw-only frame render remains solely as fallback.
     const bool device_present = frame_.ensure_device_hook();
     if (device_present) {
-        if (call_index < 20)
-            debug_log_line("overlay_stream #%u: passthrough (EndScene hook presents)", call_index);
+        static std::atomic<unsigned> present_trace_count{0};
+        const unsigned present_index = present_trace_count.fetch_add(1, std::memory_order_relaxed);
+        if (present_index < 20)
+            debug_log_line("overlay_stream #%u: passthrough (EndScene hook presents) present_trace=%u "
+                           "receiver=%p caller=0x%IX match=%d",
+                           call_index, present_index, receiver, caller, matches_return ? 1 : 0);
     } else if (matches_return) {
         if (call_index < 20)
             debug_log_line("overlay_stream #%u: device hook absent, fallback frame_.render()",
