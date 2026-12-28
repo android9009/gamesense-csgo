@@ -17,10 +17,12 @@ namespace skeet::engine {
 // that bypass C++ exception handling and kill the process silently.
 inline bool debug_log_path(wchar_t* path, DWORD capacity) noexcept {
     HMODULE self = nullptr;
-    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                                GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                            reinterpret_cast<LPCWSTR>(&debug_log_path), &self) ||
-        !GetModuleFileNameW(self, path, capacity))
+    const bool from_module =
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                               GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           reinterpret_cast<LPCWSTR>(&debug_log_path), &self) &&
+        GetModuleFileNameW(self, path, capacity);
+    if (!from_module && !GetModuleFileNameW(nullptr, path, capacity))
         return false;
     wchar_t* slash = wcsrchr(path, L'\\');
     constexpr wchar_t name[] = L"skeet-debug.log";

@@ -331,12 +331,76 @@ namespace
 
     // announce=true shows the console verdict (startup check); announce=false
     // re-runs the same verification silently before the actual injection.
+
+    std::string narrow_utf8(const std::wstring& wide)
+    {
+        if (wide.empty()) return {};
+        const int needed = WideCharToMultiByte(CP_UTF8, 0, wide.c_str(), -1, nullptr, 0, nullptr, nullptr);
+        if (needed <= 0) return {};
+        std::string out(static_cast<std::size_t>(needed) - 1, '\0');
+        WideCharToMultiByte(CP_UTF8, 0, wide.c_str(), -1, out.data(), needed, nullptr, nullptr);
+        return out;
+    }
+
+    bool bytes_contain(const std::vector<std::uint8_t>& haystack, const std::uint8_t* needle, std::size_t length)
+    {
+        if (!length || length > haystack.size()) return false;
+        for (std::size_t i = 0; i + length <= haystack.size(); ++i)
+            if (std::memcmp(haystack.data() + i, needle, length) == 0) return true;
+        return false;
+    }
+
+    // The diagnostic DLL writes skeet-debug.log from its worker thread. If
+    // those markers are absent, this is a stale/non-diagnostic skeet.dll
+    // (usually an old loader exe downloading from the wrong branch) and no
+    // log will ever appear: refuse to inject blind.
+    bool dll_has_diagnostic_markers(const std::wstring& path)
+    {
+        HANDLE file = CreateFileW(path.c_str(), GENERIC_READ,
+                                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                  nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE) return false;
+        std::vector<std::uint8_t> bytes;
+        std::uint8_t buffer[16384];
+        DWORD read = 0;
+        while (bytes.size() < (16u << 20) && ReadFile(file, buffer, sizeof(buffer), &read, nullptr) && read)
+            bytes.insert(bytes.end(), buffer, buffer + read);
+        CloseHandle(file);
+        static constexpr char ascii_marker[] = "bridge_holder chosen";
+        if (!bytes_contain(bytes, reinterpret_cast<const std::uint8_t*>(ascii_marker), sizeof(ascii_marker) - 1))
+            return false;
+        std::vector<std::uint8_t> wide_marker;
+        for (const wchar_t c : std::wstring(L"skeet-debug.log")) {
+            wide_marker.push_back(static_cast<std::uint8_t>(c));
+            wide_marker.push_back(0);
+        }
+        return bytes_contain(bytes, wide_marker.data(), wide_marker.size());
+    }
+
+    long long beside_dll_file_size(const wchar_t* name)
+    {
+        std::wstring directory, path;
+        if (!dll_path(directory, path)) return -1;
+        const std::wstring target = directory + L"\\" + name;
+        HANDLE file = CreateFileW(target.c_str(), GENERIC_READ,
+                                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                  nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE) return -1;
+        LARGE_INTEGER size{};
+        const long long result = GetFileSizeEx(file, &size) ? static_cast<long long>(size.QuadPart) : -1;
+        CloseHandle(file);
+        return result;
+    }
+
     bool download_latest_dll(bool announce)
     {
         std::wstring directory, path;
         if (!dll_path(directory, path)) {
             print_status("[-]", "Cannot resolve DLL path."); return false;
         }
+        const std::wstring debug_log_path = directory + L"\\skeet-debug.log";
+        DeleteFileW(debug_log_path.c_str());
+        debug_log("Diagnostic log will be written to: %s\n", narrow_utf8(debug_log_path).c_str());
         char utf8_path[MAX_PATH * 4]{};
         if (WideCharToMultiByte(CP_UTF8, 0, path.c_str(), -1, utf8_path,
                                 sizeof(utf8_path), nullptr, nullptr))
@@ -362,6 +426,14 @@ namespace
         if (file_matches_download(path, bytes)) {
             debug_log("Local skeet.dll matches the latest DLL from GitHub.\n");
             if (announce) puts("[+] DLL is up to date.");
+            if (!dll_has_diagnostic_markers(path)) {
+                puts("[-] DLL build check FAILED: this skeet.dll does not write skeet-debug.log "
+                     "(markers missing). You are injecting a stale/non-diagnostic DLL, most likely via an "
+                     "OLD loader exe. Replace skeet-loader.exe with the current build and retry.");
+                debug_log("DLL diagnostic-marker check FAILED for %s\n", narrow_utf8(path).c_str());
+                return false;
+            }
+            puts("[+] DLL build check OK: diagnostic build, skeet-debug.log writer present.");
             return true;
         }
         debug_log("Local DLL is missing or different; installing downloaded version.\n");
@@ -387,6 +459,13 @@ namespace
         }
         debug_log("Local skeet.dll updated from GitHub and validated.\n");
         if (announce) puts("[+] DLL updated to the latest build.");
+        if (!dll_has_diagnostic_markers(path)) {
+            puts("[-] DLL build check FAILED: downloaded skeet.dll lacks diagnostic markers "
+                 "(skeet-debug.log writer). Refusing to inject blind; see skeet-loader.log.");
+            debug_log("DLL diagnostic-marker check FAILED after download for %s\n", narrow_utf8(path).c_str());
+            return false;
+        }
+        puts("[+] DLL build check OK: diagnostic build, skeet-debug.log writer present.");
         return true;
     }
 
@@ -662,8 +741,20 @@ namespace
 
         if (exit_code == 0)
             print_status("[-]", "DLL failed to load. Check the path and architecture.");
-        else
+        else {
             print_status("[+]", "DLL injected successfully.");
+            Sleep(1500); // the DLL worker creates skeet-debug.log immediately
+            const long long debug_size = beside_dll_file_size(L"skeet-debug.log");
+            std::wstring dbg_directory, dbg_path;
+            const std::wstring expected = dll_path(dbg_directory, dbg_path)
+                ? dbg_directory + L"\\skeet-debug.log" : L"skeet-debug.log";
+            if (debug_size > 0)
+                printf("[+] skeet-debug.log is being written beside skeet.dll (%lld bytes so far).\n",
+                       debug_size);
+            else
+                printf("[-] skeet-debug.log was NOT created at %s within 1.5s of injection: "
+                       "the diagnostic worker did not start.\n", narrow_utf8(expected).c_str());
+        }
 
         VirtualFreeEx(process, remote_path, 0, MEM_RELEASE);
         CloseHandle(remote_thread);
@@ -794,9 +885,14 @@ namespace
             dump = read_beside_dll_log(L"skeet-debug.log", 1u << 20);
         }
         if (dump.empty()) {
-            puts("[-] skeet-debug.log not found or empty beside skeet.dll: "
-                 "the DLL worker thread never started, or this is not the diagnostic DLL build.");
-            debug_log("skeet-debug.log was absent/empty when the loader checked after the crash.\n");
+            std::wstring dbg_directory, dbg_path;
+            const std::wstring expected = dll_path(dbg_directory, dbg_path)
+                ? dbg_directory + L"\\skeet-debug.log" : L"skeet-debug.log";
+            printf("[-] skeet-debug.log not found or empty at %s: the DLL worker thread never "
+                   "started, or this is not the diagnostic DLL build.\n",
+                   narrow_utf8(expected).c_str());
+            debug_log("skeet-debug.log was absent/empty at %s when the loader checked after the crash.\n",
+                      narrow_utf8(expected).c_str());
             return;
         }
         std::vector<std::string> lines;
@@ -1284,6 +1380,7 @@ int main()
     Sleep(800);
     clear_screen();
     // Phase 2: only the DLL check (text + download slider) lives here.
+    puts("[*] Loader build v3 (debug-log self-check). No such line in skeet-loader.log = old loader exe.");
     puts("[*] Checking DLL update...");
     if (!download_latest_dll(true)) {
         puts("[-] DLL update failed; injection cancelled. See skeet-loader.log.");
