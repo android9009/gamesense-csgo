@@ -753,17 +753,101 @@ namespace
         return waited == WAIT_OBJECT_0 ? code : 0;
     }
 
-    std::string read_startup_error()
+    // Read a text log sitting beside skeet.dll (same directory as the
+    // loader). Keeps only the tail when the file outgrows the cap.
+    std::string read_beside_dll_log(const wchar_t* name, std::size_t cap)
     {
         std::wstring directory, path;
         if (!dll_path(directory, path)) return {};
-        const std::wstring report = directory + L"\\skeet-error.log";
+        const std::wstring report = directory + L"\\" + name;
         FILE* file = _wfopen(report.c_str(), L"rb");
         if (!file) return {};
-        char buffer[4096]{};
-        const std::size_t got = fread(buffer, 1, sizeof(buffer) - 1, file);
+        if (std::fseek(file, 0, SEEK_END) == 0) {
+            const long size = std::ftell(file);
+            if (size > static_cast<long>(cap))
+                std::fseek(file, size - static_cast<long>(cap), SEEK_SET);
+            else
+                std::fseek(file, 0, SEEK_SET);
+        }
+        std::string text;
+        text.resize(cap);
+        const std::size_t got = fread(text.data(), 1, cap, file);
+        text.resize(got);
         fclose(file);
-        return std::string(buffer, got);
+        return text;
+    }
+
+    std::string read_startup_error()
+    {
+        return read_beside_dll_log(L"skeet-error.log", 4095);
+    }
+
+    void report_crash_diagnostics()
+    {
+        puts("[*] Reading skeet-debug.log / skeet-error.log beside skeet.dll...");
+        const std::string reason = read_startup_error();
+        if (!reason.empty())
+            printf("[-] skeet-error.log: %s\n", reason.c_str());
+        std::string dump = read_beside_dll_log(L"skeet-debug.log", 1u << 20);
+        for (int attempt = 0; dump.empty() && attempt < 3; ++attempt) {
+            Sleep(200); // last lines may still be flushing as the game dies
+            dump = read_beside_dll_log(L"skeet-debug.log", 1u << 20);
+        }
+        if (dump.empty()) {
+            puts("[-] skeet-debug.log not found or empty beside skeet.dll: "
+                 "the DLL worker thread never started, or this is not the diagnostic DLL build.");
+            debug_log("skeet-debug.log was absent/empty when the loader checked after the crash.\n");
+            return;
+        }
+        std::vector<std::string> lines;
+        for (std::size_t begin = 0; begin < dump.size();) {
+            std::size_t end = dump.find('\n', begin);
+            if (end == std::string::npos) end = dump.size();
+            std::string line = dump.substr(begin, end - begin);
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (!line.empty()) lines.push_back(line);
+            begin = end + 1;
+        }
+        const auto contains = [](const std::string& line, const char* needle) {
+            return line.find(needle) != std::string::npos;
+        };
+        std::string last_stage, last_exception, publishing, bridge_chosen;
+        std::vector<std::string> finish_lines, xref_lines, return_lines;
+        for (const auto& line : lines) {
+            if (line.rfind("stage:", 0) == 0) last_stage = line;
+            if (contains(line, "EXCEPTION code=")) last_exception = line;
+            if (contains(line, "publishing cells:")) publishing = line;
+            if (contains(line, "bridge_holder chosen:")) bridge_chosen = line;
+            if (contains(line, "xref candidate")) xref_lines.push_back(line);
+            if (contains(line, "return candidate")) return_lines.push_back(line);
+            if (contains(line, "finish_final")) finish_lines.push_back(line);
+        }
+        printf("[*] skeet-debug.log: %zu lines beside skeet.dll; key lines follow "
+               "(full dump appended to skeet-loader.log).\n", lines.size());
+        if (!last_stage.empty()) printf("[*] last stage: %s\n", last_stage.c_str());
+        if (!bridge_chosen.empty()) printf("[*] %s\n", bridge_chosen.c_str());
+        for (const auto& line : return_lines) printf("[*] %s\n", line.c_str());
+        for (const auto& line : xref_lines) printf("[*] %s\n", line.c_str());
+        if (!publishing.empty()) printf("[*] %s\n", publishing.c_str());
+        const std::size_t shown_from = finish_lines.size() > 15 ? finish_lines.size() - 15 : 0;
+        for (std::size_t i = shown_from; i < finish_lines.size(); ++i)
+            printf("[*] %s\n", finish_lines[i].c_str());
+        if (!last_exception.empty())
+            printf("[-] last fault: %s\n", last_exception.c_str());
+        if (contains(publishing, "same=0"))
+            puts("[-] VERDICT: cell 43468350 was overwritten with a slot different from "
+                 "bridge_holder (matrix/xref candidate mismatch).");
+        else if (contains(publishing, "same=1"))
+            puts("[*] bridge_holder and matrix slots agree; that candidate is not the mismatch.");
+        if (last_exception.empty())
+            puts("[*] No hard EXCEPTION was logged before exit: death came without a "
+                 "vectored-handler fault, or on a clean engine-exit path. The last stage "
+                 "above is where it died.");
+        else
+            puts("[-] The faulting module/RVA and registers are in the EXCEPTION line above.");
+        debug_log("\n===== skeet-debug.log full dump (appended by loader after crash) =====\n");
+        debug_log("%s\n", dump.c_str());
+        debug_log("===== end skeet-debug.log dump =====\n");
     }
 
     void report_dll_status(DWORD value)
@@ -807,6 +891,9 @@ namespace
         }
         if (code == 0xC000013Aul) {
             puts("[*] csgo.exe was terminated (console close or Ctrl+C).");
+        } else if (code == 0x64ul) {
+            puts("[-] csgo.exe died with exit code 100 (0x64): the Source engine masks a "
+                 "fatal fault as exit 100, so the real reason is in skeet-debug.log.");
         } else if (exception) {
             printf("[-] csgo.exe crashed with 0x%08lX (%s)\n", code, exception);
             puts("[-] Check skeet-loader.log and Event Viewer (Application) for the faulting module.");
@@ -815,6 +902,8 @@ namespace
         } else {
             printf("[*] csgo.exe exited with code 0x%08lX.\n", code);
         }
+        if (code != 0 && code != 0xC000013Aul)
+            report_crash_diagnostics();
     }
 
     void watch_injected_game(HANDLE process)
