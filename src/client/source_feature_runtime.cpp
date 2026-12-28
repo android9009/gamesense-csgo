@@ -50,6 +50,7 @@
 #include "skeet/anti_aim/runtime_owner.hpp"
 #include "skeet/script/api_runtime_owner.hpp"
 #include "skeet/skins/runtime_owner.hpp"
+#include "skeet/skins/preview.hpp"
 #include "skeet/misc/settings_runtime_owner.hpp"
 #include "skeet/misc/viewmodel_runtime_owner.hpp"
 #include "skeet/hud/simple_runtime_owner.hpp"
@@ -365,6 +366,7 @@ void SourceFeatureRuntime::bind_hook_contexts() {
 ui::RootMenu& SourceFeatureRuntime::compose_menu() {
     auto& d = *data_;
     auto& in = d.inputs;
+    skins::preview_attach(in.storage, in.renderer.renderer().backend());
     return in.main_window.compose({in.configuration.widget_identities(), in.crt.rage_groups(),
                                    d.camera.runtime(), d.miscellaneous.runtime(),
                                    d.settings.runtime(), d.skins.catalog(), d.skins.refresh(),

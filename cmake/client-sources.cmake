@@ -220,6 +220,7 @@ target_sources(skeet_core PRIVATE
   src/skins/config.cpp
   src/skins/stattrak.cpp
   src/skins/apply.cpp
+  src/skins/preview.cpp
   src/skins/models.cpp
   src/skins/inventory.cpp
   src/animation/entity_update.cpp

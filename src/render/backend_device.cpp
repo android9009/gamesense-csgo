@@ -26,7 +26,7 @@ void RendererBackend::release_device_objects() { // 433C9479
     for (auto& record : font_textures_)
         release_font(record);
     for (auto& record : textures_) {
-        if (record.texture)
+        if (record.texture && !record.external)
             record.texture->Release();
         record.texture = nullptr;
     }
@@ -121,6 +121,10 @@ void RendererBackend::texture_size(std::uint32_t index, std::int32_t* width,
 }
 void RendererBackend::upload_textures() { // 433C973D..433C97BA
     for (auto& record : textures_) {
+        if (record.external) {
+            record.dirty = false;
+            continue;
+        }
         if (record.dirty) {
             record.dirty = false;
             if (record.texture)
@@ -134,6 +138,27 @@ void RendererBackend::upload_textures() { // 433C973D..433C97BA
                 record.texture = next;
         }
     }
+}
+
+std::uint32_t RendererBackend::register_external_texture(IDirect3DTexture9* texture,
+                                                         std::int32_t width, std::int32_t height) {
+    TextureRecord record;
+    record.width = width;
+    record.height = height;
+    record.texture = texture;
+    record.dirty = false;
+    record.external = true;
+    const auto index = static_cast<std::uint32_t>(textures_.size());
+    textures_.push_back(std::move(record));
+    return index;
+}
+void RendererBackend::set_external_texture(std::uint32_t index, IDirect3DTexture9* texture) {
+    if (index == UINT32_MAX || index >= textures_.size())
+        return;
+    auto& record = textures_[index];
+    record.texture = texture;
+    record.dirty = false;
+    record.external = true;
 }
 
 bool RendererBackend::begin_frame() { // 433C95CE, D3D setup after cache uploads

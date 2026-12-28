@@ -1,0 +1,536 @@
+#include "skeet/skins/preview.hpp"
+
+#include "skeet/client/runtime_storage.hpp"
+#include "skeet/engine/debug_log.hpp"
+#include "skeet/engine/executable_pattern.hpp"
+#include "skeet/engine/interface_call.hpp"
+#include "skeet/render/backend.hpp"
+
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+
+namespace skeet::skins {
+namespace {
+
+// Engine-side layouts (public CS:GO SDK lineage, cross-checked against
+// fatality_source and pile-of-slop headers).
+constexpr std::size_t kMergedMdlSize = 0x75C;
+constexpr std::size_t kEconViewSize = 1008;
+constexpr std::ptrdiff_t kEconInterfaceOffset = 0x0C;  // CEconItemInterface inside CEconItemView
+constexpr std::ptrdiff_t kEconMaterialsOffset = 0x10;  // CCustomMaterialOwner inside CEconItemView
+constexpr std::ptrdiff_t kEconAttributesOffset = 580;  // CAttributeList inside CEconItemView
+constexpr std::array<std::ptrdiff_t, 2> kDefIndexCandidates{{490, 0x1D8}};
+constexpr int kRtWidth = preview_rt_width;
+constexpr int kRtHeight = preview_rt_height;
+
+template <class T>
+T read_at(const void* base, std::ptrdiff_t offset) {
+    T value;
+    std::memcpy(&value, static_cast<const std::byte*>(base) + offset, sizeof(value));
+    return value;
+}
+template <class T>
+void write_at(void* base, std::ptrdiff_t offset, const T& value) {
+    std::memcpy(static_cast<std::byte*>(base) + offset, &value, sizeof(value));
+}
+
+struct Vec3 {
+    float x = 0.f, y = 0.f, z = 0.f;
+};
+struct ViewSetup {
+    std::int32_t x = 0, x_old = 0, y = 0, y_old = 0;
+    std::int32_t width = 0, width_old = 0, height = 0, height_old = 0;
+    bool ortho = false;
+    float ortho_left = 0.f, ortho_top = 0.f, ortho_right = 0.f, ortho_bottom = 0.f;
+    bool custom_matrix = false;
+    float mat_custom[3][4]{};
+    std::byte pad68[0x48]{};
+    float fov = 0.f, fov_viewmodel = 0.f;
+    Vec3 origin{};
+    Vec3 angles{};
+    float z_near = 0.f, z_far = 0.f, z_near_vm = 0.f, z_far_vm = 0.f;
+    float aspect = 0.f;
+    float near_blur_depth = 0.f, near_focus_depth = 0.f, far_focus_depth = 0.f;
+    float far_blur_depth = 0.f, near_blur_radius = 0.f, far_blur_radius = 0.f;
+    std::int32_t dof_quality = 0, motion_blur_mode = 0;
+    float shutter_time = 0.f;
+    Vec3 shutter_open_pos{}, shutter_open_ang{}, shutter_close_pos{}, shutter_close_ang{};
+    float offcenter_top = 0.f, offcenter_bottom = 0.f, offcenter_left = 0.f, offcenter_right = 0.f;
+    bool offcenter : 1 = false;
+    bool render_to_subrect : 1 = false;
+    bool bloom_tonemap : 1 = false;
+    bool depth_of_field : 1 = false;
+    bool hdr_target : 1 = false;
+    bool draw_world_normal : 1 = false;
+    bool cull_front_faces : 1 = false;
+    bool cache_full_scene : 1 = false;
+    bool csm_view : 1 = false;
+};
+struct FrustumArg {
+    float planes[6][4]{};
+};
+static_assert(sizeof(FrustumArg) == 96);
+
+std::byte* find_unique(std::byte* module, const std::uint8_t* pattern, std::uint32_t length) {
+    auto* hit = engine::executable_pattern(module, pattern, length, 0);
+    if (!hit)
+        return nullptr;
+    if (engine::executable_pattern(module, pattern, length, 1))
+        return nullptr; // ambiguous
+    return hit;
+}
+void* call_target(const std::byte* site) { // site points at the E8 opcode
+    const auto rel = read_at<std::int32_t>(site, 1);
+    return const_cast<std::byte*>(site + 5 + rel);
+}
+bool in_module(std::byte* base, std::size_t span, const void* pointer) {
+    const auto lo = reinterpret_cast<std::uintptr_t>(base);
+    const auto at = reinterpret_cast<std::uintptr_t>(pointer);
+    return span != 0 && at >= lo && at < lo + span;
+}
+std::size_t module_span(const std::byte* base) {
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE)
+        return 0;
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS32*>(base + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE)
+        return 0;
+    return nt->OptionalHeader.SizeOfImage;
+}
+
+struct State {
+    bool attached = false;
+    bool ready = false;
+    bool paint_ready = false;
+    ui::RendererBackend* backend = nullptr;
+    void* material_system = nullptr;
+    void* render_view = nullptr;
+    void* studio_render = nullptr;
+    void* model_render = nullptr;
+    void* model_cache = nullptr;
+    void* allocator = nullptr;
+    std::byte* client = nullptr;
+    std::size_t client_span = 0;
+    void* mdl_create = nullptr;
+    void* setup_bones = nullptr;
+    void* econ_ctor = nullptr;
+    void* econ_update = nullptr;
+    void* econ_set_attr = nullptr;
+    std::ptrdiff_t rt_alloc_disable_field = -1;
+    void* econ_view = nullptr;
+    void* merged = nullptr;
+    void* render_target = nullptr;
+    void* cubemap = nullptr;
+    IDirect3DTexture9* rt_raw = nullptr;
+    std::uint32_t backend_index = UINT32_MAX;
+    std::int32_t cur_def = -1, cur_paint = -1, cur_seed = -1;
+    float cur_wear = -1.f;
+    std::int32_t fail_def = -2, fail_paint = -2, fail_seed = -2;
+    float fail_wear = -2.f;
+    float yaw_deg = 0.f;
+    Vec3 center{};
+    float radius = 25.f;
+    bool flip_pitch = false;
+    bool materials_logged = false;
+    bool tick_started = false;
+    std::chrono::steady_clock::time_point last_tick{};
+};
+State& state() {
+    static State value;
+    return value;
+}
+
+void free_econ_view(State& s, void* view) {
+    if (!view)
+        return;
+    if (auto** table = *static_cast<void***>(view))
+        reinterpret_cast<void(__thiscall*)(void*, int)>(table[0])(view, 0);
+    engine::invoke<void>(s.allocator, 5, view); // IMemAlloc::Free
+}
+
+void set_attribute(void* view, void* fn, const char* name, float value) {
+    void* attributes = static_cast<std::byte*>(view) + kEconAttributesOffset;
+    void* target = fn;
+    // The client takes the attribute list in ECX, the name on the stack and
+    // the float value in XMM2 (CAttributeList::SetOrAddAttributeValueByName).
+    asm volatile("movss %3, %%xmm2\n\t"
+                 "pushl %2\n\t"
+                 "call *%0\n\t"
+                 : "+r"(target), "+c"(attributes)
+                 : "r"(name), "m"(value)
+                 : "memory", "cc", "edx", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5");
+}
+
+IDirect3DTexture9* current_raw_texture(State& s) {
+    if (!s.render_target)
+        return nullptr;
+    auto** handles = read_at<void**>(s.render_target, 0x50);
+    if (!handles || !handles[0])
+        return nullptr;
+    return static_cast<IDirect3DTexture9*>(read_at<void*>(handles[0], 0xC));
+}
+
+bool ensure_render_target(State& s) {
+    if (s.render_target)
+        return s.rt_raw != nullptr;
+    bool* flag = nullptr;
+    bool saved = false;
+    if (s.rt_alloc_disable_field >= 0 && s.material_system) {
+        flag = reinterpret_cast<bool*>(static_cast<std::byte*>(s.material_system) +
+                                       s.rt_alloc_disable_field);
+        saved = *flag;
+        *flag = false;
+    }
+    engine::invoke<void>(s.material_system, 94); // BeginRenderTargetAllocation
+    const int format = engine::invoke<int>(s.material_system, 36); // GetBackBufferFormat
+    // CreateNamedRenderTargetTextureEx(name, w, h, RT_SIZE_NO_CHANGE=0,
+    // format, MATERIAL_RT_DEPTH_SHARED=0, CLAMPS|CLAMPT, HDR)
+    s.render_target = engine::invoke<void*>(s.material_system, 97, "skeet_preview", kRtWidth,
+                                            kRtHeight, 0, format, 0, 0x4 | 0x8, 0x1);
+    engine::invoke<void>(s.material_system, 136); // FinishRenderTargetAllocation
+    if (flag)
+        *flag = saved;
+    if (!s.render_target)
+        return false;
+    const int actual_w = engine::invoke<int>(s.render_target, 3);
+    const int actual_h = engine::invoke<int>(s.render_target, 4);
+    s.rt_raw = current_raw_texture(s);
+    engine::debug_log_line("preview: rt=%p actual=%dx%d raw=%p", s.render_target, actual_w,
+                           actual_h, static_cast<void*>(s.rt_raw));
+    if (actual_w != kRtWidth || actual_h != kRtHeight || !s.rt_raw) {
+        s.render_target = nullptr;
+        s.rt_raw = nullptr;
+        return false;
+    }
+    s.backend_index = s.backend->register_external_texture(s.rt_raw, kRtWidth, kRtHeight);
+    return true;
+}
+
+bool rebuild(State& s, std::int32_t def, std::int32_t paint, float wear, std::int32_t seed) {
+    void* owner = nullptr;
+    void* definition = nullptr;
+    void* view = nullptr;
+    void* previous_view = s.econ_view;
+    if (s.paint_ready) {
+        view = engine::invoke<void*>(s.allocator, 1, kEconViewSize); // IMemAlloc::Alloc
+        if (!view)
+            return false;
+        reinterpret_cast<void(__thiscall*)(void*)>(s.econ_ctor)(view);
+        void* iface = static_cast<std::byte*>(view) + kEconInterfaceOffset;
+        bool calibrated = false;
+        for (const auto offset : kDefIndexCandidates) {
+            const auto saved = read_at<std::uint16_t>(view, offset);
+            write_at<std::uint16_t>(view, offset, static_cast<std::uint16_t>(def));
+            void* candidate = engine::invoke<void*>(iface, 12); // GetStaticData
+            const std::int16_t idx =
+                candidate ? read_at<std::int16_t>(candidate, 8) : std::int16_t(-1);
+            if (idx == def) {
+                definition = candidate;
+                calibrated = true;
+                break;
+            }
+            write_at<std::uint16_t>(view, offset, saved);
+        }
+        if (!calibrated) {
+            engine::debug_log_line("preview: def-index calibrate failed def=%d", def);
+            free_econ_view(s, view);
+            return false;
+        }
+        if (s.econ_set_attr) {
+            set_attribute(view, s.econ_set_attr, "set item texture prefab",
+                          static_cast<float>(paint));
+            set_attribute(view, s.econ_set_attr, "set item texture seed",
+                          static_cast<float>(seed));
+            set_attribute(view, s.econ_set_attr, "set item texture wear", wear);
+        }
+        reinterpret_cast<void(__thiscall*)(void*, bool, std::uint16_t, std::int32_t)>(
+            s.econ_update)(view, false, std::uint16_t(0xffff), 9);
+        owner = static_cast<std::byte*>(view) + kEconMaterialsOffset;
+        if (!s.materials_logged) {
+            const int count = read_at<int>(owner, 16);
+            engine::debug_log_line("preview: def=%d paint=%d wear=%.3f materials=%d",
+                                   def, paint, static_cast<double>(wear), count);
+            s.materials_logged = true;
+        }
+    }
+    if (!definition) {
+        if (view)
+            free_econ_view(s, view);
+        return false;
+    }
+    // CEconItemDefinition::GetDisplayModel (vtable slot 39)
+    const char* path = engine::invoke<const char*>(definition, 39);
+    if (!path || std::strlen(path) < 10 || path[0] != 'm' || !std::strstr(path, ".mdl")) {
+        engine::debug_log_line("preview: bad display path def=%d path=%s", def,
+                               path ? path : "(null)");
+        if (view)
+            free_econ_view(s, view);
+        return false;
+    }
+    const int handle = engine::invoke<int>(s.model_cache, 10, path); // MDLCache::FindMDL
+    if (handle < 0) {
+        engine::debug_log_line("preview: FindMDL failed def=%d path=%s", def, path);
+        if (view)
+            free_econ_view(s, view);
+        return false;
+    }
+    if (!s.merged) {
+        s.merged = engine::invoke<void*>(s.allocator, 1, kMergedMdlSize);
+        if (!s.merged) {
+            engine::invoke<void>(s.model_cache, 12, handle);
+            if (view)
+                free_econ_view(s, view);
+            return false;
+        }
+        reinterpret_cast<void(__thiscall*)(void*)>(s.mdl_create)(s.merged);
+    }
+    engine::invoke<void>(s.merged, 5, handle, owner, nullptr); // C_MergedMDL::SetMDL
+    engine::invoke<void>(s.model_cache, 12, handle);           // MDLCache::Release
+    if (previous_view && previous_view != view)
+        free_econ_view(s, previous_view);
+    s.econ_view = view;
+    // Framing from the studio hull (hull_min @0x5C, hull_max @0x68).
+    s.center = Vec3{};
+    s.radius = 25.f;
+    if (auto* hdr = engine::invoke<void*>(s.model_cache, 48, handle)) { // LockStudioHdr
+        const Vec3 mins = read_at<Vec3>(hdr, 0x5C);
+        const Vec3 maxs = read_at<Vec3>(hdr, 0x68);
+        engine::invoke<void>(s.model_cache, 49, handle); // UnlockStudioHdr
+        const Vec3 span{maxs.x - mins.x, maxs.y - mins.y, maxs.z - mins.z};
+        const float len = std::sqrt(span.x * span.x + span.y * span.y + span.z * span.z);
+        if (len > 1.f && len < 1000.f && std::isfinite(len)) {
+            s.center = Vec3{(mins.x + maxs.x) * 0.5f, (mins.y + maxs.y) * 0.5f,
+                            (mins.z + maxs.z) * 0.5f};
+            s.radius = len * 0.5f;
+        }
+    }
+    if (s.setup_bones)
+        reinterpret_cast<void(__thiscall*)(void*)>(s.setup_bones)(s.merged);
+    s.flip_pitch =
+        (def >= 500 && def <= 600) || def == 41 || def == 42 || def == 59;
+    s.cur_def = def;
+    s.cur_paint = paint;
+    s.cur_wear = wear;
+    s.cur_seed = seed;
+    engine::debug_log_line("preview: built def=%d paint=%d path=%s radius=%.1f", def, paint,
+                           path, static_cast<double>(s.radius));
+    return true;
+}
+
+bool render_frame(State& s) {
+    if (!ensure_render_target(s))
+        return false;
+    if (!s.cubemap)
+        s.cubemap = engine::invoke<void*>(s.material_system, 91, "editor/cubemap.hdr",
+                                          "Cube Map", false, 0); // FindTexture
+    void* ctx = engine::invoke<void*>(s.material_system, 115);    // GetRenderContext
+    if (!ctx)
+        return false;
+    engine::invoke<void>(ctx, 0);   // BeginRender
+    engine::invoke<void>(ctx, 114); // PushRenderTargetAndViewport()
+    engine::invoke<void>(ctx, 4, s.render_target);
+    if (s.cubemap)
+        engine::invoke<void>(ctx, 3, s.cubemap); // BindLocalCubemap
+    engine::invoke<void>(ctx, 156, Vec3{});      // SetLightingOrigin(world origin)
+    engine::invoke<void>(ctx, 124, 10, 0);       // SetIntRenderingParameter
+    const float dist = std::max(8.f, s.radius * 3.4f);
+    ViewSetup view{};
+    view.x = view.x_old = 0;
+    view.y = view.y_old = 0;
+    view.width = view.width_old = kRtWidth;
+    view.height = view.height_old = kRtHeight;
+    view.fov = 40.f;
+    view.fov_viewmodel = 40.f;
+    view.origin = Vec3{-dist, 0.f, 0.f};
+    view.angles = Vec3{0.f, 0.f, 0.f};
+    view.z_near = 2.f;
+    view.z_far = 1000.f;
+    view.z_near_vm = 2.f;
+    view.z_far_vm = 1000.f;
+    view.aspect = float(kRtWidth) / float(kRtHeight);
+    view.bloom_tonemap = true;
+    FrustumArg frustum{};
+    // IVRenderView::Push3DView(ctx, view, CLEAR_COLOR|DEPTH|STENCIL, target, frustum)
+    engine::invoke<void>(s.render_view, 49, ctx, view, 0x23, s.render_target, frustum);
+    engine::invoke<void>(ctx, 77, 0, 0, 0, 0);       // ClearColor4ub
+    engine::invoke<void>(ctx, 10, true, true, true); // ClearBuffers
+    static constexpr float kAmbient[24] = {
+        0.45f, 0.45f, 0.45f, 1.f, 0.45f, 0.45f, 0.45f, 1.f, 0.45f, 0.45f, 0.45f, 1.f,
+        0.45f, 0.45f, 0.45f, 1.f, 0.45f, 0.45f, 0.45f, 1.f, 0.45f, 0.45f, 0.45f, 1.f};
+    engine::invoke<void>(s.studio_render, 20, kAmbient);          // SetAmbientLightColors2
+    engine::invoke<void>(s.studio_render, 22, 0, (void*)nullptr); // SetLocalLights2
+    engine::invoke<void>(s.model_render, 24, true);               // SuppressEngineLighting
+    const float yaw = s.yaw_deg * 0.01745329252f;
+    const float cy = std::cos(yaw), sy = std::sin(yaw);
+    float rot[3][3];
+    if (s.flip_pitch) {
+        rot[0][0] = cy;  rot[0][1] = sy;  rot[0][2] = 0.f;
+        rot[1][0] = sy;  rot[1][1] = -cy; rot[1][2] = 0.f;
+        rot[2][0] = 0.f; rot[2][1] = 0.f; rot[2][2] = -1.f;
+    } else {
+        rot[0][0] = cy;  rot[0][1] = -sy; rot[0][2] = 0.f;
+        rot[1][0] = sy;  rot[1][1] = cy;  rot[1][2] = 0.f;
+        rot[2][0] = 0.f; rot[2][1] = 0.f; rot[2][2] = 1.f;
+    }
+    float matrix[3][4];
+    for (int i = 0; i < 3; ++i) {
+        matrix[i][0] = rot[i][0];
+        matrix[i][1] = rot[i][1];
+        matrix[i][2] = rot[i][2];
+    }
+    const float* c = &s.center.x;
+    for (int i = 0; i < 3; ++i)
+        matrix[i][3] = -(rot[i][0] * c[0] + rot[i][1] * c[1] + rot[i][2] * c[2]);
+    engine::invoke<void>(s.merged, 0, matrix); // C_MergedMDL::Draw
+    engine::invoke<void>(s.model_render, 24, false);
+    engine::invoke<void>(s.render_view, 51, ctx, frustum); // PopView
+    if (s.cubemap)
+        engine::invoke<void>(ctx, 3, (void*)nullptr);
+    engine::invoke<void>(ctx, 118); // PopRenderTargetAndViewport
+    engine::invoke<void>(ctx, 1);   // EndRender
+    if (IDirect3DTexture9* raw = current_raw_texture(s)) {
+        if (raw != s.rt_raw) {
+            s.rt_raw = raw;
+            s.backend->set_external_texture(s.backend_index, raw);
+        }
+    }
+    return s.backend_index != UINT32_MAX;
+}
+
+} // namespace
+
+void preview_attach(client::ClientRuntimeStorage& storage, ui::RendererBackend& backend) {
+    State& s = state();
+    if (s.attached)
+        return;
+    s.attached = true;
+    s.backend = &backend;
+    auto& data = storage.data();
+    auto cell = [&data](std::uint32_t address) { return data.native_cell<void*>(address); };
+    s.material_system = cell(0x43468260);
+    void* ms_alt = cell(0x4346A4E0);
+    if (!s.material_system)
+        s.material_system = ms_alt;
+    s.render_view = cell(0x4346A624);
+    void* rv_alt = cell(0x4346790C);
+    if (!s.render_view)
+        s.render_view = rv_alt;
+    s.studio_render = cell(0x43468A4C);
+    s.model_render = cell(0x43468974);
+    s.model_cache = cell(0x43469330);
+    if (auto* tier0 = GetModuleHandleW(L"tier0.dll")) {
+        if (auto* slot = GetProcAddress(tier0, "g_pMemAlloc"))
+            s.allocator = *reinterpret_cast<void**>(reinterpret_cast<void*>(slot));
+    }
+    s.client = reinterpret_cast<std::byte*>(GetModuleHandleW(L"client.dll"));
+    s.client_span = s.client ? module_span(s.client) : 0;
+    void* mdl_create = nullptr;
+    void* setup_bones = nullptr;
+    void* econ_ctor = nullptr;
+    void* econ_update = nullptr;
+    void* econ_set_attr = nullptr;
+    if (s.client) {
+        static constexpr std::uint8_t kMdlCreate[] = {0x53, 0x8B, 0xD9, 0x56, 0x57, 0x8D, 0x4B,
+                                                      0x04, 0xC7, 0x03, 0xCC, 0xCC, 0xCC, 0xCC,
+                                                      0xE8, 0xCC, 0xCC, 0xCC, 0xCC, 0x6A};
+        static constexpr std::uint8_t kSetupBones[] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x14, 0x83,
+                                                       0x3D, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0x53};
+        static constexpr std::uint8_t kEconCtorSite[] = {
+            0xE8, 0xCC, 0xCC, 0xCC, 0xCC, 0x8B, 0x4D, 0xCC, 0xC7, 0x87, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x85, 0xC9, 0x74, 0xCC, 0xE8, 0xCC, 0xCC, 0xCC, 0xCC, 0x8B,
+            0xC8, 0x85, 0xC9, 0x75, 0xCC};
+        static constexpr std::uint8_t kEconUpdateSite[] = {
+            0xE8, 0xCC, 0xCC, 0xCC, 0xCC, 0xA1, 0xCC, 0xCC, 0xCC, 0xCC, 0xB9, 0xCC, 0xCC, 0xCC,
+            0xCC, 0x57, 0xFF, 0x50, 0xCC, 0x8B, 0xCF, 0xE8, 0xCC, 0xCC, 0xCC, 0xCC, 0x5F, 0x5E,
+            0x5B, 0x8B, 0xE5, 0x5D, 0xC3};
+        static constexpr std::uint8_t kEconAttrSite[] = {
+            0x75, 0xCC, 0x85, 0xC0, 0x0F, 0x84, 0xCC, 0xCC, 0xCC, 0xCC, 0x8B, 0x86, 0xCC, 0xCC,
+            0xCC, 0xCC, 0x85, 0xC0, 0x7E, 0xCC, 0x66, 0x0F, 0x6E, 0xD0, 0x8D, 0x8F, 0xCC, 0xCC,
+            0xCC, 0xCC, 0x0F, 0x5B, 0xD2, 0x68, 0xCC, 0xCC, 0xCC, 0xCC, 0xE8, 0xCC, 0xCC, 0xCC,
+            0xCC, 0x8B, 0x8F, 0xCC, 0xCC, 0xCC, 0xCC, 0x85, 0xC9, 0x74, 0xCC, 0x8B, 0x01, 0x6A,
+            0xCC, 0xFF, 0x10};
+        static constexpr std::uint8_t kRtAllocSite[] = {0x80, 0xB9, 0xCC, 0xCC,
+                                                        0xCC, 0xCC, 0xCC, 0x74, 0x0F};
+        mdl_create = find_unique(s.client, kMdlCreate, sizeof(kMdlCreate));
+        setup_bones = find_unique(s.client, kSetupBones, sizeof(kSetupBones));
+        if (auto* site = find_unique(s.client, kEconCtorSite, sizeof(kEconCtorSite))) {
+            void* target = call_target(site);
+            if (in_module(s.client, s.client_span, target))
+                econ_ctor = target;
+        }
+        if (auto* site = find_unique(s.client, kEconUpdateSite, sizeof(kEconUpdateSite))) {
+            void* target = call_target(site);
+            if (in_module(s.client, s.client_span, target))
+                econ_update = target;
+        }
+        if (auto* site = find_unique(s.client, kEconAttrSite, sizeof(kEconAttrSite))) {
+            if (std::to_integer<unsigned>(site[38]) == 0xE8) {
+                void* target = call_target(site + 38);
+                if (in_module(s.client, s.client_span, target))
+                    econ_set_attr = target;
+            }
+        }
+        if (auto* site = find_unique(s.client, kRtAllocSite, sizeof(kRtAllocSite)))
+            s.rt_alloc_disable_field = read_at<std::int32_t>(site, 2);
+    }
+    s.mdl_create = mdl_create;
+    s.setup_bones = setup_bones;
+    s.econ_ctor = econ_ctor;
+    s.econ_update = econ_update;
+    s.econ_set_attr = econ_set_attr;
+    s.paint_ready = econ_ctor != nullptr && econ_update != nullptr && s.allocator != nullptr;
+    s.ready = mdl_create != nullptr && s.material_system != nullptr &&
+              s.render_view != nullptr && s.studio_render != nullptr &&
+              s.model_render != nullptr && s.model_cache != nullptr &&
+              s.allocator != nullptr && s.client != nullptr && s.paint_ready;
+    engine::debug_log_line(
+        "preview: ready=%d paint=%d ms=%p (%p) rv=%p (%p) sr=%p mr=%p mc=%p alloc=%p "
+        "create=%p bones=%p ctor=%p upd=%p attr=%p rtfield=%d",
+        s.ready ? 1 : 0, s.paint_ready ? 1 : 0, s.material_system, ms_alt, s.render_view,
+        rv_alt, s.studio_render, s.model_render, s.model_cache, s.allocator, mdl_create,
+        setup_bones, econ_ctor, econ_update, econ_set_attr,
+        static_cast<int>(s.rt_alloc_disable_field));
+}
+
+std::int32_t preview_texture(std::int32_t definition, std::int32_t paint, float wear,
+                             std::int32_t seed) {
+    State& s = state();
+    if (!s.attached || !s.ready || !s.backend)
+        return -1;
+    paint = std::max(paint, 0);
+    const bool same = definition == s.cur_def && paint == s.cur_paint && wear == s.cur_wear &&
+                      seed == s.cur_seed;
+    if (!same) {
+        if (definition == s.fail_def && paint == s.fail_paint && wear == s.fail_wear &&
+            seed == s.fail_seed)
+            return -1;
+        if (!rebuild(s, definition, paint, wear, seed)) {
+            s.fail_def = definition;
+            s.fail_paint = paint;
+            s.fail_wear = wear;
+            s.fail_seed = seed;
+            return -1;
+        }
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (s.tick_started) {
+        const float dt = std::chrono::duration<float>(now - s.last_tick).count();
+        s.yaw_deg += dt * 28.f;
+        if (s.yaw_deg >= 360.f)
+            s.yaw_deg -= 360.f;
+    }
+    s.last_tick = now;
+    s.tick_started = true;
+    if (!render_frame(s))
+        return -1;
+    return static_cast<std::int32_t>(s.backend_index);
+}
+
+} // namespace skeet::skins

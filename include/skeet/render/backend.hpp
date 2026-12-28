@@ -29,6 +29,9 @@ struct TextureRecord {
     std::uint32_t timestamp = 0;
     IDirect3DTexture9* texture = nullptr;
     bool dirty = true;
+    // Engine-owned textures (render targets) are never released or
+    // re-uploaded by the backend; the owner keeps them alive.
+    bool external = false;
 };
 
 class RendererBackend {
@@ -120,6 +123,12 @@ public:
     void upload_fonts();
     HRESULT upload_texture(std::int32_t width, std::int32_t height,
                            std::span<const std::byte> pixels, IDirect3DTexture9** output);
+    // Registers an engine-owned texture (e.g. a render target's raw D3D
+    // texture). The backend never releases it; set_external_texture
+    // re-points the record after device resets or target recreation.
+    std::uint32_t register_external_texture(IDirect3DTexture9* texture, std::int32_t width,
+                                            std::int32_t height);
+    void set_external_texture(std::uint32_t index, IDirect3DTexture9* texture);
 
 private:
     bool prepare(D3DPRIMITIVETYPE primitive, IDirect3DBaseTexture9* texture, std::uint32_t count,

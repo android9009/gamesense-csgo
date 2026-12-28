@@ -1,3 +1,5 @@
+#include "skeet/skins/apply.hpp"
+#include "skeet/skins/preview.hpp"
 #include "skeet/skins/browser_team_attributes.hpp"
 #include "skeet/skins/patch_label.hpp"
 #include "skeet/misc/viewmodel_lua_override.hpp"
@@ -2000,7 +2002,21 @@ struct SkinItemPanel final : Widget {
         if (d.definition<=0) { q.text(x,y+preview_top(),0xff999999,0,w,u"Select a skin"); return; }
         const int preview = preview_height(), top = preview_top();
         q.rectangle({x,y+top,w,preview,0xff202020}); q.rectangle_outline({x,y+top,w,preview,0xff393939},1);
-        bool budget=true; browser.draw_image(q,x+px(3),y+top+px(2),w-px(6),std::max(1,preview-px(32)),d.definition,d.paint,budget);
+        bool budget=true;
+        bool used_preview=false;
+        if (d.definition < 1000 && !skins::browser_is_agent(d.definition) && !skins::browser_is_mask(d.definition)) {
+            const int tex = skins::preview_texture(d.definition, d.paint, skins::quality_to_wear(d.quality), d.seed);
+            if (tex >= 0) {
+                const int iw = skins::preview_rt_width, ih = skins::preview_rt_height;
+                const int aw = w - px(6), ah = std::max(1, preview - px(32));
+                const float sc = std::min(float(aw) / float(iw), float(ah) / float(ih));
+                const int dw = int(iw * sc), dh = int(ih * sc);
+                q.texture({x+px(3)+(aw-dw)/2, y+top+px(2)+(ah-dh)/2, std::uint32_t(tex), 0xffffffff,
+                           0, 0, iw, ih, 0, sc});
+                used_preview = true;
+            }
+        }
+        if (!used_preview) browser.draw_image(q,x+px(3),y+top+px(2),w-px(6),std::max(1,preview-px(32)),d.definition,d.paint,budget);
         const bool direct = skins::browser_is_agent(d.definition) || skins::browser_is_mask(d.definition);
         q.text(x+px(5),y+top+preview-px(27),0xffeeeeee,0,w-px(10),direct ? browser.item_name(d.definition) : browser.paint_name(d.paint));
         const bool unavailable = (skins::browser_is_agent(d.definition) && skins::browser_agent_team(d.definition) != browser.selected_side) ||
