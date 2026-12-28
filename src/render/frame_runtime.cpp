@@ -1,9 +1,16 @@
 #include "skeet/render/frame_runtime.hpp"
+#include "skeet/render/device_frame_hook.hpp"
 #include "skeet/engine/debug_log.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include <atomic>
 
 namespace skeet::ui {
+bool FrameRuntime::device_present_installed() const noexcept {
+    return device_hook_ && device_hook_->installed();
+}
+bool FrameRuntime::ensure_device_hook() noexcept {
+    return device_hook_ && device_hook_->ensure_current();
+}
 void FrameRuntime::render() { // 43384182..433841C8
     static std::atomic<unsigned> frame_count{0};
     const unsigned frame_index = frame_count.fetch_add(1, std::memory_order_relaxed);

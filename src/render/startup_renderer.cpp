@@ -256,7 +256,9 @@ StartupRenderer::StartupRenderer(std::shared_ptr<engine::NativeDataImage> data, 
     : data_(checked_owner(std::move(data), dpi)), dpi_(dpi),
       bindings_(discover_build_renderer_bindings(*data_)), renderer_(*bindings_.device_slot),
       owned_listener_(std::in_place, renderer_), listener_(&*owned_listener_),
-      frame_(renderer_, bindings_.bridge_holder, data_->native_cell<std::uint32_t>(0x4347C9FC)) {
+      frame_(renderer_, bindings_.bridge_holder, data_->native_cell<std::uint32_t>(0x4347C9FC)),
+      present_hook_(renderer_, data_->native_cell<std::uint32_t>(0x4347C9FC),
+                    bindings_.device_slot) {
     initialize();
 }
 StartupRenderer::StartupRenderer(std::shared_ptr<engine::NativeDataImage> data, GuiDpiState& dpi,
@@ -264,7 +266,9 @@ StartupRenderer::StartupRenderer(std::shared_ptr<engine::NativeDataImage> data, 
     : data_(checked_owner(std::move(data), dpi)), dpi_(dpi),
       bindings_(discover_build_renderer_bindings(*data_)), renderer_(*bindings_.device_slot),
       listener_(&listener),
-      frame_(renderer_, bindings_.bridge_holder, data_->native_cell<std::uint32_t>(0x4347C9FC)) {
+      frame_(renderer_, bindings_.bridge_holder, data_->native_cell<std::uint32_t>(0x4347C9FC)),
+      present_hook_(renderer_, data_->native_cell<std::uint32_t>(0x4347C9FC),
+                    bindings_.device_slot) {
     if (!listener.follows(data_->native_cell<RendererContainer*>(0x4347690C)))
         throw std::invalid_argument(
             "Startup renderer must borrow its canonical early device listener");
@@ -277,8 +281,17 @@ void StartupRenderer::initialize() {
                            static_cast<void*>(bindings_.bridge_holder));
     data_->native_cell<void**>(0x43468350) = bindings_.bridge_holder;
     data_->native_cell<RendererContainer*>(0x4347690C) = &renderer_;
+    // Airflow-style presentation: draw inside the game device's EndScene
+    // instead of the Steam overlay bridge callback. If the patch cannot be
+    // installed, the overlay callback keeps the legacy bridge path.
+    frame_.set_device_hook(&present_hook_);
+    const bool device_hook_installed = present_hook_.install(*bindings_.device_slot);
+    engine::debug_log_line("StartupRenderer: device EndScene hook installed=%d (fallback=%s)",
+                           device_hook_installed ? 1 : 0,
+                           device_hook_installed ? "none" : "steam overlay bridge");
 }
 StartupRenderer::~StartupRenderer() {
+    present_hook_.uninstall();
     // Existing post-initialization/unload owns device-listener registration.
     // This owner must outlive that registration and the main menu bindings.
     auto& current = data_->native_cell<RendererContainer*>(0x4347690C);
