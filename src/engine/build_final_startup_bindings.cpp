@@ -4,6 +4,7 @@
 #include <initializer_list>
 #include <cstdio>
 #include <stdexcept>
+#include <vector>
 
 namespace skeet::engine {
 namespace {
@@ -19,6 +20,7 @@ void require(bool value, const char* message) {
 struct Image {
     std::byte* base;
     std::uint32_t size, text_begin, text_size;
+    std::uint32_t data_begin = 0, data_size = 0;
     void code(std::uint32_t offset, std::initializer_list<int> pattern) const {
         require(offset >= text_begin && pattern.size() <= text_size &&
                     offset - text_begin <= text_size - pattern.size(),
@@ -63,6 +65,31 @@ struct Image {
             }
         }
         return found;
+    }
+    // Collect every match instead of throwing on the second one. Overlay
+    // patterns are tried as a family of Steam codegen variants; ambiguity
+    // is resolved by validating the decoded operands, and an ambiguous
+    // loose variant must not abort the search before a specific variant
+    // or an operand-validated candidate can win.
+    std::vector<const std::byte*> find_all(std::initializer_list<int> pattern) const {
+        std::vector<const std::byte*> matches;
+        if (pattern.size() > text_size)
+            return matches;
+        for (std::uint32_t offset = text_begin;
+             offset - text_begin <= text_size - pattern.size(); ++offset) {
+            std::size_t index = 0;
+            bool matches_pattern = true;
+            for (int value : pattern) {
+                if (value >= 0 && base[offset + index] != std::byte(value)) {
+                    matches_pattern = false;
+                    break;
+                }
+                ++index;
+            }
+            if (matches_pattern)
+                matches.push_back(base + offset);
+        }
+        return matches;
     }
     const std::byte* unique(std::initializer_list<int> pattern) const {
         const auto found = find(pattern);
@@ -116,6 +143,12 @@ Image checked_overlay(void* pointer) {
                         (read<std::uint32_t>(section, 36) & 0x60000000u) == 0x60000000u,
                     "Final startup overlay text extent or protection differs");
             ++found;
+        } else if (!std::memcmp(section, ".data\0\0\0", 8)) {
+            result.data_begin = read<std::uint32_t>(section, 12);
+            result.data_size = read<std::uint32_t>(section, 8);
+            require(result.data_size && result.data_begin < identity.image_size &&
+                        result.data_size <= identity.image_size - result.data_begin,
+                    "Final startup overlay data extent differs");
         }
     }
     require(found == 1, "Final startup overlay has no unique executable text section");
@@ -144,43 +177,114 @@ BuildFinalStartupBindings initialize_build_final_startup_bindings(NativeDataImag
     engine.code(0x1FD950,
                 {0x55, 0x8B, 0xEC, 0x56, 0x8B, 0x75, 8, 0x8B, 0x56, 0x34, 0x8B, 0x4E, 0x30, 0xE8});
     auto** const float_slot = reinterpret_cast<void**>(table + 8);
-    const std::byte* returned = nullptr;
-    std::size_t stream_operand = 0;
-    const auto try_overlay_return = [&](std::initializer_list<int> pattern,
-                                        std::size_t operand) {
-        if (returned)
-            return;
-        returned = overlay.find(pattern);
-        if (returned)
-            stream_operand = operand;
+    // The stream operand is a module-global slot, so a genuine candidate
+    // must decode to an address inside this image's .data (falling back to
+    // the whole image if no .data section was recorded). Candidates from
+    // every Steam codegen variant are collected and operand-validated
+    // instead of taking the first loose signature that matches: a loose
+    // variant matching several sites must not abort the search, and a
+    // variant whose trailing bytes changed must not either. The operand
+    // follows 8B 0D, so its offset depends on the matched prefix.
+    const auto in_overlay_storage = [&](const void* pointer) {
+        const auto address = reinterpret_cast<std::uintptr_t>(pointer);
+        const auto first = reinterpret_cast<std::uintptr_t>(overlay.base);
+        if (overlay.data_size) {
+            const auto begin = first + overlay.data_begin;
+            return overlay.data_size >= sizeof(void*) && address >= begin &&
+                   address - begin <= overlay.data_size - sizeof(void*);
+        }
+        return overlay.contains(pointer, sizeof(void*));
     };
-    // Keep the older generic signature and both specific Steam layouts. The
-    // operand follows 8B 0D, so its offset depends on the matched prefix.
-    try_overlay_return({0x3D, -1, -1, -1, -1, 0x73, -1, 0x68, -1, -1, -1, -1,
-                        0xE8, -1, -1, -1, -1, 0x8B, 0x0D, -1, -1, -1, -1,
-                        0x83, 0xC4, -1, -1, -1, 0x6A, -1, 0xFF, 0x50, -1, 0x3B, 0x5F},
-                       19);
-    try_overlay_return({0x3D, -1, -1, -1, -1, -1, 0x73, 0x1A, 0x68, -1, -1, -1, -1,
-                        0xE8, -1, -1, -1, -1, 0x8B, 0x0D, -1, -1, -1, -1,
-                        0x83, 0xC4, 4, 0x8B, 1, 0x6A, 0, 0xFF, 0x50, 0x14, 0x3B, -1, 0x3C},
-                       20);
-    try_overlay_return({0x3D, -1, -1, -1, -1, 0x73, 0x1A, 0x68, -1, -1, -1, -1,
-                        0xE8, -1, -1, -1, -1, 0x8B, 0x0D, -1, -1, -1, -1,
-                        0x83, 0xC4, 4, 0x8B, 1, 0x6A, 0, 0xFF, 0x50, 0x14, 0x3B, -1, 0x3C},
-                       19);
-    require(returned != nullptr, "A required final startup overlay return pattern is absent");
-    auto** const stream = read<void**>(returned + stream_operand);
+    struct ReturnVariant {
+        std::initializer_list<int> pattern;
+        std::size_t stream_operand;
+    };
+    static constexpr ReturnVariant return_variants[]{
+        // Original verified layout (trailing compare register generalized).
+        {{0x3D, -1, -1, -1, -1, 0x73, 0x1A, 0x68, -1, -1, -1, -1, 0xE8, -1, -1, -1, -1, 0x8B,
+          0x0D, -1, -1, -1, -1, 0x83, 0xC4, 4, 0x8B, 1, 0x6A, 0, 0xFF, 0x50, 0x14, 0x3B, -1,
+          0x3C},
+         19},
+        // Supplied generic layout: the ADD ESP / MOV EAX,[ECX] block is
+        // wildcarded and the trailing compare uses the other register pair.
+        {{0x3D, -1, -1, -1, -1, 0x73, -1, 0x68, -1, -1, -1, -1, 0xE8, -1, -1, -1, -1, 0x8B, 0x0D,
+          -1, -1, -1, -1, 0x83, 0xC4, -1, -1, -1, 0x6A, -1, 0xFF, 0x50, -1, 0x3B, 0x5F},
+         19},
+        // Supplied specific layout with an extra byte before JA rel8.
+        {{0x3D, -1, -1, -1, -1, -1, 0x73, 0x1A, 0x68, -1, -1, -1, -1, 0xE8, -1, -1, -1, -1, 0x8B,
+          0x0D, -1, -1, -1, -1, 0x83, 0xC4, 4, 0x8B, 1, 0x6A, 0, 0xFF, 0x50, 0x14, 0x3B, -1,
+          0x3C},
+         20},
+        // Core fallback: only the stable CMP/JA/PUSH/CALL/MOV prefix, with
+        // the trailing instructions left to operand validation.
+        {{0x3D, -1, -1, -1, -1, 0x73, -1, 0x68, -1, -1, -1, -1, 0xE8, -1, -1, -1, -1, 0x8B, 0x0D,
+          -1, -1, -1, -1},
+         19},
+    };
+    const std::byte* returned = nullptr;
+    void** stream = nullptr;
+    bool return_ambiguous = false;
+    std::size_t return_raw = 0, return_rejected = 0;
+    for (const auto& variant : return_variants) {
+        for (const auto* candidate : overlay.find_all(variant.pattern)) {
+            ++return_raw;
+            auto** const candidate_stream = read<void**>(candidate + variant.stream_operand);
+            if (!in_overlay_storage(candidate_stream)) {
+                ++return_rejected;
+                continue;
+            }
+            if (!returned) {
+                returned = candidate;
+                stream = candidate_stream;
+            } else if (candidate_stream != stream) {
+                return_ambiguous = true;
+            }
+        }
+    }
+    if (!returned || return_ambiguous) {
+        char message[256];
+        std::snprintf(message, sizeof message,
+                      "A required final startup overlay return pattern is absent or ambiguous "
+                      "(raw matches: %zu, rejected operands: %zu, ambiguous: %d)",
+                      return_raw, return_rejected, return_ambiguous ? 1 : 0);
+        throw std::runtime_error(message);
+    }
     // The first xref form is the original one. Some Steam builds use the
     // other destination register and a different trailing opcode; its operand
-    // still starts immediately after the two-byte MOV opcode.
-    const std::byte* overlay_reference =
-        overlay.find({0x89, 0x1D, -1, -1, -1, -1, 0xF3, 0x0F, 0x10, 0x83});
-    if (!overlay_reference)
-        overlay_reference =
-            overlay.find({0x89, 0x3D, -1, -1, -1, -1, 0xF3, 0x0F, 0x10, 0x87});
-    require(overlay_reference != nullptr, "A required final startup overlay xref is absent");
-    const auto* const matrix = read<const std::byte*>(overlay_reference + 2);
-    require(overlay.contains(stream, sizeof(void*)) && overlay.contains(matrix, sizeof(void*)),
+    // still starts immediately after the two-byte MOV opcode. Prefer a
+    // uniquely operand-validated first form, fall back to the second form.
+    const std::byte* overlay_reference = nullptr;
+    const auto* matrix = static_cast<const std::byte*>(nullptr);
+    bool xref_ambiguous = false;
+    std::size_t xref_raw = 0;
+    const auto collect_xref = [&](std::initializer_list<int> pattern) {
+        bool any = false;
+        for (const auto* candidate : overlay.find_all(pattern)) {
+            ++xref_raw;
+            const auto* const candidate_matrix = read<const std::byte*>(candidate + 2);
+            if (!in_overlay_storage(candidate_matrix))
+                continue;
+            any = true;
+            if (!matrix) {
+                overlay_reference = candidate;
+                matrix = candidate_matrix;
+            } else if (candidate_matrix != matrix) {
+                xref_ambiguous = true;
+            }
+        }
+        return any;
+    };
+    if (!collect_xref({0x89, 0x1D, -1, -1, -1, -1, 0xF3, 0x0F, 0x10, 0x83}))
+        collect_xref({0x89, 0x3D, -1, -1, -1, -1, 0xF3, 0x0F, 0x10, 0x87});
+    if (!overlay_reference || xref_ambiguous) {
+        char message[256];
+        std::snprintf(message, sizeof message,
+                      "A required final startup overlay xref is absent or ambiguous "
+                      "(raw matches: %zu, ambiguous: %d)",
+                      xref_raw, xref_ambiguous ? 1 : 0);
+        throw std::runtime_error(message);
+    }
+    require(in_overlay_storage(stream) && in_overlay_storage(matrix),
             "Final overlay operands do not refer to their actual module storage");
     data.native_cell<const std::byte*>(0x4346D540u) = client.base + 0x3DC9B0;
     data.native_cell<void**>(0x43476A40u) = float_slot;

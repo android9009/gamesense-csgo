@@ -4,27 +4,38 @@ import re
 root = Path(__file__).resolve().parents[2]
 def read(p): return (root / p).read_text()
 
-# Steam update moved the disp32 of the overlay frame producer's
-# `movss xmm0, [ebx+disp32]` from +0xA4 to +0x1F14:
-#   89 1D ?? ?? ?? ?? F3 0F 10 83 A4 00 00 00 F3 0F
-# -> 89 1D ?? ?? ?? ?? F3 0F 10 83 14 1F 00 00 F3 0F
+# The overlay frame producer's published register (EBX/EDI: ModRM 0x1D/0x3D
+# and 0x83/0x87) and its `movss xmm0, [reg+disp32]` displacement (+0xA4 in
+# older builds, +0x1F14 in a later one) both changed across Steam builds.
+# Pinning either byte made initialization fail on the other builds, so the
+# signature wildcards both and candidates are validated by the load/store
+# operand identity plus the holder landing in the image's .data:
+#   89 ?? ?? ?? ?? ?? F3 0F 10 ?? ?? ?? ?? ?? F3 0F
 renderer = read('src/render/startup_renderer.cpp')
 block = renderer.split('static constexpr std::array<int, 32> pattern{', 1)[1].split('};', 1)[0]
 values = [int(tok, 0) for tok in re.findall(r'-?0x[0-9A-Fa-f]+|-?\d+', block)]
 expected = [
     0x8B, 0x0D, -1, -1, -1, -1, 0x85, 0xC9, 0x0F, 0x85, -1, -1, -1, -1, 0xDD, 0xD8,
-    0x89, 0x1D, -1, -1, -1, -1, 0xF3, 0x0F, 0x10, 0x83, 0x14, 0x1F, 0, 0, 0xF3, 0x0F,
+    0x89, -1, -1, -1, -1, -1, 0xF3, 0x0F, 0x10, -1, -1, -1, -1, -1, 0xF3, 0x0F,
 ]
 assert len(values) == 32, f'expected 32 pattern entries, got {len(values)}'
 assert values == expected, f'overlay producer pattern drifted: {values}'
-assert 0xA4 not in values, 'stale +0xA4 displacement returned to the pattern'
+assert 0xA4 not in values and 0x14 not in values and 0x1F not in values, \
+    'a build-specific displacement is pinned in the producer pattern again'
+assert 'store_modrm != 0x1D && store_modrm != 0x3D' in renderer
+assert 'float_modrm != 0x83 && float_modrm != 0x87' in renderer
 
-# The short overlay prefix in final startup stops before the displacement, so
-# the Steam update does not touch it. Both supplied xref forms are accepted,
-# with ambiguous matches still rejected by Image::find.
+# Final startup collects candidates from every return-pattern variant and
+# keeps only operands landing in the overlay's storage, instead of letting
+# the first loose signature throw on ambiguity. Both xref forms are tried,
+# the EBX form first.
 final = read('src/engine/build_final_startup_bindings.cpp')
-assert 'overlay.find({0x89, 0x1D, -1, -1, -1, -1, 0xF3, 0x0F, 0x10, 0x83})' in final
-assert 'overlay.find({0x89, 0x3D, -1, -1, -1, -1, 0xF3, 0x0F, 0x10, 0x87})' in final
+assert 'overlay.find_all(variant.pattern)' in final
+assert 'overlay.find_all(pattern)' in final
+assert 'collect_xref({0x89, 0x1D, -1, -1, -1, -1, 0xF3, 0x0F, 0x10, 0x83})' in final
+assert 'collect_xref({0x89, 0x3D, -1, -1, -1, -1, 0xF3, 0x0F, 0x10, 0x87})' in final
+assert 'in_overlay_storage(candidate_stream)' in final
+assert 'in_overlay_storage(candidate_matrix)' in final
 
 call_slots = read('include/skeet/engine/overlay_call_slots.hpp')
 assert '{0x741A7, 0x24, 0x28}' in call_slots

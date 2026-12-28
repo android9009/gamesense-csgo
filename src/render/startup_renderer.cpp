@@ -3,6 +3,7 @@
 #include "skeet/menu_window.hpp"
 #include <array>
 #include <bit>
+#include <cstdio>
 #include <cstring>
 #include <stdexcept>
 
@@ -131,27 +132,47 @@ void** overlay_bridge_holder(const engine::NativeDataImage& data) {
     const auto identity = engine::require_overlay_build_identity(module);
     const auto image = checked_overlay_image(module, identity);
     // CD3D9Renderer's genuine frame producer reads the active renderer slot,
-    // tests it, and publishes EBX to that SAME slot before copying the
-    // trailing float pair (disp32 moved from +0xA4 to +0x1F14 after the
-    // Steam update).
+    // tests it, and publishes it to that SAME slot before copying the
+    // trailing float pair. Steam builds differ in the published register
+    // (EBX: ModRM 0x1D/0x83, EDI: 0x3D/0x87) and in the float-pair
+    // displacement (+0xA4 in older builds, +0x1F14 in a later one), so
+    // neither byte is pinned by the signature. Candidates are instead
+    // validated by the load/store operand identity and by the holder
+    // landing inside this image's .data; that combination, not a
+    // displacement guess, identifies the producer.
     static constexpr std::array<int, 32> pattern{
         0x8B, 0x0D, -1, -1, -1, -1, 0x85, 0xC9, 0x0F, 0x85, -1,   -1, -1, -1, 0xDD, 0xD8,
-        0x89, 0x1D, -1, -1, -1, -1, 0xF3, 0x0F, 0x10, 0x83, 0x14, 0x1F, 0, 0, 0xF3, 0x0F};
+        0x89, -1,   -1, -1, -1, -1, 0xF3, 0x0F, 0x10, -1,   -1,   -1, -1, -1, 0xF3, 0x0F};
     const std::byte* found = nullptr;
+    std::size_t raw_matches = 0;
     for (std::size_t i = 0; i + pattern.size() <= image.text.size; ++i) {
         const auto* code = image.text.first + i;
         if (!matches(code, pattern))
             continue;
+        ++raw_matches;
+        const auto store_modrm = static_cast<unsigned char>(code[17]);
+        const auto float_modrm = static_cast<unsigned char>(code[25]);
+        if ((store_modrm != 0x1D && store_modrm != 0x3D) ||
+            (float_modrm != 0x83 && float_modrm != 0x87))
+            continue;
+        const auto address = read<std::uint32_t>(code + 2);
+        if (address != read<std::uint32_t>(code + 18))
+            continue;
+        auto** const candidate = reinterpret_cast<void**>(std::uintptr_t(address));
+        if (!Image::contains(image.data, candidate, 12))
+            continue;
         require(!found, "Active overlay renderer producer is ambiguous");
         found = code;
     }
-    require(found, "Active overlay renderer producer was not found");
-    const auto address = read<std::uint32_t>(found + 2);
-    require(address == read<std::uint32_t>(found + 18),
-            "Overlay renderer load/store operands differ");
-    auto** holder = reinterpret_cast<void**>(std::uintptr_t(address));
-    require(Image::contains(image.data, holder, 12),
-            "Overlay renderer holder is outside module data");
+    if (!found) {
+        char message[192];
+        std::snprintf(message, sizeof message,
+                      "Active overlay renderer producer was not found (signature matches: %zu, "
+                      "timestamp 0x%08X)",
+                      raw_matches, identity.timestamp);
+        throw std::runtime_error(message);
+    }
+    auto** holder = reinterpret_cast<void**>(std::uintptr_t(read<std::uint32_t>(found + 2)));
     // Its current value is nullable and remains owned by Steam. FrameRuntime
     // rereads the holder each invocation; no captured object is instantiated.
     return holder;
