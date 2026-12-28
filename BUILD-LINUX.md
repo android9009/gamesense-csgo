@@ -44,19 +44,32 @@ the menu run after the loader lock is released, exactly as upstream.
 bash build-linux.sh          # run from this directory
 ```
 
-The build is **incremental**: `build/obj/`, the LuaJIT archive and the DLL
-survive between runs. Only translation units whose source or recorded header
-dependencies (`-MMD` depfiles) are stale are recompiled, and an unchanged DLL
-is not relinked:
+The build is **incremental**, and freshness is **content-based**, not
+mtime-based: after compiling, each translation unit records SHA-256 hashes
+of its prerequisites (from the `-MMD` depfile) in a `build/obj/*.o.hash`
+sidecar. A TU is recompiled only when some prerequisite's content actually
+changed, so editing one menu `.cpp` recompiles exactly that TU (plus the
+link), while a mere `touch`, a fresh checkout or a restored `build/` cache
+rebuilds nothing. An unchanged DLL is not relinked:
 
 ```sh
 bash build-linux.sh          # e.g. "1 of 906 translation units need compiling"
 ```
 
-Objects from the older full-build driver are adopted without recompiling them:
-the script generates their missing depfiles with the preprocessor (`-E`).
-Compiler/flag changes invalidate the cache; editing only the build driver does
-not. `CLEAN=1 bash build-linux.sh` explicitly wipes objects and LuaJIT for a
+To rebuild specific files without scanning, pass them as arguments — a
+`.cpp` compiles just that TU, a header compiles every TU recorded as
+including it (paths may be repo-relative, a suffix, or a unique basename):
+
+```sh
+bash build-linux.sh src/menu/legit_menu.cpp
+bash build-linux.sh include/skeet/engine/overlay_build.hpp
+```
+
+Objects from older drivers are adopted without recompiling them: missing
+depfiles are generated with the preprocessor (`-E`), and missing hash
+sidecars are recorded from the current file contents. Compiler/flag changes
+invalidate the cache; editing only the build driver does not.
+`CLEAN=1 bash build-linux.sh` explicitly wipes objects and LuaJIT for a
 full rebuild. `JOBS=N` controls parallel work (the default is the CPU count).
 
 Everything heavy lands outside git:
