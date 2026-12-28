@@ -6,6 +6,7 @@
 #include "skeet/misc/ping_spike_channel.hpp"
 #include "skeet/events/game_events.hpp"
 #include "skeet/render/frame_runtime.hpp"
+#include "skeet/engine/debug_log.hpp"
 #include <atomic>
 #include <bit>
 #include <cstring>
@@ -205,9 +206,30 @@ std::uintptr_t BuildHookCallbacks::weapon_query(void* weapon) { //4334ADEE
 }
 std::uintptr_t BuildHookCallbacks::overlay_stream(void* receiver,
                                                   std::uintptr_t caller) { //4341F338
-    if (caller == data_.native_cell<std::uintptr_t>(0x43468D94))
+    static std::atomic<unsigned> overlay_call_count{0};
+    const unsigned call_index = overlay_call_count.fetch_add(1, std::memory_order_relaxed);
+    const std::uintptr_t expected_return = data_.native_cell<std::uintptr_t>(0x43468D94);
+    const bool matches_return = caller == expected_return;
+    if (call_index < 20 || matches_return) {
+        debug_log_line("overlay_stream call #%u receiver=%p caller=0x%IX expected_return=0x%IX "
+                       "match=%d",
+                       call_index, receiver, caller, expected_return,
+                       matches_return ? 1 : 0);
+        if (receiver)
+            debug_log_line("overlay_stream call #%u receiver_vtable=%p", call_index,
+                           *static_cast<void***>(receiver));
+    }
+    if (matches_return) {
+        if (call_index < 20)
+            debug_log_line("overlay_stream #%u: calling frame_.render()", call_index);
         frame_.render();
-    return original<std::uintptr_t>(receiver, 2);
+        if (call_index < 20)
+            debug_log_line("overlay_stream #%u: frame_.render() returned", call_index);
+    }
+    const auto result = original<std::uintptr_t>(receiver, 2);
+    if (call_index < 20)
+        debug_log_line("overlay_stream #%u: original slot2 returned", call_index);
+    return result;
 }
 void BuildHookCallbacks::bind_static(std::uint32_t identity, VtableHookMetadata& metadata,
                                      std::uint32_t slot) {

@@ -1,5 +1,6 @@
 #include "skeet/client/source_dll.hpp"
 #include "skeet/client/source_application.hpp"
+#include "skeet/engine/debug_log.hpp"
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -65,6 +66,7 @@ void finish_application(void*) noexcept {
     status.store(SourceDllStatus::stopped, std::memory_order_release);
 }
 void publish_failure(const char* reason) noexcept {
+    skeet::engine::debug_log_line("publish_failure: %s", reason ? reason : "(null)");
     std::snprintf(startup_error, sizeof(startup_error), "%s", reason);
     // Persist the reason before the status flip so an external loader that
     // observes the failure can already read the file.
@@ -89,6 +91,10 @@ void publish_failure(const char* reason) noexcept {
                 MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
 }
 DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
+    skeet::engine::debug_log_reset();
+    static_cast<void>(skeet::engine::install_debug_exception_handler());
+    skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
+                           GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
                             reinterpret_cast<LPCWSTR>(&initialize_source_application),
@@ -102,13 +108,17 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     }
     DWORD result = 1;
     try {
+        skeet::engine::debug_log_line("constructing SourceApplication");
         auto* created =
             new SourceApplication(loaded_module, {nullptr, finish_application, shutdown_readiness});
         application.store(created, std::memory_order_release);
+        skeet::engine::debug_log_line("SourceApplication constructed, calling initialize");
         created->initialize(reinterpret_cast<std::uintptr_t>(loaded_module));
+        skeet::engine::debug_log_line("initialize returned, publishing ready");
         // This is the last application access on the worker. Publishing ready
         // admits deferred menu unload; its completion may now delete created.
         status.store(SourceDllStatus::ready, std::memory_order_release);
+        skeet::engine::debug_log_line("ready published");
         clear_startup_error_log(); // a successful start invalidates a stale report
         result = 0;
     } catch (const std::exception& error) {

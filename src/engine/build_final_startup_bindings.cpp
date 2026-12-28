@@ -1,5 +1,6 @@
 #include "skeet/engine/build_final_startup_bindings.hpp"
 #include "skeet/engine/overlay_build.hpp"
+#include "skeet/engine/debug_log.hpp"
 #include <cstring>
 #include <initializer_list>
 #include <cstdio>
@@ -161,6 +162,12 @@ BuildFinalStartupBindings initialize_build_final_startup_bindings(NativeDataImag
     const auto engine =
         checked(data.native_cell<void*>(0x43468D20u), 0x150, 0x64EE7E86, 0x39C0000, 0x64174E);
     const auto overlay = checked_overlay(data.native_cell<void*>(0x43468D08u));
+    debug_log_line(
+        "final bindings: client=%p engine=%p overlay=%p overlay_text=[0x%X,+0x%X) "
+        "overlay_data=[0x%X,+0x%X)",
+        static_cast<void*>(client.base), static_cast<void*>(engine.base),
+        static_cast<void*>(overlay.base), overlay.text_begin, overlay.text_size,
+        overlay.data_begin, overlay.data_size);
     client.code(0x3DC9B0, {0x55, 0x8B, 0xEC, 0x8B, 0x55, 8,    0x83, 0xEC, 0x1C, 0xF6,
                            0x42, 0x1C, 1,    0x0F, 0x84, 0x85, 0,    0,    0,    0x8B,
                            0x4A, 0x1C, 0x8B, 0xC1, 0xD1, 0xE8, 0xA8, 1,    0x74, 0x7A});
@@ -225,14 +232,28 @@ BuildFinalStartupBindings initialize_build_final_startup_bindings(NativeDataImag
     void** stream = nullptr;
     bool return_ambiguous = false;
     std::size_t return_raw = 0, return_rejected = 0;
-    for (const auto& variant : return_variants) {
+    for (std::size_t variant_index = 0; variant_index < sizeof(return_variants) / sizeof(return_variants[0]);
+         ++variant_index) {
+        const auto& variant = return_variants[variant_index];
+        std::size_t variant_raw = 0, variant_accepted = 0;
         for (const auto* candidate : overlay.find_all(variant.pattern)) {
             ++return_raw;
+            ++variant_raw;
             auto** const candidate_stream = read<void**>(candidate + variant.stream_operand);
             if (!in_overlay_storage(candidate_stream)) {
                 ++return_rejected;
                 continue;
             }
+            ++variant_accepted;
+            debug_log_line(
+                "return candidate variant=%zu site_rva=0x%IX stream_slot=%p stream_rva=0x%IX "
+                "*stream_slot=%p",
+                variant_index,
+                static_cast<std::size_t>(candidate - overlay.base),
+                static_cast<void*>(candidate_stream),
+                static_cast<std::size_t>(reinterpret_cast<std::uintptr_t>(candidate_stream) -
+                                         reinterpret_cast<std::uintptr_t>(overlay.base)),
+                *candidate_stream);
             if (!returned) {
                 returned = candidate;
                 stream = candidate_stream;
@@ -240,7 +261,11 @@ BuildFinalStartupBindings initialize_build_final_startup_bindings(NativeDataImag
                 return_ambiguous = true;
             }
         }
+        debug_log_line("return variant %zu summary raw=%zu accepted=%zu", variant_index,
+                       variant_raw, variant_accepted);
     }
+    debug_log_line("return search done raw=%zu rejected=%zu ambiguous=%d chosen=%s", return_raw,
+                   return_rejected, return_ambiguous ? 1 : 0, returned ? "yes" : "no");
     if (!returned || return_ambiguous) {
         char message[256];
         std::snprintf(message, sizeof message,
@@ -257,7 +282,7 @@ BuildFinalStartupBindings initialize_build_final_startup_bindings(NativeDataImag
     const auto* matrix = static_cast<const std::byte*>(nullptr);
     bool xref_ambiguous = false;
     std::size_t xref_raw = 0;
-    const auto collect_xref = [&](std::initializer_list<int> pattern) {
+    const auto collect_xref = [&](std::initializer_list<int> pattern, const char* label) {
         bool any = false;
         for (const auto* candidate : overlay.find_all(pattern)) {
             ++xref_raw;
@@ -265,6 +290,16 @@ BuildFinalStartupBindings initialize_build_final_startup_bindings(NativeDataImag
             if (!in_overlay_storage(candidate_matrix))
                 continue;
             any = true;
+            debug_log_line(
+                "xref candidate form=%s site_rva=0x%IX matrix_slot=%p matrix_rva=0x%IX "
+                "*matrix_slot=%p",
+                label, static_cast<std::size_t>(candidate - overlay.base),
+                static_cast<const void*>(candidate_matrix),
+                static_cast<std::size_t>(reinterpret_cast<std::uintptr_t>(candidate_matrix) -
+                                         reinterpret_cast<std::uintptr_t>(overlay.base)),
+                candidate_matrix && in_overlay_storage(candidate_matrix)
+                    ? *reinterpret_cast<void* const*>(candidate_matrix)
+                    : nullptr);
             if (!matrix) {
                 overlay_reference = candidate;
                 matrix = candidate_matrix;
@@ -274,8 +309,10 @@ BuildFinalStartupBindings initialize_build_final_startup_bindings(NativeDataImag
         }
         return any;
     };
-    if (!collect_xref({0x89, 0x1D, -1, -1, -1, -1, 0xF3, 0x0F, 0x10, 0x83}))
-        collect_xref({0x89, 0x3D, -1, -1, -1, -1, 0xF3, 0x0F, 0x10, 0x87});
+    if (!collect_xref({0x89, 0x1D, -1, -1, -1, -1, 0xF3, 0x0F, 0x10, 0x83}, "EBX/83"))
+        collect_xref({0x89, 0x3D, -1, -1, -1, -1, 0xF3, 0x0F, 0x10, 0x87}, "EDI/87");
+    debug_log_line("xref search done raw=%zu ambiguous=%d chosen=%s", xref_raw,
+                   xref_ambiguous ? 1 : 0, overlay_reference ? "yes" : "no");
     if (!overlay_reference || xref_ambiguous) {
         char message[256];
         std::snprintf(message, sizeof message,
@@ -286,6 +323,25 @@ BuildFinalStartupBindings initialize_build_final_startup_bindings(NativeDataImag
     }
     require(in_overlay_storage(stream) && in_overlay_storage(matrix),
             "Final overlay operands do not refer to their actual module storage");
+    {
+        const auto* previous_43468350 = data.native_cell<const std::byte*>(0x43468350u);
+        debug_log_line(
+            "publishing cells: 43468350 previous=%p (prev_rva=0x%IX) new_matrix=%p "
+            "(new_rva=0x%IX) same=%d feedback=0x%X float_slot=%p returned_rva=0x%IX "
+            "stream_rva=0x%IX",
+            static_cast<const void*>(previous_43468350),
+            previous_43468350
+                ? static_cast<std::size_t>(reinterpret_cast<std::uintptr_t>(previous_43468350) -
+                                           reinterpret_cast<std::uintptr_t>(overlay.base))
+                : 0,
+            static_cast<const void*>(matrix),
+            static_cast<std::size_t>(reinterpret_cast<std::uintptr_t>(matrix) -
+                                     reinterpret_cast<std::uintptr_t>(overlay.base)),
+            previous_43468350 == matrix ? 1 : 0, feedback, static_cast<void*>(float_slot),
+            static_cast<std::size_t>(returned - overlay.base),
+            static_cast<std::size_t>(reinterpret_cast<std::uintptr_t>(stream) -
+                                     reinterpret_cast<std::uintptr_t>(overlay.base)));
+    }
     data.native_cell<const std::byte*>(0x4346D540u) = client.base + 0x3DC9B0;
     data.native_cell<void**>(0x43476A40u) = float_slot;
     data.native_cell<const std::byte*>(0x43468D94u) = returned;

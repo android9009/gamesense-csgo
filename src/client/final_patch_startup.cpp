@@ -9,6 +9,7 @@
 #include "skeet/engine/hook_runtime_owner.hpp"
 #include "skeet/engine/hook_descriptor_storage.hpp"
 #include "skeet/engine/build_final_startup_bindings.hpp"
+#include "skeet/engine/debug_log.hpp"
 #include "skeet/network/incoming_update.hpp"
 #include "skeet/network/startup_user_messages.hpp"
 #include "skeet/network/receive_float_proxy.hpp"
@@ -145,13 +146,34 @@ void finish_final_engine_startup(ClientRuntimeStorage& storage,
     if (incoming || fire.target || fire.unknown_0 || overlay.target || state.target ||
         unload.final_patch.enabled || unload.second_patch.enabled || unload.cleared_patch.saved)
         throw std::logic_error("Final engine startup has already published its patches");
+    engine::debug_log_line("finish_final_engine_startup: resolving final bindings");
     const auto binding = engine::initialize_build_final_startup_bindings(data);
+    engine::debug_log_line(
+        "finish_final: bindings returned=%p stream_slot=%p *stream_slot=%p float_slot=%p "
+        "*float_slot=%p feedback=0x%X",
+        static_cast<const void*>(binding.overlay_return),
+        static_cast<void*>(binding.overlay_stream_slot), *binding.overlay_stream_slot,
+        static_cast<void*>(binding.float_proxy_slot), *binding.float_proxy_slot,
+        binding.player_feedback_offset);
     auto* const client = data.native_cell<void*>(0x434683E0u);
     auto* const klass = engine::find_client_class(client, 0xD929B4F3u);
     if (!klass || !klass->create_event)
         throw std::runtime_error("The actual CTEFireBullets event factory is missing");
     using CreateEvent = void*(__cdecl*)();
+    engine::debug_log_line("finish_final: calling CTEFireBullets create_event %p",
+                           reinterpret_cast<const void*>(klass->create_event));
     auto* const bullet = reinterpret_cast<CreateEvent>(klass->create_event)();
+    engine::debug_log_line("finish_final: bullet=%p stream=%p client_state=%p", bullet,
+                           *binding.overlay_stream_slot,
+                           data.native_cell<void*>(0x43468E44u));
+    engine::debug_log_line("finish_final: bullet_vtable=%p stream_vtable=%p client_state_vtable=%p",
+                           bullet ? *static_cast<void***>(bullet) : nullptr,
+                           *binding.overlay_stream_slot
+                               ? *static_cast<void***>(*binding.overlay_stream_slot)
+                               : nullptr,
+                           data.native_cell<void*>(0x43468E44u)
+                               ? *static_cast<void***>(data.native_cell<void*>(0x43468E44u))
+                               : nullptr);
     auto* const stream = *binding.overlay_stream_slot;
     auto* const client_state = data.native_cell<void*>(0x43468E44u);
     const auto actual_receiver = [](void* receiver, const engine::VtableHookMetadata& metadata) {
@@ -169,14 +191,21 @@ void finish_final_engine_startup(ClientRuntimeStorage& storage,
     fire.target = bullet;
     fire.unknown_0 = reinterpret_cast<std::uintptr_t>(incoming);
     incoming = reinterpret_cast<network::IncomingUpdatePatch*>(&fire);
+    engine::debug_log_line("finish_final: receiver checks passed; exchanging overlay vtable "
+                           "(orig=%p repl=%p)",
+                           static_cast<void*>(overlay.original_table),
+                           static_cast<void*>(overlay.replacement_table));
     overlay.target = stream;
     unload.final_patch = {static_cast<void**>(stream), overlay.original_table,
                           reinterpret_cast<std::uintptr_t>(overlay.replacement_table)};
     std::atomic_ref<void**>(*static_cast<void***>(stream)).exchange(overlay.replacement_table);
+    engine::debug_log_line("finish_final: overlay vtable exchanged, now %p",
+                           static_cast<void*>(*static_cast<void***>(stream)));
     state.target = client_state;
     unload.second_patch = {static_cast<void**>(client_state), state.original_table,
                            reinterpret_cast<std::uintptr_t>(state.replacement_table)};
     std::atomic_ref<void**>(*static_cast<void***>(client_state)).exchange(state.replacement_table);
+    engine::debug_log_line("finish_final: client_state vtable exchanged");
     auto* const original = *binding.float_proxy_slot;
     data.native_cell<void*>(0x43476A44u) = original;
     network::bind_receive_float_proxy(data);
@@ -185,9 +214,15 @@ void finish_final_engine_startup(ClientRuntimeStorage& storage,
     unload.cleared_patch = {binding.float_proxy_slot, original,
                             reinterpret_cast<std::uintptr_t>(replacement)};
     std::atomic_ref<void*>(*binding.float_proxy_slot).exchange(replacement);
+    engine::debug_log_line("finish_final: float proxy exchanged");
     entries = owners.entries();
-    for (auto* owner : entries)
-        engine::invoke<void>(owner, 3);
+    engine::debug_log_line("finish_final: invoking %zu owners slot 3", entries.size());
+    for (std::size_t owner_index = 0; owner_index < entries.size(); ++owner_index) {
+        engine::debug_log_line("finish_final: owner %zu/%zu invoke slot3 owner=%p", owner_index,
+                               entries.size(), entries[owner_index]);
+        engine::invoke<void>(entries[owner_index], 3);
+    }
+    engine::debug_log_line("finish_final: owners slot3 done");
     // Exact guest execution returns AL1 here to4355BB96. Subsequent protected
     // outer-caller checks are not part of43484F06's completed implementation.
 }

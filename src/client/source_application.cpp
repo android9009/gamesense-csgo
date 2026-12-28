@@ -20,6 +20,7 @@
 #include "skeet/menu/startup_config_path.hpp"
 #include "skeet/misc/settings_runtime_owner.hpp"
 #include "skeet/engine/build_hook_initialization.hpp"
+#include "skeet/engine/debug_log.hpp"
 #include "skeet/engine/hook_runtime_owner.hpp"
 #include "skeet/engine/build_material_bindings.hpp"
 #include "skeet/engine/build_skin_bindings.hpp"
@@ -87,10 +88,12 @@ struct SourceApplication::Data {
 
     void initialize_engine_and_features() {
         stage = "engine interfaces, offsets and module bindings";
+        engine::debug_log_line("stage: %s", stage);
         const auto& imports = window.startup_imports();
         engine.emplace(
             storage.initialize_engine_bindings(imports, static_cast<std::uint32_t>(__rdtsc())));
         stage = "renderer and main window";
+        engine::debug_log_line("stage: %s", stage);
         renderer = std::make_unique<ui::StartupRenderer>(
             storage.data_owner(), storage.menu_startup_data().dpi, assets.device_listener());
         assets.bind_renderer(*renderer);
@@ -103,9 +106,11 @@ struct SourceApplication::Data {
                                                          scripts, *renderer);
         shutdown->select_source_dll(module, completion);
         stage = "engine hook descriptors";
+        engine::debug_log_line("stage: %s", stage);
         engine::prepare_build_hook_descriptors(crt.descriptor_storage(), storage.memory(),
                                                imports.images, crt.hook_system());
         stage = "Lua image, material and skin bindings";
+        engine::debug_log_line("stage: %s", stage);
         executable_image =
             std::make_unique<script::SourceScriptExecutableImage>(storage.data_owner());
         const auto materials = engine::initialize_build_material_bindings(
@@ -113,38 +118,47 @@ struct SourceApplication::Data {
         const auto skin_engine =
             engine::initialize_build_skin_bindings(storage.data(), imports.images);
         stage = "menu cursor and input interfaces";
+        engine::debug_log_line("stage: %s", stage);
         storage.bind_input_interfaces();
         stage = "source feature contexts";
+        engine::debug_log_line("stage: %s", stage);
         features = std::make_unique<SourceFeatureRuntime>(
             SourceFeatureInputs{storage, *engine, crt, configuration, static_crt, window, players,
                                 scripts, animation_cleanup, assets, *renderer, *main_window,
                                 *presets, *shutdown, materials, skin_engine, final_initializer()});
         stage = "57 feature factories";
+        engine::debug_log_line("stage: %s", stage);
         constructing_features = true;
         features->initialize_features(sources);
         constructing_features = false;
         stage = "menu and runtime hook contexts";
+        engine::debug_log_line("stage: %s", stage);
         (void)ui::initialize_main_menu_config_path(storage.config_storage());
         auto& menu = features->compose_menu();
         features->bind_hook_contexts();
         features->menu_settings().capture_default_layout(menu);
         stage = "saved menu settings";
+        engine::debug_log_line("stage: %s", stage);
         menu_tail = std::make_unique<FinalMenuStartupTail>(
             storage, *main_window, features->menu_settings(), *presets, *renderer);
         menu_tail->initialize();
         stage = "post initialization contexts and feature callbacks";
+        engine::debug_log_line("stage: %s", stage);
         post = std::make_unique<PostInitializationOwner>(
             storage, *engine, *main_window, *renderer, assets.icon_cache(), assets.startup_icons(),
             window.subclass(), *presets, scripts.require_owner(), shutdown->finalizer());
         window.bind_subclass_callback();
         initialize_final_feature_callbacks(storage);
         stage = "client class and receive proxy patches";
+        engine::debug_log_line("stage: %s", stage);
         capture_final_startup_patches(storage, features->player_receives(),
                                       features->visual_receives(), features->skins(),
                                       features->class_factories());
         stage = "SDK user message bindings";
+        engine::debug_log_line("stage: %s", stage);
         network::prepare_startup_user_message_patches(storage.data());
         stage = "final engine and Steam overlay bindings";
+        engine::debug_log_line("stage: %s", stage);
         finish_final_engine_startup(storage, features->hooks());
         // Source concurrency policy: publish the focus callback last. Its
         // first engine invocation runs4341F57F's2/7 passes, startup scripts
@@ -153,6 +167,7 @@ struct SourceApplication::Data {
         // The original initializer installed focus earlier; no final-tail
         // operation depends on that receiver already being hooked.
         stage = "focus overlay publication";
+        engine::debug_log_line("stage: %s", stage);
         focus_publication_started = true;
         features->hooks().initialize_focus(*post, features->visual());
         complete = true;
@@ -166,8 +181,10 @@ void SourceApplication::initialize(std::uintptr_t argument) {
     if (data_->started)
         throw std::logic_error("Source application initialization has already started");
     data_->started = true;
+    engine::debug_log_line("SourceApplication::initialize enter arg=0x%IX", argument);
     try {
         (void)data_->startup.initialize(argument);
+        engine::debug_log_line("startup.initialize returned complete=%d stage=%s", data_->complete ? 1 : 0, data_->stage);
     } catch (const std::exception& error) {
         throw std::runtime_error(std::string(data_->stage) + ": " + error.what());
     }

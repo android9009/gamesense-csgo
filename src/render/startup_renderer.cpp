@@ -1,5 +1,6 @@
 #include "skeet/render/startup_renderer.hpp"
 #include "skeet/engine/overlay_build.hpp"
+#include "skeet/engine/debug_log.hpp"
 #include "skeet/menu_window.hpp"
 #include <array>
 #include <bit>
@@ -127,9 +128,15 @@ IDirect3DDevice9** shader_device_slot(const engine::NativeDataImage& data) {
 }
 void** overlay_bridge_holder(const engine::NativeDataImage& data) {
     auto* module = data.native_cell<std::byte*>(0x43468D08);
-    if (!module)
+    if (!module) {
+        engine::debug_log_line("bridge_holder: overlay module cell 43468D08 is null");
         return nullptr; //43384182 explicitly accepts a missing bridge.
+    }
     const auto identity = engine::require_overlay_build_identity(module);
+    engine::debug_log_line(
+        "bridge_holder: overlay=%p ts=0x%08X csum=0x%08X size=0x%X nt=0x%X sections=%u",
+        static_cast<void*>(module), identity.timestamp, identity.checksum, identity.image_size,
+        identity.nt_offset, static_cast<unsigned>(identity.section_count));
     const auto image = checked_overlay_image(module, identity);
     // CD3D9Renderer's genuine frame producer reads the active renderer slot,
     // tests it, and publishes it to that SAME slot before copying the
@@ -144,7 +151,9 @@ void** overlay_bridge_holder(const engine::NativeDataImage& data) {
         0x8B, 0x0D, -1, -1, -1, -1, 0x85, 0xC9, 0x0F, 0x85, -1,   -1, -1, -1, 0xDD, 0xD8,
         0x89, -1,   -1, -1, -1, -1, 0xF3, 0x0F, 0x10, -1,   -1,   -1, -1, -1, 0xF3, 0x0F};
     const std::byte* found = nullptr;
-    std::size_t raw_matches = 0;
+    unsigned char found_store_modrm = 0, found_float_modrm = 0;
+    std::uint32_t found_float_disp = 0;
+    std::size_t raw_matches = 0, accepted_matches = 0;
     for (std::size_t i = 0; i + pattern.size() <= image.text.size; ++i) {
         const auto* code = image.text.first + i;
         if (!matches(code, pattern))
@@ -152,17 +161,33 @@ void** overlay_bridge_holder(const engine::NativeDataImage& data) {
         ++raw_matches;
         const auto store_modrm = static_cast<unsigned char>(code[17]);
         const auto float_modrm = static_cast<unsigned char>(code[25]);
-        if ((store_modrm != 0x1D && store_modrm != 0x3D) ||
-            (float_modrm != 0x83 && float_modrm != 0x87))
-            continue;
         const auto address = read<std::uint32_t>(code + 2);
-        if (address != read<std::uint32_t>(code + 18))
-            continue;
+        const auto store_address = read<std::uint32_t>(code + 18);
+        const auto float_disp = read<std::uint32_t>(code + 26);
         auto** const candidate = reinterpret_cast<void**>(std::uintptr_t(address));
-        if (!Image::contains(image.data, candidate, 12))
+        const bool modrm_ok = (store_modrm == 0x1D || store_modrm == 0x3D) &&
+                              (float_modrm == 0x83 || float_modrm == 0x87);
+        const bool operands_equal = address == store_address;
+        const bool in_data = Image::contains(image.data, candidate, 12);
+        engine::debug_log_line(
+            "producer candidate #%zu rva=0x%IX store_modrm=0x%02X float_modrm=0x%02X "
+            "load=0x%08X store=0x%08X disp=0x%X modrm_ok=%d operands_equal=%d holder_in_data=%d",
+            raw_matches, static_cast<std::size_t>(code - module),
+            static_cast<unsigned>(store_modrm), static_cast<unsigned>(float_modrm), address,
+            store_address, float_disp, modrm_ok ? 1 : 0, operands_equal ? 1 : 0,
+            in_data ? 1 : 0);
+        if (!modrm_ok)
             continue;
+        if (!operands_equal)
+            continue;
+        if (!in_data)
+            continue;
+        ++accepted_matches;
         require(!found, "Active overlay renderer producer is ambiguous");
         found = code;
+        found_store_modrm = store_modrm;
+        found_float_modrm = float_modrm;
+        found_float_disp = float_disp;
     }
     if (!found) {
         char message[192];
@@ -173,6 +198,15 @@ void** overlay_bridge_holder(const engine::NativeDataImage& data) {
         throw std::runtime_error(message);
     }
     auto** holder = reinterpret_cast<void**>(std::uintptr_t(read<std::uint32_t>(found + 2)));
+    engine::debug_log_line(
+        "bridge_holder chosen: producer_rva=0x%IX holder=%p holder_rva=0x%IX *holder=%p "
+        "store_modrm=0x%02X float_modrm=0x%02X float_disp=0x%X raw=%zu accepted=%zu",
+        static_cast<std::size_t>(found - module), static_cast<void*>(holder),
+        static_cast<std::size_t>(reinterpret_cast<std::uintptr_t>(holder) -
+                                 reinterpret_cast<std::uintptr_t>(module)),
+        *holder, static_cast<unsigned>(found_store_modrm),
+        static_cast<unsigned>(found_float_modrm), found_float_disp, raw_matches,
+        accepted_matches);
     // Its current value is nullable and remains owned by Steam. FrameRuntime
     // rereads the holder each invocation; no captured object is instantiated.
     return holder;
@@ -239,6 +273,8 @@ StartupRenderer::StartupRenderer(std::shared_ptr<engine::NativeDataImage> data, 
 void StartupRenderer::initialize() {
     initialize_window_size(renderer_.backend());
     initialize_startup_fonts(renderer_);
+    engine::debug_log_line("StartupRenderer::initialize publishing cell 43468350 = bridge_holder %p",
+                           static_cast<void*>(bindings_.bridge_holder));
     data_->native_cell<void**>(0x43468350) = bindings_.bridge_holder;
     data_->native_cell<RendererContainer*>(0x4347690C) = &renderer_;
 }

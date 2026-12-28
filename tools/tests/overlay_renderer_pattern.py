@@ -22,8 +22,8 @@ assert len(values) == 32, f'expected 32 pattern entries, got {len(values)}'
 assert values == expected, f'overlay producer pattern drifted: {values}'
 assert 0xA4 not in values and 0x14 not in values and 0x1F not in values, \
     'a build-specific displacement is pinned in the producer pattern again'
-assert 'store_modrm != 0x1D && store_modrm != 0x3D' in renderer
-assert 'float_modrm != 0x83 && float_modrm != 0x87' in renderer
+assert 'store_modrm == 0x1D || store_modrm == 0x3D' in renderer
+assert 'float_modrm == 0x83 || float_modrm == 0x87' in renderer
 
 # Final startup collects candidates from every return-pattern variant and
 # keeps only operands landing in the overlay's storage, instead of letting
@@ -32,8 +32,8 @@ assert 'float_modrm != 0x83 && float_modrm != 0x87' in renderer
 final = read('src/engine/build_final_startup_bindings.cpp')
 assert 'overlay.find_all(variant.pattern)' in final
 assert 'overlay.find_all(pattern)' in final
-assert 'collect_xref({0x89, 0x1D, -1, -1, -1, -1, 0xF3, 0x0F, 0x10, 0x83})' in final
-assert 'collect_xref({0x89, 0x3D, -1, -1, -1, -1, 0xF3, 0x0F, 0x10, 0x87})' in final
+assert 'collect_xref({0x89, 0x1D, -1, -1, -1, -1, 0xF3, 0x0F, 0x10, 0x83}, "EBX/83")' in final
+assert 'collect_xref({0x89, 0x3D, -1, -1, -1, -1, 0xF3, 0x0F, 0x10, 0x87}, "EDI/87")' in final
 assert 'in_overlay_storage(candidate_stream)' in final
 assert 'in_overlay_storage(candidate_matrix)' in final
 

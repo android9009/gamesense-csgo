@@ -11,6 +11,7 @@
 #include "skeet/misc/auto_accept_owner.hpp"
 #include "skeet/network/client_state_hook_family.hpp"
 #include "skeet/network/packet_dispatch.hpp"
+#include "skeet/engine/debug_log.hpp"
 #include "skeet/script/client_api.hpp"
 #include <array>
 #include <stdexcept>
@@ -415,7 +416,12 @@ void validate_families(HookDescriptorStorage& storage, VtableHookRegistry& hooks
 }
 void prepare_build_hook_descriptors(HookDescriptorStorage& storage, JobMemory memory,
                                     NativeImageEnvironment images, HookDescriptorSystem system) {
+    debug_log_line("prepare_build_hook_descriptors: %zu recipes", descriptors.size());
+    std::size_t recipe_index = 0;
     for (const auto& recipe : descriptors) {
+        debug_log_line("hook recipe %zu/%zu descriptor=0x%X module_cell=0x%X module=%p",
+                       recipe_index, descriptors.size(), recipe.descriptor, recipe.module_cell,
+                       static_cast<void*>(storage.image().native_cell<std::byte*>(recipe.module_cell)));
         auto& metadata = storage.at(recipe.descriptor);
         prepare_rtti_vtable_hook(metadata,
                                  storage.image().native_cell<std::byte*>(recipe.module_cell),
@@ -427,7 +433,13 @@ void prepare_build_hook_descriptors(HookDescriptorStorage& storage, JobMemory me
         if (!metadata.replacement_table)
             throw std::runtime_error("Required build hook RTTI table or allocation is unavailable");
         bind_descriptor_entries(recipe, metadata, nullptr);
+        debug_log_line(
+            "hook recipe %zu done original_table=%p replacement_table=%p target=%p",
+            recipe_index, static_cast<void*>(metadata.original_table),
+            static_cast<void*>(metadata.replacement_table), metadata.target);
+        ++recipe_index;
     }
+    debug_log_line("prepare_build_hook_descriptors: done");
 }
 void bind_build_hook_runtime_contexts(HookDescriptorStorage& storage, VtableHookRegistry& hooks,
                                       const BuildHookFamilies& families) {
