@@ -86,6 +86,51 @@ std::byte* find_unique(std::byte* module, const std::uint8_t* pattern, std::uint
         return nullptr; // ambiguous
     return hit;
 }
+// Resolves a call-site pattern: every hit must carry an E8 at call_offset
+// and all hits must resolve to the same in-module target.
+void* resolve_call_sites(std::byte* module, std::size_t span, const std::uint8_t* pattern,
+                         std::uint32_t length, std::ptrdiff_t call_offset, int& hits) {
+    hits = 0;
+    void* common = nullptr;
+    bool conflict = false;
+    for (std::uint32_t occ = 0; occ < 16; ++occ) {
+        auto* site = engine::executable_pattern(module, pattern, length, occ);
+        if (!site)
+            break;
+        ++hits;
+        if (std::to_integer<unsigned>(site[call_offset]) != 0xE8) {
+            conflict = true;
+            continue;
+        }
+        const auto rel = read_at<std::int32_t>(site, call_offset + 1);
+        void* target = const_cast<std::byte*>(site + call_offset + 5 + rel);
+        const auto lo = reinterpret_cast<std::uintptr_t>(module);
+        const auto at = reinterpret_cast<std::uintptr_t>(target);
+        if (!span || at < lo || at >= lo + span) {
+            conflict = true;
+            continue;
+        }
+        if (!common)
+            common = target;
+        else if (common != target)
+            conflict = true;
+    }
+    return conflict ? nullptr : common;
+}
+// Soft validator for a CEconItemView constructor: C7 0x, <vtable in module>
+// within the first 160 bytes. Returns the vtable immediate or 0.
+const void* ctor_vtable_hint(std::byte* module, std::size_t span, const void* fn) {
+    const auto* code = static_cast<const std::byte*>(fn);
+    const auto lo = reinterpret_cast<std::uintptr_t>(module);
+    for (int i = 0; i + 6 < 160; ++i) {
+        if (std::to_integer<unsigned>(code[i]) != 0xC7 || code[i + 1] > std::byte(7))
+            continue;
+        const auto imm = read_at<std::uintptr_t>(code, i + 2);
+        if (span && imm >= lo && imm < lo + span)
+            return reinterpret_cast<const void*>(imm);
+    }
+    return nullptr;
+}
 void* call_target(const std::byte* site) { // site points at the E8 opcode
     const auto rel = read_at<std::int32_t>(site, 1);
     return const_cast<std::byte*>(site + 5 + rel);
@@ -460,22 +505,39 @@ void preview_attach(client::ClientRuntimeStorage& storage, ui::RendererBackend& 
                                                         0xCC, 0xCC, 0xCC, 0x74, 0x0F};
         mdl_create = find_unique(s.client, kMdlCreate, sizeof(kMdlCreate));
         setup_bones = find_unique(s.client, kSetupBones, sizeof(kSetupBones));
-        if (auto* site = find_unique(s.client, kEconCtorSite, sizeof(kEconCtorSite))) {
-            void* target = call_target(site);
-            if (in_module(s.client, s.client_span, target))
-                econ_ctor = target;
+        int ctor_hits = 0;
+        {
+            static constexpr std::uint8_t kEconCtorHead[] = {
+                0xE8, 0xCC, 0xCC, 0xCC, 0xCC, 0x8B, 0x4D, 0xCC, 0xC7, 0x87, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+            static constexpr std::uint8_t kEconCtorMid[] = {
+                0xE8, 0xCC, 0xCC, 0xCC, 0xCC, 0x8B, 0x4D, 0xCC, 0xC7, 0x87, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x85, 0xC9, 0x74, 0xCC};
+            econ_ctor = resolve_call_sites(s.client, s.client_span, kEconCtorSite,
+                                           sizeof(kEconCtorSite), 0, ctor_hits);
+            if (!econ_ctor)
+                econ_ctor = resolve_call_sites(s.client, s.client_span, kEconCtorMid,
+                                               sizeof(kEconCtorMid), 0, ctor_hits);
+            if (!econ_ctor)
+                econ_ctor = resolve_call_sites(s.client, s.client_span, kEconCtorHead,
+                                               sizeof(kEconCtorHead), 0, ctor_hits);
+            engine::debug_log_line("preview: econ ctor=%p hits=%d vtable_hint=%p",
+                                   econ_ctor, ctor_hits,
+                                   econ_ctor ? ctor_vtable_hint(s.client, s.client_span,
+                                                               econ_ctor)
+                                             : nullptr);
         }
-        if (auto* site = find_unique(s.client, kEconUpdateSite, sizeof(kEconUpdateSite))) {
-            void* target = call_target(site);
-            if (in_module(s.client, s.client_span, target))
-                econ_update = target;
+        {
+            int hits = 0;
+            econ_update = resolve_call_sites(s.client, s.client_span, kEconUpdateSite,
+                                             sizeof(kEconUpdateSite), 0, hits);
+            engine::debug_log_line("preview: econ update=%p hits=%d", econ_update, hits);
         }
-        if (auto* site = find_unique(s.client, kEconAttrSite, sizeof(kEconAttrSite))) {
-            if (std::to_integer<unsigned>(site[38]) == 0xE8) {
-                void* target = call_target(site + 38);
-                if (in_module(s.client, s.client_span, target))
-                    econ_set_attr = target;
-            }
+        {
+            int hits = 0;
+            econ_set_attr = resolve_call_sites(s.client, s.client_span, kEconAttrSite,
+                                               sizeof(kEconAttrSite), 38, hits);
+            engine::debug_log_line("preview: econ attr=%p hits=%d", econ_set_attr, hits);
         }
         if (auto* site = find_unique(s.client, kRtAllocSite, sizeof(kRtAllocSite)))
             s.rt_alloc_disable_field = read_at<std::int32_t>(site, 2);
@@ -497,6 +559,12 @@ void preview_attach(client::ClientRuntimeStorage& storage, ui::RendererBackend& 
         rv_alt, s.studio_render, s.model_render, s.model_cache, s.allocator, mdl_create,
         setup_bones, econ_ctor, econ_update, econ_set_attr,
         static_cast<int>(s.rt_alloc_disable_field));
+    auto vtbl = [](void* object) {
+        return object ? *static_cast<void***>(object) : nullptr;
+    };
+    engine::debug_log_line("preview: vtables ms=%p rv=%p sr=%p mr=%p mc=%p",
+                           vtbl(s.material_system), vtbl(s.render_view), vtbl(s.studio_render),
+                           vtbl(s.model_render), vtbl(s.model_cache));
 }
 
 std::int32_t preview_texture(std::int32_t definition, std::int32_t paint, float wear,
