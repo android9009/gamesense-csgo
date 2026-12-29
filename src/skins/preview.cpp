@@ -2,6 +2,7 @@
 
 #include "skeet/client/runtime_storage.hpp"
 #include "skeet/engine/debug_log.hpp"
+#include "skeet/skins/native_entity_cosmetics.hpp"
 #include "skeet/engine/executable_pattern.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include "skeet/render/backend.hpp"
@@ -173,6 +174,14 @@ struct State {
     int ctor_candidate_count = 0;
     bool ctor_validated = false;
     bool econ_manual = false;
+    void* engine_client = nullptr;
+    void* entity_list = nullptr;
+    NativeCosmeticOffsets fields{};
+    bool have_fields = false;
+    std::array<std::byte, 32> econ_header{};
+    bool have_header = false;
+    std::ptrdiff_t live_def_offset = -1;
+    std::ptrdiff_t live_iface_offset = 0x0C;
     std::ptrdiff_t rt_alloc_disable_field = -1;
     void* econ_view = nullptr;
     void* merged = nullptr;
@@ -340,14 +349,97 @@ bool validate_ctor_candidate(State& s, void* fn) {
     return ok;
 }
 
-// Resolves a usable econ-view construction path once (render thread):
-// pattern ctor -> scanned candidates -> manual zero+vtable construction.
+// Locates a live embedded CEconItemView (held weapon via the cosmetic
+// entity offsets) and learns the view vtable, header words and the true
+// definition-index offset from it. Read-only except one validated
+// GetStaticData call on the identified view.
+bool discover_live_view(State& s) {
+    if (!s.have_fields || !s.engine_client || !s.entity_list || !s.client)
+        return false;
+    const int index = engine::invoke<std::int32_t>(s.engine_client, 12);
+    if (index <= 0 || index > 1024)
+        return false;
+    void* player = engine::invoke<void*>(s.entity_list, 3, index);
+    if (!player)
+        return false;
+    const std::uint32_t handle = read_at<std::uint32_t>(player, s.fields.active_weapon);
+    if (handle == 0xFFFFFFFF)
+        return false;
+    void* weapon = engine::invoke<void*>(s.entity_list, 4, handle);
+    if (!weapon)
+        return false;
+    const std::uint16_t weapon_def = read_at<std::uint16_t>(weapon, s.fields.definition);
+    if (!weapon_def || weapon_def > 6000)
+        return false;
+    const auto lo = reinterpret_cast<std::uintptr_t>(s.client);
+    auto in_span = [&](const void* pointer) {
+        const auto at = reinterpret_cast<std::uintptr_t>(pointer);
+        return s.client_span != 0 && at >= lo && at < lo + s.client_span;
+    };
+    // Candidate view bases: attribute-list anchor first (view+580 in two
+    // independent public layouts), then definition-index anchors.
+    std::array<std::ptrdiff_t, 5> bases{{s.fields.attributes - 576, s.fields.attributes - 580,
+                                         s.fields.attributes - 584, s.fields.definition - 490,
+                                         s.fields.definition - 0x1D8}};
+    for (const auto base_off : bases) {
+        if (base_off < 0)
+            continue;
+        std::byte* view = static_cast<std::byte*>(weapon) + base_off;
+        void* vt = read_at<void*>(view, 0);
+        if (!in_span(vt))
+            continue;
+        std::ptrdiff_t def_off = -1;
+        for (const auto cand : kDefIndexCandidates) {
+            if (read_at<std::uint16_t>(view, cand) == weapon_def) {
+                def_off = cand;
+                break;
+            }
+        }
+        if (def_off < 0)
+            continue;
+        std::ptrdiff_t iface_off = -1;
+        for (const auto off :
+             {std::ptrdiff_t(0x0C), std::ptrdiff_t(0x08), std::ptrdiff_t(0x10)}) {
+            void* cand_vt = read_at<void*>(view, off);
+            if (!in_span(cand_vt))
+                continue;
+            auto** table = static_cast<void***>(cand_vt);
+            if (!in_span(table[12]))
+                continue;
+            void* defn = engine::invoke<void*>(view + off, 12); // GetStaticData
+            if (defn && read_at<std::int16_t>(defn, 8) == static_cast<std::int16_t>(weapon_def)) {
+                iface_off = off;
+                break;
+            }
+        }
+        if (iface_off < 0)
+            continue;
+        s.econ_vtable = vt;
+        s.live_def_offset = def_off;
+        s.live_iface_offset = iface_off;
+        std::memcpy(s.econ_header.data(), view, s.econ_header.size());
+        s.have_header = true;
+        engine::debug_log_line(
+            "preview: live view def=%d base=%d def_off=%d iface_off=%d vt=%p", weapon_def,
+            static_cast<int>(base_off), static_cast<int>(def_off),
+            static_cast<int>(iface_off), vt);
+        return true;
+    }
+    engine::debug_log_line("preview: live view not found wdef=%d def_abs=%d attr_abs=%d",
+                           weapon_def, static_cast<int>(s.fields.definition),
+                           static_cast<int>(s.fields.attributes));
+    return false;
+}
+
+// Resolves a usable econ-view construction path (render thread): pattern
+// ctor -> scanned candidates -> live-view header -> manual construction.
 bool ensure_ctor(State& s) {
     if (s.ctor_validated)
         return s.econ_ctor != nullptr || s.econ_vtable != nullptr;
-    s.ctor_validated = true;
-    if (s.econ_ctor && validate_ctor_candidate(s, s.econ_ctor))
+    if (s.econ_ctor && validate_ctor_candidate(s, s.econ_ctor)) {
+        s.ctor_validated = true;
         return true;
+    }
     if (s.econ_ctor) {
         engine::debug_log_line("preview: pattern econ ctor %p failed validation",
                                s.econ_ctor);
@@ -360,8 +452,13 @@ bool ensure_ctor(State& s) {
                                ok ? 1 : 0);
         if (ok) {
             s.econ_ctor = candidate;
+            s.ctor_validated = true;
             return true;
         }
+    }
+    if (discover_live_view(s)) {
+        s.ctor_validated = true;
+        return true;
     }
     return s.econ_vtable != nullptr;
 }
@@ -459,7 +556,15 @@ bool rebuild(State& s, std::int32_t def, std::int32_t paint, float wear, std::in
         }
         void* iface = static_cast<std::byte*>(view) + kEconInterfaceOffset;
         bool calibrated = false;
-        for (const auto offset : kDefIndexCandidates) {
+        std::array<std::ptrdiff_t, 3> def_offsets{{kEconInterfaceOffset, 0, 0}};
+        (void)def_offsets;
+        std::array<std::ptrdiff_t, 2> cand_offsets = kDefIndexCandidates;
+        if (s.live_def_offset > 0) {
+            cand_offsets = {s.live_def_offset, kDefIndexCandidates[0]};
+            if (s.live_def_offset == kDefIndexCandidates[0])
+                cand_offsets = {s.live_def_offset, kDefIndexCandidates[1]};
+        }
+        for (const auto offset : cand_offsets) {
             const auto saved = read_at<std::uint16_t>(view, offset);
             write_at<std::uint16_t>(view, offset, static_cast<std::uint16_t>(def));
             void* candidate = engine::invoke<void*>(iface, 12); // GetStaticData
@@ -648,7 +753,8 @@ bool render_frame(State& s) {
 
 } // namespace
 
-void preview_attach(client::ClientRuntimeStorage& storage, ui::RendererBackend& backend) {
+void preview_attach(client::ClientRuntimeStorage& storage,
+                    const client::EngineRuntimeBindings& engine, ui::RendererBackend& backend) {
     State& s = state();
     if (s.attached)
         return;
@@ -667,6 +773,18 @@ void preview_attach(client::ClientRuntimeStorage& storage, ui::RendererBackend& 
     s.studio_render = cell(0x43468A4C);
     s.model_render = cell(0x43468974);
     s.model_cache = cell(0x43469330);
+    {
+        const auto core = engine.interfaces.core();
+        s.engine_client = core.engine_client;
+        s.entity_list = core.entity_list;
+    }
+    s.fields = native_cosmetic_offsets(storage.offsets().globals);
+    s.have_fields = true;
+    engine::debug_log_line("preview: fields def=%d attr=%d active=%d ec=%p el=%p",
+                           static_cast<int>(s.fields.definition),
+                           static_cast<int>(s.fields.attributes),
+                           static_cast<int>(s.fields.active_weapon), s.engine_client,
+                           s.entity_list);
     if (auto* tier0 = GetModuleHandleW(L"tier0.dll")) {
         if (auto* slot = GetProcAddress(tier0, "g_pMemAlloc"))
             s.allocator = *reinterpret_cast<void**>(reinterpret_cast<void*>(slot));

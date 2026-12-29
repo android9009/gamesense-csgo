@@ -366,7 +366,7 @@ void SourceFeatureRuntime::bind_hook_contexts() {
 ui::RootMenu& SourceFeatureRuntime::compose_menu() {
     auto& d = *data_;
     auto& in = d.inputs;
-    skins::preview_attach(in.storage, in.renderer.renderer().backend());
+    skins::preview_attach(in.storage, in.engine, in.renderer.renderer().backend());
     return in.main_window.compose({in.configuration.widget_identities(), in.crt.rage_groups(),
                                    d.camera.runtime(), d.miscellaneous.runtime(),
                                    d.settings.runtime(), d.skins.catalog(), d.skins.refresh(),

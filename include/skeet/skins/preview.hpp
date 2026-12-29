@@ -3,6 +3,7 @@
 
 namespace skeet::client {
 class ClientRuntimeStorage;
+struct EngineRuntimeBindings;
 }
 namespace skeet::ui {
 class RendererBackend;
@@ -15,9 +16,13 @@ namespace skeet::skins {
 inline constexpr std::int32_t preview_rt_width = 512;
 inline constexpr std::int32_t preview_rt_height = 320;
 
-// Called once from menu composition with the canonical runtime storage and
-// the menu renderer backend. Resolves interfaces and client.dll patterns.
-void preview_attach(client::ClientRuntimeStorage& storage, ui::RendererBackend& backend);
+// Called once from menu composition with the canonical runtime storage,
+// engine bindings and the menu renderer backend. Resolves interfaces,
+// client.dll patterns and the cosmetic entity offsets used to locate a
+// live econ view (vtable source) at render time.
+void preview_attach(client::ClientRuntimeStorage& storage,
+                    const client::EngineRuntimeBindings& engine,
+                    ui::RendererBackend& backend);
 
 // Render-thread entry used by the Item panel draw. Returns a backend
 // texture index for the current selection, or -1 to draw the icon instead.
