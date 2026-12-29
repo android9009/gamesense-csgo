@@ -1921,12 +1921,20 @@ struct SkinItemPanel final : Widget {
         geometry.bounds.height = std::max(px(245), parent->geometry.bounds.height - px(45) - reserve);
     }
     void resize(const SliderMetrics&) override { resize_panel(); }
-    int preview_top() const { return px(29); }
+    int preview_top() const { return px(41); }
     int buttons_y() const { return geometry.bounds.height - px(23); }
+    // diag25: the panel is split in two stacked sections — a Preview
+    // section on top (flat icon again; the 3D render experiment is
+    // abandoned) and a Settings section below it holding Quality/Seed/
+    // StatTrak and the Equip/Remove buttons. The settings block is
+    // pushed down by the caption+divider height when attributes exist.
+    int controls_shift() const {
+        return (browser.draft.definition > 0 && !browser.no_attributes(browser.draft.definition)) ? px(16) : 0;
+    }
     int preview_height() const {
         const bool attributes = browser.draft.definition > 0 && !browser.no_attributes(browser.draft.definition);
         const int decal_space = browser.decal_count() ? 48 : 0;
-        return std::max(px(50), buttons_y() - preview_top() - px((attributes ? (browser.draft.stattrak ? 134 : 101) : 8) + decal_space));
+        return std::max(px(50), buttons_y() - preview_top() - px((attributes ? (browser.draft.stattrak ? 150 : 117) : 8) + decal_space));
     }
     void dpi_changed(float s,const SliderMetrics& m) override { scale=s; resize(m); }
     void reset_input() override { held=false; drag=0; Widget::reset_input(); }
@@ -1944,11 +1952,12 @@ struct SkinItemPanel final : Widget {
     }
     bool mouse(const InputMessage& m,Point p) override {
         const int x=p.x-geometry.bounds.x,y=p.y-geometry.bounds.y;
+        const int cshift=controls_shift();
         if (m.message==0x200 && drag) { update_slider(x); return true; }
         if (m.message==0x201 && hit_test(p)) {
             held=true;
             if (browser.draft.definition > 0 && !browser.no_attributes(browser.draft.definition)) {
-                const int top = preview_top() + preview_height();
+                const int top = preview_top() + preview_height() + cshift;
                 if (y>=top+px(18) && y<top+px(36)) drag=1;
                 else if (y>=top+px(51) && y<top+px(69)) drag=2;
                 else if (browser.draft.stattrak && y>=top+px(108) && y<top+px(128)) drag=3;
@@ -1973,7 +1982,7 @@ struct SkinItemPanel final : Widget {
             browser.decal_scroll = 0;
             return true;
         }
-        if (!browser.no_attributes(d.definition) && y>=preview_top()+preview_height()+px(75) && y<preview_top()+preview_height()+px(96)) {
+        if (!browser.no_attributes(d.definition) && y>=preview_top()+preview_height()+cshift+px(75) && y<preview_top()+preview_height()+cshift+px(96)) {
             d.stattrak=!d.stattrak; browser.save_draft();
             browser.update_equipped_draft();
         }
@@ -1999,24 +2008,12 @@ struct SkinItemPanel final : Widget {
             q.rectangle_outline({bx,y,bw,px(22),side == browser.selected_side ? accent : 0xff101010},1);
             q.text(bx+bw/2,y+px(11),side == browser.selected_side ? accent : 0xff999999,0x10,bw,side == 2 ? u"T" : u"CT");
         }
+        q.text(x+px(3),y+px(25),0xff888888,0,w,u"Preview");
         if (d.definition<=0) { q.text(x,y+preview_top(),0xff999999,0,w,u"Select a skin"); return; }
         const int preview = preview_height(), top = preview_top();
         q.rectangle({x,y+top,w,preview,0xff202020}); q.rectangle_outline({x,y+top,w,preview,0xff393939},1);
         bool budget=true;
-        bool used_preview=false;
-        if (d.definition < 1000 && !skins::browser_is_agent(d.definition) && !skins::browser_is_mask(d.definition)) {
-            const int tex = skins::preview_texture(d.definition, d.paint, skins::quality_to_wear(d.quality), d.seed);
-            if (tex >= 0) {
-                const int iw = skins::preview_rt_width, ih = skins::preview_rt_height;
-                const int aw = w - px(6), ah = std::max(1, preview - px(32));
-                const float sc = std::min(float(aw) / float(iw), float(ah) / float(ih));
-                const int dw = int(iw * sc), dh = int(ih * sc);
-                q.texture({x+px(3)+(aw-dw)/2, y+top+px(2)+(ah-dh)/2, std::uint32_t(tex), 0xffffffff,
-                           0, 0, iw, ih, 0, sc});
-                used_preview = true;
-            }
-        }
-        if (!used_preview) browser.draw_image(q,x+px(3),y+top+px(2),w-px(6),std::max(1,preview-px(32)),d.definition,d.paint,budget);
+        browser.draw_image(q,x+px(3),y+top+px(2),w-px(6),std::max(1,preview-px(32)),d.definition,d.paint,budget);
         const bool direct = skins::browser_is_agent(d.definition) || skins::browser_is_mask(d.definition);
         q.text(x+px(5),y+top+preview-px(27),0xffeeeeee,0,w-px(10),direct ? browser.item_name(d.definition) : browser.paint_name(d.paint));
         const bool unavailable = (skins::browser_is_agent(d.definition) && skins::browser_agent_team(d.definition) != browser.selected_side) ||
@@ -2032,11 +2029,14 @@ struct SkinItemPanel final : Widget {
             q.rectangle({x+px(6),y+top+preview+yy+px(16),int(std::int64_t(w-px(12))*value/max),px(5),accent});
         };
         if (!browser.no_attributes(d.definition)) {
-            slider(px(5),u"Quality",std::clamp(d.quality,0,100),100);
-            slider(px(38),u"Seed",std::clamp(d.seed,0,1000),1000);
-            q.rectangle({x+px(3),y+top+preview+px(77),px(9),px(9),d.stattrak ? accent : 0xff414141});
-            q.text(x+px(18),y+top+preview+px(76),0xffcccccc,0,w-px(18),u"StatTrak");
-            if (d.stattrak) slider(px(94),u"Kills",std::clamp(browser.draft_counter,0,skins::browser_stattrak_max),skins::browser_stattrak_max);
+            const int shift = controls_shift();
+            q.text(x+px(3),y+top+preview+px(2),0xff888888,0,w,u"Settings");
+            q.rectangle({x,y+top+preview+px(15),w,1,0xff393939});
+            slider(px(5)+shift,u"Quality",std::clamp(d.quality,0,100),100);
+            slider(px(38)+shift,u"Seed",std::clamp(d.seed,0,1000),1000);
+            q.rectangle({x+px(3),y+top+preview+px(77)+shift,px(9),px(9),d.stattrak ? accent : 0xff414141});
+            q.text(x+px(18),y+top+preview+px(76)+shift,0xffcccccc,0,w-px(18),u"StatTrak");
+            if (d.stattrak) slider(px(94)+shift,u"Kills",std::clamp(browser.draft_counter,0,skins::browser_stattrak_max),skins::browser_stattrak_max);
         }
         const int decal_count = browser.decal_count();
         if (decal_count) {

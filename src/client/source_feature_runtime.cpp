@@ -366,7 +366,8 @@ void SourceFeatureRuntime::bind_hook_contexts() {
 ui::RootMenu& SourceFeatureRuntime::compose_menu() {
     auto& d = *data_;
     auto& in = d.inputs;
-    skins::preview_attach(in.storage, in.engine, in.renderer.renderer().backend());
+    // diag25: the 3D preview module (skins::preview_attach) is no
+    // longer attached — the Item panel is back to flat icons.
     return in.main_window.compose({in.configuration.widget_identities(), in.crt.rage_groups(),
                                    d.camera.runtime(), d.miscellaneous.runtime(),
                                    d.settings.runtime(), d.skins.catalog(), d.skins.refresh(),
