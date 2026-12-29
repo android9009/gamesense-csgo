@@ -168,6 +168,7 @@ struct State {
     void* setup_bones = nullptr;
     void* econ_ctor = nullptr;
     void* econ_update = nullptr;
+    void* econ_update_b = nullptr;
     void* econ_set_attr = nullptr;
     void* econ_vtable = nullptr;
     void* ctor_candidates[8] = {};
@@ -239,7 +240,8 @@ void* find_econ_vtable(std::byte* base, std::size_t span) {
                 return p;
         return nullptr;
     };
-    static const char* const kNames[] = {".?AVCEconItemView@@", ".?AVCEconItemView@econ@@"};
+    static const char* const kNames[] = {".?AVC_EconItemView@@", ".?AVCEconItemView@@",
+                                     ".?AVCEconItemView@econ@@"};
     void* fallback = nullptr;
     for (const char* name : kNames) {
         auto* str = find_bytes(name, std::strlen(name) + 1);
@@ -464,7 +466,8 @@ bool discover_live_view(State& s) {
 bool ensure_ctor(State& s) {
     if (s.ctor_validated)
         return s.econ_ctor != nullptr || s.econ_vtable != nullptr;
-    if (s.econ_ctor && validate_ctor_candidate(s, s.econ_ctor)) {
+    if (s.econ_ctor &&
+        (s.econ_vtable == nullptr || validate_ctor_candidate(s, s.econ_ctor))) {
         s.ctor_validated = true;
         return true;
     }
@@ -626,6 +629,8 @@ bool rebuild(State& s, std::int32_t def, std::int32_t paint, float wear, std::in
         }
         reinterpret_cast<void(__thiscall*)(void*, bool, std::uint16_t, std::int32_t)>(
             s.econ_update)(view, false, std::uint16_t(0xffff), 9);
+        if (s.econ_update_b)
+            reinterpret_cast<void(__thiscall*)(void*)>(s.econ_update_b)(view);
         owner = static_cast<std::byte*>(view) + kEconMaterialsOffset;
         const bool mats_ok = materials_valid(owner);
         if (!s.materials_logged) {
@@ -830,6 +835,7 @@ void preview_attach(client::ClientRuntimeStorage& storage,
     void* setup_bones = nullptr;
     void* econ_ctor = nullptr;
     void* econ_update = nullptr;
+    void* econ_update_b = nullptr;
     void* econ_set_attr = nullptr;
     if (s.client) {
         static constexpr std::uint8_t kMdlCreate[] = {0x53, 0x8B, 0xD9, 0x56, 0x57, 0x8D, 0x4B,
@@ -857,14 +863,26 @@ void preview_attach(client::ClientRuntimeStorage& storage,
         setup_bones = find_unique(s.client, kSetupBones, sizeof(kSetupBones));
         int ctor_hits = 0;
         {
+            // C_EconItemView default ctor entry, extracted from the exact
+            // client.dll this build runs against (unique hit). The three
+            // imm32 gaps are the relocated vtable addresses it writes.
+            static constexpr std::uint8_t kEconCtorFn[] = {
+                0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF8, 0x83, 0xEC, 0x0C, 0xB8, 0xFF, 0xFF,
+                0x00, 0x00, 0x53, 0x56, 0x57, 0x8B, 0xF9, 0xC7, 0x47, 0x04, 0xCC, 0xCC,
+                0xCC, 0xCC, 0xC7, 0x07, 0xCC, 0xCC, 0xCC, 0xCC, 0xC7, 0x47, 0x04, 0xCC,
+                0xCC, 0xCC, 0xCC, 0x66, 0x89, 0x47, 0x08};
+            econ_ctor = find_unique(s.client, kEconCtorFn, sizeof(kEconCtorFn));
+            if (econ_ctor)
+                ctor_hits = 1;
             static constexpr std::uint8_t kEconCtorHead[] = {
                 0xE8, 0xCC, 0xCC, 0xCC, 0xCC, 0x8B, 0x4D, 0xCC, 0xC7, 0x87, 0x00, 0x00,
                 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
             static constexpr std::uint8_t kEconCtorMid[] = {
                 0xE8, 0xCC, 0xCC, 0xCC, 0xCC, 0x8B, 0x4D, 0xCC, 0xC7, 0x87, 0x00, 0x00,
                 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x85, 0xC9, 0x74, 0xCC};
-            econ_ctor = resolve_call_sites(s.client, s.client_span, kEconCtorSite,
-                                           sizeof(kEconCtorSite), 0, ctor_hits);
+            if (!econ_ctor)
+                econ_ctor = resolve_call_sites(s.client, s.client_span, kEconCtorSite,
+                                               sizeof(kEconCtorSite), 0, ctor_hits);
             if (!econ_ctor)
                 econ_ctor = resolve_call_sites(s.client, s.client_span, kEconCtorMid,
                                                sizeof(kEconCtorMid), 0, ctor_hits);
@@ -882,6 +900,10 @@ void preview_attach(client::ClientRuntimeStorage& storage,
             econ_update = resolve_call_sites(s.client, s.client_span, kEconUpdateSite,
                                              sizeof(kEconUpdateSite), 0, hits);
             engine::debug_log_line("preview: econ update=%p hits=%d", econ_update, hits);
+            int hits_b = 0;
+            econ_update_b = resolve_call_sites(s.client, s.client_span, kEconUpdateSite,
+                                               sizeof(kEconUpdateSite), 21, hits_b);
+            engine::debug_log_line("preview: econ update_b=%p hits=%d", econ_update_b, hits_b);
         }
         {
             int hits = 0;
@@ -896,6 +918,7 @@ void preview_attach(client::ClientRuntimeStorage& storage,
     s.setup_bones = setup_bones;
     s.econ_ctor = econ_ctor;
     s.econ_update = econ_update;
+    s.econ_update_b = econ_update_b;
     s.econ_set_attr = econ_set_attr;
     s.econ_vtable = find_econ_vtable(s.client, s.client_span);
     find_ctor_candidates(s);
