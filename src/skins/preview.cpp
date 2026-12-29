@@ -506,16 +506,22 @@ bool materials_valid(void* owner) {
 }
 
 void set_attribute(void* view, void* fn, const char* name, float value) {
+    if (!view || !fn)
+        return;
     void* attributes = static_cast<std::byte*>(view) + kEconAttributesOffset;
-    void* target = fn;
     // The client takes the attribute list in ECX, the name on the stack and
     // the float value in XMM2 (CAttributeList::SetOrAddAttributeValueByName).
-    asm volatile("movss %3, %%xmm2\n\t"
-                 "pushl %2\n\t"
-                 "call *%0\n\t"
-                 : "+r"(target), "+c"(attributes)
-                 : "r"(name), "m"(value)
-                 : "memory", "cc", "edx", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5");
+    // Every operand is referenced in the template and ECX is loaded
+    // explicitly: the old "+c" form never materialised ECX (the operand was
+    // unused in the template), so the setter crashed on a null this.
+    asm volatile("movl %0, %%ecx\n\t"
+                 "movss %2, %%xmm2\n\t"
+                 "pushl %3\n\t"
+                 "call *%1\n\t"
+                 :
+                 : "r"(attributes), "r"(fn), "m"(value), "r"(name)
+                 : "memory", "cc", "ecx", "edx", "eax", "xmm0", "xmm1", "xmm2", "xmm3",
+                   "xmm4", "xmm5");
 }
 
 IDirect3DTexture9* current_raw_texture(State& s) {
