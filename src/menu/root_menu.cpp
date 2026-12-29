@@ -1905,37 +1905,69 @@ struct SkinWeaponBrowser final : Widget {
 };
 // Staged edits change the menu inventory only. Equip explicitly updates the
 // old native per-team knife/weapon configuration and triggers its refresh.
-struct SkinItemPanel final : Widget {
+struct SkinPreviewPanel final : Widget {
     SkinWeaponBrowser& browser;
     float scale = 1.f;
-    int drag = 0;
     bool held = false;
-    SkinItemPanel(Category& owner, WidgetIdentities& ids, SkinWeaponBrowser& source)
+    SkinPreviewPanel(Category& owner, WidgetIdentities& ids, SkinWeaponBrowser& source)
         : Widget(&owner,u"",14,true,ids), browser(source) { geometry.bounds={0,0,100,245}; geometry.horizontal_offset=0; script_skip=true; }
     int px(float n) const { return std::max(1,round_layout_coordinate(n*scale)); }
     void resize_panel() {
         geometry.bounds.width = std::max(20, parent->geometry.bounds.width - px(40));
-        // Leave room below the mask selector for its eight-row popup; otherwise
-        // it would open outside the menu and its lower options could not be clicked.
-        const int reserve = browser.group == 9 ? px(230) : px(130);
-        geometry.bounds.height = std::max(px(245), parent->geometry.bounds.height - px(45) - reserve);
+        geometry.bounds.height = std::max(px(140), parent->geometry.bounds.height - px(40));
     }
     void resize(const SliderMetrics&) override { resize_panel(); }
-    int preview_top() const { return px(41); }
+    void dpi_changed(float s,const SliderMetrics& m) override { scale=s; resize(m); }
+    void reset_input() override { held=false; Widget::reset_input(); }
+    bool mouse(const InputMessage& m,Point p) override {
+        const int x=p.x-geometry.bounds.x,y=p.y-geometry.bounds.y;
+        if (m.message==0x201 && hit_test(p)) { held=true; return true; }
+        if (m.message!=0x202 || !held) return false;
+        held=false;
+        if (!hit_test(p)) return true;
+        if (y < px(22)) browser.select_side(x < geometry.bounds.width/2 ? 2 : 3);
+        return true;
+    }
+    void draw(RenderQueue& q,Point origin,std::uint32_t accent) const override {
+        const int x=origin.x+geometry.bounds.x,y=origin.y+geometry.bounds.y,w=geometry.bounds.width;
+        const auto& d=browser.draft;
+        for (int side : {2, 3}) {
+            const int bx = x + (side == 3 ? w/2+px(2) : 0), bw = w/2-px(2);
+            q.rectangle({bx,y,bw,px(22),0xff242424});
+            q.rectangle_outline({bx,y,bw,px(22),side == browser.selected_side ? accent : 0xff101010},1);
+            q.text(bx+bw/2,y+px(11),side == browser.selected_side ? accent : 0xff999999,0x10,bw,side == 2 ? u"T" : u"CT");
+        }
+        const int top = px(29);
+        if (d.definition<=0) { q.text(x,y+top,0xff999999,0,w,u"Select a skin"); return; }
+        const int preview = std::max(px(50), geometry.bounds.height - top - px(2));
+        q.rectangle({x,y+top,w,preview,0xff202020}); q.rectangle_outline({x,y+top,w,preview,0xff393939},1);
+        bool budget=true;
+        browser.draw_image(q,x+px(3),y+top+px(2),w-px(6),std::max(1,preview-px(32)),d.definition,d.paint,budget);
+        const bool direct = skins::browser_is_agent(d.definition) || skins::browser_is_mask(d.definition);
+        q.text(x+px(5),y+top+preview-px(27),0xffeeeeee,0,w-px(10),direct ? browser.item_name(d.definition) : browser.paint_name(d.paint));
+        const bool unavailable = (skins::browser_is_agent(d.definition) && skins::browser_agent_team(d.definition) != browser.selected_side) ||
+            (d.definition < 500 && !browser.weapon_allowed(d.definition, browser.selected_side));
+        const std::u16string subtitle = unavailable ? (browser.selected_side == 3 ? u"Unavailable for CT" : u"Unavailable for T") :
+            direct ? (skins::browser_is_agent(d.definition) ? (skins::browser_agent_team(d.definition)==3 ? u"CT side" : u"T side") : u"Mask") : browser.item_name(d.definition);
+        q.text(x+px(5),y+top+preview-px(14),0xff999999,0,w-px(10),subtitle);
+    }
+};
+struct SkinSettingsPanel final : Widget {
+    SkinWeaponBrowser& browser;
+    float scale = 1.f;
+    int drag = 0;
+    bool held = false;
+    SkinSettingsPanel(Category& owner, WidgetIdentities& ids, SkinWeaponBrowser& source)
+        : Widget(&owner,u"",14,true,ids), browser(source) { geometry.bounds={0,0,100,245}; geometry.horizontal_offset=0; script_skip=true; }
+    int px(float n) const { return std::max(1,round_layout_coordinate(n*scale)); }
     int buttons_y() const { return geometry.bounds.height - px(23); }
-    // diag25: the panel is split in two stacked sections — a Preview
-    // section on top (flat icon again; the 3D render experiment is
-    // abandoned) and a Settings section below it holding Quality/Seed/
-    // StatTrak and the Equip/Remove buttons. The settings block is
-    // pushed down by the caption+divider height when attributes exist.
-    int controls_shift() const {
-        return (browser.draft.definition > 0 && !browser.no_attributes(browser.draft.definition)) ? px(16) : 0;
-    }
-    int preview_height() const {
+    void resize_panel() {
+        geometry.bounds.width = std::max(20, parent->geometry.bounds.width - px(40));
         const bool attributes = browser.draft.definition > 0 && !browser.no_attributes(browser.draft.definition);
-        const int decal_space = browser.decal_count() ? 48 : 0;
-        return std::max(px(50), buttons_y() - preview_top() - px((attributes ? (browser.draft.stattrak ? 150 : 117) : 8) + decal_space));
+        const int content = px((attributes ? (browser.draft.stattrak ? 134 : 101) : 8) + (browser.decal_count() ? 54 : 0) + 28);
+        geometry.bounds.height = std::max(content, parent->geometry.bounds.height - px(40));
     }
+    void resize(const SliderMetrics&) override { resize_panel(); }
     void dpi_changed(float s,const SliderMetrics& m) override { scale=s; resize(m); }
     void reset_input() override { held=false; drag=0; Widget::reset_input(); }
     void update_slider(int local_x) {
@@ -1952,15 +1984,13 @@ struct SkinItemPanel final : Widget {
     }
     bool mouse(const InputMessage& m,Point p) override {
         const int x=p.x-geometry.bounds.x,y=p.y-geometry.bounds.y;
-        const int cshift=controls_shift();
         if (m.message==0x200 && drag) { update_slider(x); return true; }
         if (m.message==0x201 && hit_test(p)) {
             held=true;
             if (browser.draft.definition > 0 && !browser.no_attributes(browser.draft.definition)) {
-                const int top = preview_top() + preview_height() + cshift;
-                if (y>=top+px(18) && y<top+px(36)) drag=1;
-                else if (y>=top+px(51) && y<top+px(69)) drag=2;
-                else if (browser.draft.stattrak && y>=top+px(108) && y<top+px(128)) drag=3;
+                if (y>=px(18) && y<px(36)) drag=1;
+                else if (y>=px(51) && y<px(69)) drag=2;
+                else if (browser.draft.stattrak && y>=px(108) && y<px(128)) drag=3;
             }
             if (drag) update_slider(x);
             return true;
@@ -1973,7 +2003,6 @@ struct SkinItemPanel final : Widget {
             return true;
         }
         if (!hit_test(p)) return true;
-        if (y < px(22)) { browser.select_side(x < geometry.bounds.width/2 ? 2 : 3); return true; }
         auto& d=browser.draft;
         if (d.definition <= 0) return true;
         const int decal_count = browser.decal_count();
@@ -1982,7 +2011,7 @@ struct SkinItemPanel final : Widget {
             browser.decal_scroll = 0;
             return true;
         }
-        if (!browser.no_attributes(d.definition) && y>=preview_top()+preview_height()+cshift+px(75) && y<preview_top()+preview_height()+cshift+px(96)) {
+        if (!browser.no_attributes(d.definition) && y>=px(75) && y<px(96)) {
             d.stattrak=!d.stattrak; browser.save_draft();
             browser.update_equipped_draft();
         }
@@ -2002,41 +2031,22 @@ struct SkinItemPanel final : Widget {
     void draw(RenderQueue& q,Point origin,std::uint32_t accent) const override {
         const int x=origin.x+geometry.bounds.x,y=origin.y+geometry.bounds.y,w=geometry.bounds.width;
         const auto& d=browser.draft;
-        for (int side : {2, 3}) {
-            const int bx = x + (side == 3 ? w/2+px(2) : 0), bw = w/2-px(2);
-            q.rectangle({bx,y,bw,px(22),0xff242424});
-            q.rectangle_outline({bx,y,bw,px(22),side == browser.selected_side ? accent : 0xff101010},1);
-            q.text(bx+bw/2,y+px(11),side == browser.selected_side ? accent : 0xff999999,0x10,bw,side == 2 ? u"T" : u"CT");
-        }
-        q.text(x+px(3),y+px(25),0xff888888,0,w,u"Preview");
-        if (d.definition<=0) { q.text(x,y+preview_top(),0xff999999,0,w,u"Select a skin"); return; }
-        const int preview = preview_height(), top = preview_top();
-        q.rectangle({x,y+top,w,preview,0xff202020}); q.rectangle_outline({x,y+top,w,preview,0xff393939},1);
-        bool budget=true;
-        browser.draw_image(q,x+px(3),y+top+px(2),w-px(6),std::max(1,preview-px(32)),d.definition,d.paint,budget);
-        const bool direct = skins::browser_is_agent(d.definition) || skins::browser_is_mask(d.definition);
-        q.text(x+px(5),y+top+preview-px(27),0xffeeeeee,0,w-px(10),direct ? browser.item_name(d.definition) : browser.paint_name(d.paint));
+        if (d.definition<=0) return;
         const bool unavailable = (skins::browser_is_agent(d.definition) && skins::browser_agent_team(d.definition) != browser.selected_side) ||
             (d.definition < 500 && !browser.weapon_allowed(d.definition, browser.selected_side));
-        const std::u16string subtitle = unavailable ? (browser.selected_side == 3 ? u"Unavailable for CT" : u"Unavailable for T") :
-            direct ? (skins::browser_is_agent(d.definition) ? (skins::browser_agent_team(d.definition)==3 ? u"CT side" : u"T side") : u"Mask") : browser.item_name(d.definition);
-        q.text(x+px(5),y+top+preview-px(14),0xff999999,0,w-px(10),subtitle);
         const auto slider=[&](int yy,std::u16string_view label,int value,int max) {
             auto number=std::to_string(value); const std::u16string text(number.begin(),number.end());
-            q.text(x+px(3),y+top+preview+yy,0xffcccccc,0,w,label);
-            q.text(x+w-px(3),y+top+preview+yy,0xffcccccc,0x80,0,text);
-            q.rectangle({x+px(6),y+top+preview+yy+px(16),w-px(12),px(5),0xff353535});
-            q.rectangle({x+px(6),y+top+preview+yy+px(16),int(std::int64_t(w-px(12))*value/max),px(5),accent});
+            q.text(x+px(3),y+yy,0xffcccccc,0,w,label);
+            q.text(x+w-px(3),y+yy,0xffcccccc,0x80,0,text);
+            q.rectangle({x+px(6),y+yy+px(16),w-px(12),px(5),0xff353535});
+            q.rectangle({x+px(6),y+yy+px(16),int(std::int64_t(w-px(12))*value/max),px(5),accent});
         };
         if (!browser.no_attributes(d.definition)) {
-            const int shift = controls_shift();
-            q.text(x+px(3),y+top+preview+px(2),0xff888888,0,w,u"Settings");
-            q.rectangle({x,y+top+preview+px(15),w,1,0xff393939});
-            slider(px(5)+shift,u"Quality",std::clamp(d.quality,0,100),100);
-            slider(px(38)+shift,u"Seed",std::clamp(d.seed,0,1000),1000);
-            q.rectangle({x+px(3),y+top+preview+px(77)+shift,px(9),px(9),d.stattrak ? accent : 0xff414141});
-            q.text(x+px(18),y+top+preview+px(76)+shift,0xffcccccc,0,w-px(18),u"StatTrak");
-            if (d.stattrak) slider(px(94)+shift,u"Kills",std::clamp(browser.draft_counter,0,skins::browser_stattrak_max),skins::browser_stattrak_max);
+            slider(px(5),u"Quality",std::clamp(d.quality,0,100),100);
+            slider(px(38),u"Seed",std::clamp(d.seed,0,1000),1000);
+            q.rectangle({x+px(3),y+px(77),px(9),px(9),d.stattrak ? accent : 0xff414141});
+            q.text(x+px(18),y+px(76),0xffcccccc,0,w-px(18),u"StatTrak");
+            if (d.stattrak) slider(px(94),u"Kills",std::clamp(browser.draft_counter,0,skins::browser_stattrak_max),skins::browser_stattrak_max);
         }
         const int decal_count = browser.decal_count();
         if (decal_count) {
@@ -2066,8 +2076,10 @@ struct RootSkinsTab final : Tab {
     SkinsMenu menu;
     Category browser_category;
     SkinWeaponBrowser browser;
-    Category item_category;
-    SkinItemPanel item_panel;
+    Category preview_category;
+    Category settings_category;
+    SkinPreviewPanel preview_panel;
+    SkinSettingsPanel settings_panel;
     Checkbox mask_enabled;
     ComboBox mask_model;
     VisibilityLink mask_dependency;
@@ -2080,22 +2092,28 @@ struct RootSkinsTab final : Tab {
           menu(*this, b.configuration, b.identities, b.skins_catalog, b.skins_refresh),
           browser_category(this,u"Inventory",{0,15,0,24},1,false,b.identities),
           browser(browser_category,b.identities,menu,b.skins_catalog,b.icons,b.configuration),
-          item_category(this,u"Item",{15,9,0,24},3,false,b.identities),
-          item_panel(item_category,b.identities,browser),
-          mask_enabled(&item_category,u"Mask changer",menu_detail::value<BooleanConfig>(b.configuration,0xDE88B6DC),b.identities),
-          mask_model(&item_category,u"",menu_detail::value<IntegerConfig>(b.configuration,0x588FC522),false,b.identities),
+          preview_category(this,u"Preview",{15,9,0,12},1,false,b.identities),
+          settings_category(this,u"Settings",{15,9,12,12},4,false,b.identities),
+          preview_panel(preview_category,b.identities,browser),
+          settings_panel(settings_category,b.identities,browser),
+          mask_enabled(&settings_category,u"Mask changer",menu_detail::value<BooleanConfig>(b.configuration,0xDE88B6DC),b.identities),
+          mask_model(&settings_category,u"",menu_detail::value<IntegerConfig>(b.configuration,0x588FC522),false,b.identities),
           config(b.configuration) {
         auto categories = menu.categories();
         // Keep the legacy categories and their widgets for configs/Lua and
         // runtime bindings, but do not display their old controls in SKINS.
         categories[0]->set_visible(false);
         categories[1]->set_visible(false);
-        browser_category.elements.push_back(&browser); item_category.elements.push_back(&item_panel);
-        this->categories.push_back(&browser_category); this->categories.push_back(&item_category);
-        item_category.elements.push_back(&mask_enabled); item_category.elements.push_back(&mask_model);
+        browser_category.elements.push_back(&browser);
+        preview_category.elements.push_back(&preview_panel);
+        this->categories.push_back(&browser_category);
+        this->categories.push_back(&preview_category);
+        this->categories.push_back(&settings_category);
+        settings_category.elements.push_back(&mask_enabled); settings_category.elements.push_back(&mask_model);
+        settings_category.elements.push_back(&settings_panel);
         mask_enabled.script_skip = mask_model.script_skip = true;
         initialize_boolean_config(config.descriptors, both_teams_setting, 0x72F78036u);
-        both_teams_control = std::make_unique<Checkbox>(&item_category, u"Both teams", &both_teams_setting.value, b.identities);
+        both_teams_control = std::make_unique<Checkbox>(&settings_category, u"Both teams", &both_teams_setting.value, b.identities);
         both_teams_control->script_skip = true;
         both_teams_control->callbacks.push_back({this, [](void* context, Widget&) {
             auto* self = static_cast<RootSkinsTab*>(context);
@@ -2105,7 +2123,7 @@ struct RootSkinsTab final : Tab {
                 self->browser.update_equipped_draft();
             }
         }});
-        item_category.elements.push_back(both_teams_control.get());
+        settings_category.elements.push_back(both_teams_control.get());
         std::vector<ComboBoxOption> options;
         for (std::uint32_t i = 0; i < std::size(SkinWeaponBrowser::masks); ++i)
             if (i != 2) options.push_back({std::u16string(SkinWeaponBrowser::masks[i]), i});
@@ -2122,8 +2140,8 @@ struct RootSkinsTab final : Tab {
         mask_enabled.set_visible(show);
         if (!show) {
             mask_model.set_visible(false);
-            item_panel.resize_panel();
-            item_category.reflow();
+            settings_panel.resize_panel();
+            settings_category.reflow();
             return;
         }
         const int team = browser.selected_side;
@@ -2136,18 +2154,18 @@ struct RootSkinsTab final : Tab {
         }
         mask_enabled.config_loaded();
         mask_model.config_loaded();
-        item_panel.resize_panel();
-        item_category.reflow();
+        settings_panel.resize_panel();
+        settings_category.reflow();
     }
     ~RootSkinsTab() override {
         auto unlink = [](ConfigLink& link) {
             if (link.previous && link.next) { link.previous->next = link.next; link.next->previous = link.previous; }
         };
         unlink(both_teams_setting);
-        std::erase(categories,&browser_category); std::erase(categories,&item_category);
+        std::erase(categories,&browser_category); std::erase(categories,&preview_category); std::erase(categories,&settings_category);
     }
     void resize(const SliderMetrics& metrics) override {
-        Tab::resize(metrics); browser.resize(metrics); browser_category.reflow(); item_category.reflow();
+        Tab::resize(metrics); browser.resize(metrics); browser_category.reflow(); preview_category.reflow(); settings_category.reflow();
     }
     void draw(RenderQueue& q,Point p,std::uint32_t accent) const override {
         if (navigation && navigation->active_tab==identity) {
