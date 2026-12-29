@@ -49,13 +49,16 @@ bool AppWindow::Create(HINSTANCE inst, int targetW, int targetH, AppWindowHost* 
     // WS_POPUP window: without it Windows silently ignores the request, which is
     // why the minimize button did nothing. WS_SYSMENU keeps the window in the
     // taskbar menu path for Alt+Space / taskbar actions.
-    hwnd_ = CreateWindowExW(WS_EX_APPWINDOW | WS_EX_LAYERED | WS_EX_TOPMOST, kWndClassName,
+    // Keep the creation style neutral. Topmost is applied explicitly to this
+    // HWND below; it must never become a process-wide or other-window setting.
+    hwnd_ = CreateWindowExW(WS_EX_APPWINDOW | WS_EX_LAYERED, kWndClassName,
                             L"NL Loader", WS_POPUP | WS_VISIBLE | WS_MINIMIZEBOX | WS_SYSMENU,
                             c.x, c.y, targetW, targetH, nullptr, nullptr, inst, this);
     if (!hwnd_) {
         Log("CreateWindowExW failed: {}", GetLastError());
         return false;
     }
+    ApplyTopmost();
 
     // WS_POPUP windows keep the class icon in Alt-Tab but the taskbar button
     // follows WM_SETICON, so set both sizes explicitly.
@@ -125,8 +128,18 @@ void AppWindow::Restore() {
     ReapplyLayered();
 }
 
+void AppWindow::ApplyTopmost() {
+    if (!hwnd_) return;
+    // HWND_TOPMOST affects only hwnd_. In particular, do not enumerate or
+    // modify other applications' windows, and do not activate this window.
+    if (!SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0,
+                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER))
+        Log("SetWindowPos(HWND_TOPMOST) failed: {}", GetLastError());
+}
+
 void AppWindow::ReapplyLayered() {
     if (!hwnd_) return;
+    ApplyTopmost();
     const BYTE alpha = lastLayeredAlpha_ ? lastLayeredAlpha_ : 255;
     SetLayeredWindowAttributes(hwnd_, 0, alpha, LWA_ALPHA);
 }

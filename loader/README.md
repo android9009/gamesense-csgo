@@ -28,6 +28,11 @@ and error text visible during the opening animation and when an icon texture is
 unavailable. Update-log notes for both targets live in `data/skeet.json` and
 `data/versions.json` and are embedded into the executable.
 
+Topmost treatment is scoped to the loader's own `NlLoaderWnd`: it is applied
+with `SetWindowPos` to that HWND only. Dragging and DPI changes preserve the
+window z-order, and the loader does not enumerate or modify other applications'
+windows.
+
 | file | role |
 | --- | --- |
 | `src/Catalog.cpp` | parses `versions.json`, scans `versions\`, builds the branch list |

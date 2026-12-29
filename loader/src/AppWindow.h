@@ -45,6 +45,7 @@ class AppWindow {
 
   private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    void ApplyTopmost();
 
     HINSTANCE instance_ = nullptr;
     HWND hwnd_ = nullptr;
