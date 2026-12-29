@@ -792,8 +792,11 @@ bool render_frame(State& s) {
     void* ctx = engine::invoke<void*>(s.material_system, 115); // GetRenderContext
     if (!ctx)
         return false;
-    if (s.render_frames == 1)
+    if (s.render_frames == 1) {
         log_vtable_class(s, *static_cast<void***>(ctx));
+        log_vtable_class(s, *static_cast<void***>(s.studio_render));
+        log_vtable_class(s, *static_cast<void***>(s.model_render));
+    }
     // CMatRendack garbage as
     // its object (diag19 crash at 0x3C296), EndRender and Release.
     engine::invoke<void>(ctx, 2); // BeginRender
@@ -804,6 +807,13 @@ bool render_frame(State& s) {
         engine::debug_log_line("preview: frame %d pushrt ok", s.render_frames);
     if (s.cubemap)
         engine::invoke<void>(ctx, 5, s.cubemap); // BindLocalCubemap
+    // diag23: paint the RT a distinctive blue before drawing. If the
+    // panel still shows black afterwards, the texture we sample is not
+    // the one being rendered into; if it turns blue, the pipe works
+    // and the model itself is missing/unlit. Slot79=ClearColor4ub
+    // (thunk to the ms-internal clear setter) and slot12=
+    // ClearBuffers(bool,bool,bool) — both verified by disasm.
+    engine::invoke<void>(ctx, 79, 40, 60, 180, 255); // ClearColor4ub
     if (s.render_frames <= 3)
         engine::debug_log_line("preview: frame %d bind ok cubemap=%p", s.render_frames,
                                s.cubemap);
@@ -841,6 +851,12 @@ bool render_frame(State& s) {
         engine::debug_log_line("preview: frame %d push3d ok fov=%.1f origin=%.1f/%.1f/%.1f",
                                s.render_frames, view.fov, view.origin.x, view.origin.y,
                                view.origin.z);
+    engine::invoke<void>(ctx, 12, 1, 1, 0); // ClearBuffers(color, depth, stencil)
+    if (s.render_frames <= 3) {
+        void* cur = engine::invoke<void*>(ctx, 7); // GetRenderTarget
+        engine::debug_log_line("preview: frame %d cur_rt=%p want=%p clear ok", s.render_frames,
+                               cur, s.render_target);
+    }
     // NOTE(diag20): ClearColor4ub/ClearBuffers/SetLightingOrigin context
     // slots are not yet verified for this build and are skipped this
     // round; the staged logs localize any remaining crash to one call.
@@ -886,6 +902,29 @@ bool render_frame(State& s) {
     engine::invoke<void>(ctx, 3); // EndRender
     if (s.render_frames <= 3)
         engine::debug_log_line("preview: frame %d end ok", s.render_frames);
+    // diag23 pixel probe: read the finished RT back. corner = the clear
+    // color we just painted; center = where the weapon should be.
+    // center==corner -> nothing drawn; center==black -> drawn unlit.
+    if (s.render_frames <= 3) {
+        if (IDirect3DTexture9* raw = current_raw_texture(s)) {
+            D3DLOCKED_RECT lr{};
+            const HRESULT hr = raw->LockRect(0, &lr, nullptr, D3DLOCK_READONLY);
+            if (SUCCEEDED(hr)) {
+                const auto* row_c = static_cast<const std::byte*>(lr.pBits) +
+                                    lr.Pitch * (kRtHeight / 2) + (kRtWidth / 2) * 4;
+                const auto* row_k = static_cast<const std::byte*>(lr.pBits) + lr.Pitch * 4 + 16;
+                std::uint32_t center = 0, corner = 0;
+                std::memcpy(&center, row_c, 4);
+                std::memcpy(&corner, row_k, 4);
+                engine::debug_log_line("preview: frame %d probe hr=0x%lx corner=%08x center=%08x",
+                                       s.render_frames, (unsigned long)hr, corner, center);
+                raw->UnlockRect(0);
+            } else {
+                engine::debug_log_line("preview: frame %d probe lock failed hr=0x%lx",
+                                       s.render_frames, (unsigned long)hr);
+            }
+        }
+    }
     if (IDirect3DTexture9* raw = current_raw_texture(s)) {
         if (raw != s.rt_raw) {
             s.rt_raw = raw;
