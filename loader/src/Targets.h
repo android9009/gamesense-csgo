@@ -25,7 +25,7 @@ inline constexpr TargetInfo kTargets[] = {
     // loader waits for the main menu exactly like skeet-loader.exe does. The
     // skeet build itself is published from android9009/gamesense-csgo (see
     // data/skeet.json); neverlose keeps coming from android9009/csgo.
-    {"skeet", "Skeet", "CS:GO", "skeet.dll", "android9009/gamesense-csgo", false, false, true},
+    {"skeet", "Skeet", "CS:GO", "skeet.dll", "android9009/gamesense-csgo", false, true, true},
 };
 
 inline constexpr int kTargetCount = static_cast<int>(sizeof(kTargets) / sizeof(kTargets[0]));

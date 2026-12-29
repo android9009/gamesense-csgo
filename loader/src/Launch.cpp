@@ -270,7 +270,16 @@ void Run(Job job) {
     };
 
     std::filesystem::path localDll;
+    // Skeet without a hash from a manifest fetched this run (startup catalog
+    // hashes are cleared for branch-published builds): never bless a cached
+    // file, go straight to downloading the current branch build below.
+    const bool skeetFreshFirst = job.target->id == std::string("skeet") &&
+                                 entry.sha256.empty() && entry.published && !job.url.empty();
+    if (skeetFreshFirst)
+        Log("skeet: no fresh manifest hash; downloading the current branch build "
+            "instead of using a cached dll");
     for (const std::filesystem::path& candidate : candidates) {
+        if (skeetFreshFirst) break;
         if (candidate.empty()) continue;
         std::error_code candidateEc;
         if (!std::filesystem::is_regular_file(candidate, candidateEc) || candidateEc) continue;
@@ -325,10 +334,35 @@ void Run(Job job) {
         net::DownloadResult download =
             net::DownloadFile(downloadUrl, localDll, g_progress, 512u * 1024u * 1024u);
         if (!download.ok) {
-            Fail("download failed for " + entry.id, download.error);
-            return;
+            // Fresh download was the whole point of running without a hash;
+            // only a dll placed next to the loader itself may stand in for
+            // it (never the temp cache, which is exactly the stale copy).
+            bool placed = false;
+            if (skeetFreshFirst) {
+                const std::array<std::filesystem::path, 3> placedCandidates{
+                    root / dllName,
+                    root / "versions" / entry.id / dllName,
+                    root / "versions" / job.target->id / dllName,
+                };
+                for (const std::filesystem::path& candidate : placedCandidates) {
+                    std::error_code placedEc;
+                    if (std::filesystem::is_regular_file(candidate, placedEc) && !placedEc) {
+                        localDll = candidate;
+                        placed = true;
+                        Log("WARNING: download failed ({}); using the unverified dll "
+                            "placed at {} instead",
+                            download.error, localDll.string());
+                        break;
+                    }
+                }
+            }
+            if (!placed) {
+                Fail("download failed for " + entry.id, download.error);
+                return;
+            }
+        } else {
+            downloadedNow = true;
         }
-        downloadedNow = true;
 
         // A stale proxy or CDN entry can still slip through; one clean retry.
         if (!entry.sha256.empty()) {

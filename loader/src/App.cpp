@@ -129,6 +129,17 @@ bool App::Init(HINSTANCE inst) {
         activeCatalog.cheatId = target.id;
         activeCatalog.dllName = target.dllName;
 
+        // Skeet is published from a moving branch: every push rebuilds the
+        // dll, so a sha256 baked into this loader (or a skeet.json lying next
+        // to it) goes stale immediately and must never veto — or worse,
+        // bless — a cached build. Only a manifest fetched this run may carry
+        // a hash; without one the launch path downloads the current branch
+        // build instead of trusting the temp cache.
+        if (std::string_view(target.id) == "skeet") {
+            for (auto& version : activeCatalog.versions) version.sha256.clear();
+            Log("skeet: ignoring compiled/local sha256 (branch-published build)");
+        }
+
         catalog::ScanLocalVersions(VersionsDir() / target.id, activeCatalog);
         catalog::PopulateStore(activeCatalog, a.frame.Store());
         Log("{} catalog: {} version(s) from {}", target.id, activeCatalog.versions.size(),
