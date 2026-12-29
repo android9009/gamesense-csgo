@@ -62,5 +62,7 @@ void initialize_model_effects_owner_settings(ConfigRegistries& registries, esp::
     initialize_boolean_config(r, e.instant_scope, 0xEAFCEAD9u);
     initialize_boolean_config(r, e.bullet_impacts, 0xD54A1CBDu);
     initialize_boolean_config(r, e.remove_sky, 0xFBD4768Du);
+    initialize_boolean_config(r, e.post_processing_enabled, 0xAC38AE9Du);
+    initialize_color_config(r, e.post_processing_color, 0x7E191153u, 0xFFFFFFFFu);
 }
 } // namespace skeet::effects

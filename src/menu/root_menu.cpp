@@ -407,6 +407,8 @@ struct RootVisualsTab final : Tab {
     WorldItemPreview grenade_items;
     std::unique_ptr<RemovalSelector> removals;
     std::unique_ptr<NightModeCheckbox> night_mode;
+    std::unique_ptr<Checkbox> post_processing_enabled;
+    std::unique_ptr<ColorPicker> post_processing_color;
     std::vector<std::unique_ptr<Widget>> teammate_controls;
     std::array<std::uint8_t, 8> preview_values{};
     std::vector<std::unique_ptr<Checkbox>> preview_controls;
@@ -480,6 +482,21 @@ struct RootVisualsTab final : Tab {
         weather_choice = choice.get();
         models.category().elements.insert(models.category().elements.begin() + 3, choice.get());
         world_preview_controls.push_back(std::move(choice));
+        // A real full-screen post-processing tint, separate from the Removals
+        // post-processing disable switch. Keep it directly below Night mode
+        // and its color; the generic checkbox/picker pairing below supplies
+        // the picker visibility dependency.
+        auto* post_enabled = menu_detail::value<BooleanConfig>(b.configuration, 0xAC38AE9Du);
+        auto* post_color = menu_detail::value<ColorConfig>(b.configuration, 0x7E191153u);
+        post_processing_enabled = std::make_unique<Checkbox>(
+            &models.category(), u"Post processing", post_enabled, b.identities);
+        post_processing_color = std::make_unique<ColorPicker>(
+            &models.category(), post_color, b.identities);
+        post_processing_color->set_visible(false);
+        models.category().elements.insert(models.category().elements.begin() + 2,
+                                          post_processing_enabled.get());
+        models.category().elements.insert(models.category().elements.begin() + 3,
+                                          post_processing_color.get());
         removals = std::make_unique<RemovalSelector>(effects.category(), b.identities, effects);
         effects.category().elements.insert(effects.category().elements.begin(), removals.get());
         using namespace skeet::esp;
@@ -719,6 +736,7 @@ struct RootVisualsTab final : Tab {
         night_mode->set_visible(world);
         auto* night_color = effects.find(0x2A0B0DF3);
         night_color->set_visible(world && night_mode->state);
+        post_processing_enabled->set_visible(world);
         for (auto& control : world_preview_controls)
             control->set_visible(world && (control.get() != weather_choice || world_preview_values[2]));
         removals->sync();

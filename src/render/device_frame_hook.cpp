@@ -1,6 +1,7 @@
 #include "skeet/render/device_frame_hook.hpp"
 #include "skeet/render/backend_container.hpp"
 #include "skeet/engine/debug_log.hpp"
+#include "skeet/engine/interface_call.hpp"
 #include <atomic>
 #include <cstring>
 
@@ -107,6 +108,7 @@ bool DeviceFrameHook::install(IDirect3DDevice9* device) noexcept {
 }
 
 void DeviceFrameHook::uninstall() noexcept {
+    reset_post_processing();
     if (!table_) {
         if (active_ == this)
             active_ = nullptr;
@@ -140,6 +142,31 @@ bool DeviceFrameHook::ensure_current() noexcept {
 void DeviceFrameHook::mark_ready() noexcept {
     if (active_)
         active_->ready_.store(true, std::memory_order_release);
+}
+
+void DeviceFrameHook::reset_post_processing() noexcept {
+    post_processing_tint_.reset();
+    post_processing_frame_valid_ = false;
+}
+
+void DeviceFrameHook::draw_post_processing(IDirect3DDevice9* device) noexcept {
+    if (!post_processing_enabled_ || !post_processing_color_ || !*post_processing_enabled_) {
+        reset_post_processing();
+        return;
+    }
+    // Match the scene effect's game-only lifetime. In particular, do not tint
+    // the menu's own framebuffer while the client is disconnected.
+    if (!engine_ || !engine::invoke<bool>(engine_, 26) || !post_processing_frame_count_) {
+        reset_post_processing();
+        return;
+    }
+    const auto frame = *post_processing_frame_count_;
+    if (post_processing_frame_valid_ && frame == post_processing_last_frame_)
+        return;
+    if (post_processing_tint_.apply(device, *post_processing_color_)) {
+        post_processing_last_frame_ = frame;
+        post_processing_frame_valid_ = true;
+    }
 }
 
 extern "C" {
@@ -301,6 +328,10 @@ HRESULT __fastcall DeviceFrameHook::end_scene_handler(IDirect3DDevice9* cand_ecx
     inside = true;
     IDirect3DStateBlock9* block = nullptr;
     IDirect3DDevice9* const state_device = self->device_ ? self->device_ : device;
+    // Tint the completed game frame before drawing the menu/ESP overlay. The
+    // tint pass has its own state block and therefore cannot disturb the
+    // overlay's existing capture/apply path.
+    self->draw_post_processing(state_device);
     if (rtrace)
         engine::debug_log_line("EndScene ready #%u: chosen=%p mode=%s state_device=%p", ready_index,
                                static_cast<void*>(device), stdcall_caller ? "stdcall" : "thiscall",
@@ -376,6 +407,8 @@ HRESULT __fastcall DeviceFrameHook::reset_handler(IDirect3DDevice9* cand_ecx, vo
                                cand_stack1, stack_vtable, static_cast<void*>(device),
                                stdcall_caller ? "stdcall" : "thiscall", static_cast<void*>(parameters),
                                self && self->ready() ? 1 : 0);
+    if (self)
+        self->reset_post_processing();
     if (self && self->renderer_ && self->ready()) {
         if (auto* backend = self->renderer_->backend_if_alive()) {
             if (trace)

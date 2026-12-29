@@ -131,6 +131,12 @@ struct SourceApplication::Data {
         constructing_features = true;
         features->initialize_features(sources);
         constructing_features = false;
+        auto* const engine_globals = storage.data().native_cell<std::byte*>(0x43467B04u);
+        renderer->device_hook().set_post_processing_settings(
+            &configuration.effects_settings().post_processing_enabled.value,
+            &configuration.effects_settings().post_processing_color.value,
+            storage.data().native_cell<void*>(0x4346A514u),
+            engine_globals ? reinterpret_cast<const std::int32_t*>(engine_globals + 4) : nullptr);
         stage = "menu and runtime hook contexts";
         engine::debug_log_line("stage: %s", stage);
         (void)ui::initialize_main_menu_config_path(storage.config_storage());

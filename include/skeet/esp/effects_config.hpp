@@ -28,6 +28,10 @@ struct EffectsSettings {
     BooleanConfig harmless_molotovs;
     ColorConfig harmless_molotov_color;
     IntegerConfig molotov_percent;
+    // Full-screen scene tint. Keep these at the end so the recovered
+    // EffectsSettings layout of the existing descriptors does not move.
+    BooleanConfig post_processing_enabled;
+    ColorConfig post_processing_color;
 };
 void initialize_effects_settings(ConfigRegistries& registries, EffectsSettings& settings) noexcept;
 

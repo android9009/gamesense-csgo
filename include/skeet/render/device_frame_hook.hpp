@@ -2,6 +2,7 @@
 #include <atomic>
 #include <cstdint>
 #include <d3d9.h>
+#include "post_processing_tint.hpp"
 
 namespace skeet::ui {
 class RendererContainer;
@@ -36,6 +37,16 @@ public:
     bool installed_for(IDirect3DDevice9* device) const noexcept {
         return device != nullptr && device == device_;
     }
+    // Bind the canonical configuration values after the settings owner has
+    // been constructed. The render thread only reads these two values.
+    void set_post_processing_settings(const std::uint8_t* enabled,
+                                      const std::uint32_t* color, void* engine,
+                                      const std::int32_t* frame_count) noexcept {
+        post_processing_enabled_ = enabled;
+        post_processing_color_ = color;
+        engine_ = engine;
+        post_processing_frame_count_ = frame_count;
+    }
 
 private:
     // The vtable slots are entered through naked stubs (end_scene_entry_stub
@@ -54,6 +65,16 @@ private:
         __asm__("end_scene_handler");
     static HRESULT __fastcall reset_handler(IDirect3DDevice9* cand_ecx, void* cand_stack1,
                                             void* cand_stack2) __asm__("reset_handler");
+    void draw_post_processing(IDirect3DDevice9* device) noexcept;
+    void reset_post_processing() noexcept;
+    PostProcessingTint post_processing_tint_;
+    const std::uint8_t* post_processing_enabled_ = nullptr;
+    const std::uint32_t* post_processing_color_ = nullptr;
+    void* engine_ = nullptr;
+    // GlobalsVariables::frame_count at native gpGlobals + 0x04.
+    const std::int32_t* post_processing_frame_count_ = nullptr;
+    std::int32_t post_processing_last_frame_ = 0;
+    bool post_processing_frame_valid_ = false;
     std::atomic<bool> ready_{false};
     RendererContainer* renderer_;
     const volatile std::uint32_t* shutdown_;

@@ -209,6 +209,7 @@ target_sources(skeet_core PRIVATE
   src/render/icon_cache.cpp
   src/render/frame_runtime.cpp
   src/render/device_frame_hook.cpp
+  src/render/post_processing_tint.cpp
   src/resolver_runtime/next_attempt.cpp
   src/resolver_runtime/jitter.cpp
   src/resolver_runtime/environment_score.cpp

@@ -12,9 +12,9 @@
       "version": "",
       "ref": "arena/b87ab6f0-gamesense-csgo",
       "path": "binaries/skeet.dll",
-      "sha256": "c76ecda650823e9547d8eaafb3b14352e08774d9088960a19a21c98fb05d06a7",
+      "sha256": "ae8fed02b443c7f4d9fab907ae5510429f82c72af0117fe239dfa22ea76d8eae",
       "build_date": "2026-12-28",
-      "notes": "· gamesense (skeet.cc) build for CS:GO\n· diag31 diagnostic build, sha256 checked on every download\n· injects into csgo.exe next to neverlose, nothing inside the game folder is touched\n· GUI loader: fixed csgo.exe PID tracking and main-menu waiting\n· GUI loader: injection progress and errors no longer disappear\n· GUI loader: restored the original icon and user profile; build ID removed\n· restored the historical NL loader icon from 07ff77d\n· skin rarity is a plain full-height left-edge line for agents, paint-0/default skins, knives and gloves\n· menu hotkey auto-repeat no longer reopens the menu during closing\n· GUI loader: topmost is limited to its own window\n· glove cards use the rarity of the painted finish shown by the icon, not the common base-hands rarity"
+      "notes": "· gamesense (skeet.cc) build for CS:GO\n· diag31 diagnostic build, sha256 checked on every download\n· injects into csgo.exe next to neverlose, nothing inside the game folder is touched\n· GUI loader: fixed csgo.exe PID tracking and main-menu waiting\n· GUI loader: injection progress and errors no longer disappear\n· GUI loader: restored the original icon and user profile; build ID removed\n· restored the historical NL loader icon from 07ff77d\n· skin rarity is a plain full-height left-edge line for agents, paint-0/default skins, knives and gloves\n· menu hotkey auto-repeat no longer reopens the menu during closing\n· GUI loader: topmost is limited to its own window\n· glove cards use the rarity of the painted finish shown by the icon, not the common base-hands rarity\n· full-screen post-processing RGB tint added to World; CS:GO runtime validation is still pending"
     }
   ]
 }

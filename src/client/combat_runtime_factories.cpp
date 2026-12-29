@@ -76,11 +76,11 @@ void require_effects_state(const EffectsRuntimeFactoryBindings& source) {
     // These owner descriptors must be fresh. Independent CRT descriptors in
     // EffectsSettings/ColoredModelsSettings are deliberately left untouched.
     const auto& effects = command.world.settings;
-    for (const auto* descriptor : std::array<const ConfigDescriptor*, 10>{
+    for (const auto* descriptor : std::array<const ConfigDescriptor*, 12>{
              &effects.impact_duration, &effects.wall_transparency, &effects.prop_transparency,
              &effects.brightness, &effects.night_color, &effects.remove_fog,
              &effects.disable_post_processing, &effects.instant_scope, &effects.bullet_impacts,
-             &effects.remove_sky})
+             &effects.remove_sky, &effects.post_processing_enabled, &effects.post_processing_color})
         require_unlinked(*descriptor);
     const auto& colors = lifecycle.colors;
     for (const auto* group : std::array<const esp::ModelColorGroup*, 8>{
@@ -137,9 +137,9 @@ void zero_anti_aim_state(anti_aim::CommandOwner& command) {
 void zero_effects_values(EffectsRuntimeFactoryBindings& source) {
     auto& effects = source.owner.command.world.settings;
     effects.brightness.value = 0;
-    for (auto* value : std::array<BooleanConfig*, 5>{
+    for (auto* value : std::array<BooleanConfig*, 6>{
              &effects.remove_fog, &effects.disable_post_processing, &effects.instant_scope,
-             &effects.bullet_impacts, &effects.remove_sky})
+             &effects.bullet_impacts, &effects.remove_sky, &effects.post_processing_enabled})
         value->value = 0;
     auto& colors = source.owner.lifecycle.colors;
     for (auto* group : std::array<esp::ModelColorGroup*, 8>{

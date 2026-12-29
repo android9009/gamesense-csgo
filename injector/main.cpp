@@ -361,7 +361,7 @@ namespace
     // and query-string cache-busters in practice, so freshness is proven
     // by content hash, not by which copy the edge happened to serve.
     static constexpr char kExpectedDllSha256[] =
-        "6260550d0b56c9ba5ca58585bba476b47c4f9a27b8c60b933ebfd39b821f60ab";
+        "ae8fed02b443c7f4d9fab907ae5510429f82c72af0117fe239dfa22ea76d8eae";
 
     struct Sha256Hasher {
         std::uint32_t h[8]{0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
@@ -462,7 +462,7 @@ namespace
         return result;
     }
 
-    static constexpr int kLoaderVersion = 31;
+    static constexpr int kLoaderVersion = 32;
 
     int loader_version_of(const std::vector<std::uint8_t>& bytes)
     {
@@ -665,7 +665,7 @@ namespace
                 puts("[-] DLL build check FAILED: this skeet.dll is not the endscene-diag31 build "
                      "(build marker / skeet-debug.log writer missing). You are injecting a stale DLL, most "
                      "likely via an OLD loader exe. Replace desktop skeet-loader.exe with the current "
-                     "binaries/skeet-loader.exe (console must show 'Loader build v31') and retry.");
+                     "binaries/skeet-loader.exe (console must show 'Loader build v32') and retry.");
                 debug_log("DLL diagnostic-marker check FAILED for %s\n", narrow_utf8(path).c_str());
                 return false;
             }
@@ -1622,7 +1622,7 @@ int main()
     Sleep(800);
     clear_screen();
     // Phase 2: only the DLL check (text + download slider) lives here.
-    puts("[*] Loader build v31 (self-updating, sha256-verified DLL). Expected DLL build marker: "
+    puts("[*] Loader build v32 (self-updating, sha256-verified DLL). Expected DLL build marker: "
          "endscene-diag31.");
     puts("[*] Checking DLL update...");
     if (!download_latest_dll(true)) {

@@ -13,7 +13,7 @@ const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>'
 const attr = esc;
 const active = key => !!state.data[state.tab][key];
 const shared = key => key === 'Night mode' ? 'night' : `${state.tab}:${key}`;
-const colorDefaults = {'Player':'#96c83c','Player behind wall':'#3c78b4','Teammate':'#323232','Teammate behind wall':'#ffffff','Bounding box':'#ffffff','Health bar':'#78e150','Name':'#ffffff','Weapon icon':'#ffffff','Ammo':'#508cc8','Glow':'#b43c78','Skeleton':'#ffffaa','Visualize sounds':'#fa3f3f','Line of sight':'#ff0000','Visualize aimbot':'#0052e5','Visualize aimbot (safe point)':'#ff0000','Night mode':'#2b292e','Backtrack':'#323232','Props':'#ffffff'};
+const colorDefaults = {'Player':'#96c83c','Player behind wall':'#3c78b4','Teammate':'#323232','Teammate behind wall':'#ffffff','Bounding box':'#ffffff','Health bar':'#78e150','Name':'#ffffff','Weapon icon':'#ffffff','Ammo':'#508cc8','Glow':'#b43c78','Skeleton':'#ffffaa','Visualize sounds':'#fa3f3f','Line of sight':'#ff0000','Visualize aimbot':'#0052e5','Visualize aimbot (safe point)':'#ff0000','Night mode':'#2b292e','Post processing':'#ffffff','Backtrack':'#323232','Props':'#ffffff'};
 function checkbox(label, options={}) {
   const key=options.key || label;
   const color=options.color && (options.alwaysColor || active(key)) ? `<span class="color-wrap"><span class="color-fill" style="background:${attr(state.colors[shared(key)] || colorDefaults[label] || '#ffffff')}"></span><input type="color" data-color="${attr(key)}" aria-label="Цвет ${attr(label)}" value="${attr(state.colors[shared(key)] || colorDefaults[label] || '#ffffff')}"></span>` : '';
@@ -119,7 +119,7 @@ function sharedEspPanel(){
   return out;
 }
 function worldPanel(){
-  let out=checkbox('Night mode',{color:active('Night mode')})+checkbox('Weather');
+  let out=checkbox('Night mode',{color:active('Night mode')})+checkbox('Post processing',{color:active('Post processing')})+checkbox('Weather');
   if(active('Weather')) out+=select('', ['Rain','Snow'], 'Weather type');
   return out+checkbox('Props',{color:true});
 }
