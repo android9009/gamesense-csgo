@@ -407,6 +407,63 @@ InventoryChangerBindings inventory_bindings(const ClientImage& image) {
     const std::byte* create_candidate = nullptr;
     int create_variant = -1;
     std::size_t create_matches = 0;
+    // Verified heap creator for the pinned client, reversed offline from
+    // the supplied client.dll. The factory allocates through the game
+    // allocator global and tail-jumps (E9) into the CEconItem constructor:
+    //   mov eax,[greg]; push 0x38; mov ecx,[eax]; mov eax,[ecx]
+    //   call [eax+4]; test eax,eax; je fail; mov ecx,eax; jmp Ctor
+    //   fail: xor eax,eax; ret
+    // Thirteen other 0x38 factories share this shape, so a match only
+    // counts when its jump target carries the constructor fingerprint
+    //   [ecx]=0; eax=ecx; [ecx+4]=?; [ecx]=?; [ecx+4]=?
+    // with all three stored pointers landing in .rdata. Exactly one
+    // validated creator may survive; the legacy windows below are only a
+    // fallback for other builds.
+    {
+        const auto creator_matches = optional_all(
+            image, "A1 ? ? ? ? 6A 38 8B 08 8B 01 FF 50 04 85 C0 74 07 8B C8 E9 ? ? ? ? 33 C0 C3");
+        const std::byte* only_creator = nullptr;
+        bool ambiguous = false;
+        for (const auto* match : creator_matches) {
+            const auto* ctor = match + 25 + read<std::int32_t>(match + 21);
+            if (!image.text(ctor, 28))
+                continue;
+            const auto byte_at = [&](std::size_t off) {
+                return static_cast<unsigned char>(ctor[off]);
+            };
+            if (!(byte_at(0) == 0xC7 && byte_at(1) == 0x01 && byte_at(2) == 0x00 &&
+                  byte_at(3) == 0x00 && byte_at(4) == 0x00 && byte_at(5) == 0x00 &&
+                  byte_at(6) == 0x8B && byte_at(7) == 0xC1 && byte_at(8) == 0xC7 &&
+                  byte_at(9) == 0x41 && byte_at(10) == 0x04 && byte_at(15) == 0xC7 &&
+                  byte_at(16) == 0x01 && byte_at(21) == 0xC7 && byte_at(22) == 0x41 &&
+                  byte_at(23) == 0x04))
+                continue;
+            bool imms_ok = true;
+            for (const std::size_t imm_off : {11u, 17u, 24u}) {
+                const auto* stored = reinterpret_cast<const std::byte*>(
+                    std::uintptr_t(read<std::uint32_t>(ctor + imm_off)));
+                if (!image.rdata(stored, sizeof(void*))) {
+                    imms_ok = false;
+                    break;
+                }
+            }
+            if (!imms_ok)
+                continue;
+            if (!only_creator)
+                only_creator = match;
+            else if (match != only_creator)
+                ambiguous = true;
+        }
+        if (!ambiguous && only_creator) {
+            create_match = only_creator;
+            create_candidate = only_creator;
+            create_matches = creator_matches.size();
+            create_variant = 6;
+            bindings.create_econ_item =
+                reinterpret_cast<InventoryChangerBindings::CreateEconItem>(
+                    const_cast<std::byte*>(only_creator));
+        }
+    }
     // The published full-length window first; the shorter/generalized
     // windows only run when it yields no usable creator pointer.
     const std::array<CreateVariant, 1 + kCreateVariants.size()> create_windows{{
@@ -417,7 +474,7 @@ InventoryChangerBindings inventory_bindings(const ClientImage& image) {
         kCreateVariants[3],
         kCreateVariants[4],
     }};
-    for (std::size_t i = 0; i < create_windows.size(); ++i) {
+    for (std::size_t i = 0; i < create_windows.size() && !bindings.create_econ_item; ++i) {
         const auto matches = optional_all(image, create_windows[i].pattern);
         const std::byte* first_match = nullptr;
         const std::byte* only_candidate = nullptr;
