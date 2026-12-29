@@ -1,0 +1,18 @@
+[
+    {
+        "cheat": "neverlose",
+        "name": "Neverlose",
+        "license": 0,
+        "lifetime": true,
+        "selected_branch": "",
+        "branches": []
+    },
+    {
+        "cheat": "skeet",
+        "name": "Skeet",
+        "license": 0,
+        "lifetime": true,
+        "selected_branch": "",
+        "branches": []
+    }
+]
