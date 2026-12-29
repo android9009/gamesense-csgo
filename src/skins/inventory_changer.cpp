@@ -322,21 +322,21 @@ void NativeInventoryChanger::diagnose_create_candidate() {
     engine::debug_log_line("inventory create diag: funcs=%zu callers_logged=%zu", funcs.size(), caller_logs);
 }
 void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoadout* overrides) {
-    const bool wanted =
-        bindings_ && bindings_->ready() && settings.inventory_changer.value != 0;
+    // No menu toggle by design: the changer runs whenever the bindings are
+    // ready. The legacy inventory_changer config value is kept (existing
+    // configs/Lua bindings) but no longer gates anything.
+    const bool wanted = bindings_ && bindings_->ready();
     if (!wanted) {
         const bool ready = bindings_ && bindings_->ready();
         if (bindings_ && bindings_->ready_without_create() && !bindings_->create_econ_item &&
             !create_diag_done_)
             diagnose_create_candidate();
-        inventory_log(last_log_, "stop=%s toggle=%d ready=%d diag=%d",
-                      ready ? "disabled" : "not-ready",
-                      settings.inventory_changer.value != 0 ? 1 : 0, ready ? 1 : 0,
+        inventory_log(last_log_, "stop=not-ready ready=%d diag=%d", ready ? 1 : 0,
                       create_diag_done_ ? 1 : 0);
         if (enabled_) {
             const auto removed = tracked_inventory_ ? remove_tracked(tracked_inventory_) : 0;
             enabled_ = false;
-            inventory_log(last_log_, "disabled, removed=%zu tracked", removed);
+            inventory_log(last_log_, "cleanup, removed=%zu tracked", removed);
         }
         return;
     }
