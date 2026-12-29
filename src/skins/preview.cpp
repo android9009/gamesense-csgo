@@ -164,6 +164,8 @@ struct State {
     void* allocator = nullptr;
     std::byte* client = nullptr;
     std::size_t client_span = 0;
+    std::byte* msys = nullptr;
+    std::size_t msys_span = 0;
     void* mdl_create = nullptr;
     void* setup_bones = nullptr;
     void* econ_ctor = nullptr;
@@ -200,6 +202,7 @@ struct State {
     float radius = 25.f;
     bool flip_pitch = false;
     bool materials_logged = false;
+    bool texture_logged = false;
     bool tick_started = false;
     std::chrono::steady_clock::time_point last_tick{};
 };
@@ -494,7 +497,13 @@ bool ensure_ctor(State& s) {
     return s.econ_vtable != nullptr;
 }
 
-bool materials_valid(void* owner) {
+bool in_span_of(const void* pointer, const std::byte* base, std::size_t span) {
+    const auto at = reinterpret_cast<std::uintptr_t>(pointer);
+    const auto lo = reinterpret_cast<std::uintptr_t>(base);
+    return base != nullptr && span != 0 && at >= lo && at < lo + span;
+}
+
+bool materials_valid(const State& s, void* owner) {
     const int count = read_at<int>(owner, 16);
     if (count <= 0 || count > 64)
         return false;
@@ -502,7 +511,43 @@ bool materials_valid(void* owner) {
     if (!data || !data[0])
         return false;
     auto** table = *static_cast<void***>(data[0]);
-    return table && reinterpret_cast<bool(__thiscall*)(void*)>(table[5])(data[0]);
+    if (!table)
+        return false;
+    // Generated materials are CCustomMaterial (materialsystem.dll), and
+    // their vtable slot 5 is just a ready-flag byte that only the render
+    // pass sets — presence of a sane object/vtable is the real gate.
+    return in_span_of(table, s.client, s.client_span) ||
+           in_span_of(table, s.msys, s.msys_span);
+}
+
+void log_vtable_class(const State& s, void** table) {
+    auto in_any = [&](const void* pointer) {
+        return in_span_of(pointer, s.client, s.client_span) ||
+               in_span_of(pointer, s.msys, s.msys_span);
+    };
+    if (!table || !in_any(table))
+        return;
+    void* col = table[-1];
+    if (!in_any(col)) {
+        engine::debug_log_line("preview: matdiag class=(no COL)");
+        return;
+    }
+    void* descriptor = read_at<void*>(col, 12);
+    if (!in_any(descriptor)) {
+        engine::debug_log_line("preview: matdiag class=(bad desc)");
+        return;
+    }
+    const char* name = static_cast<const char*>(descriptor) + 8;
+    char buffer[128];
+    std::size_t i = 0;
+    for (; i + 1 < sizeof(buffer); ++i) {
+        const char c = name[i];
+        if (c == '\0' || c < 32 || c > 126)
+            break;
+        buffer[i] = c;
+    }
+    buffer[i] = '\0';
+    engine::debug_log_line("preview: matdiag class=%s", buffer);
 }
 
 void set_attribute(void* view, void* fn, const char* name, float value) {
@@ -638,13 +683,23 @@ bool rebuild(State& s, std::int32_t def, std::int32_t paint, float wear, std::in
         if (s.econ_update_b)
             reinterpret_cast<void(__thiscall*)(void*)>(s.econ_update_b)(view);
         owner = static_cast<std::byte*>(view) + kEconMaterialsOffset;
-        const bool mats_ok = materials_valid(owner);
+        const bool mats_ok = materials_valid(s, owner);
         if (!s.materials_logged) {
             const int count = read_at<int>(owner, 16);
             engine::debug_log_line(
                 "preview: def=%d paint=%d wear=%.3f materials=%d valid=%d manual=%d", def,
                 paint, static_cast<double>(wear), count, mats_ok ? 1 : 0,
                 view_manual ? 1 : 0);
+            void** elements = read_at<void**>(owner, 4);
+            void* mat0 = elements ? elements[0] : nullptr;
+            void** mat_table = mat0 ? *static_cast<void***>(mat0) : nullptr;
+            engine::debug_log_line(
+                "preview: matdiag data=%p mat0=%p vtbl=%p flag20=%d w4=%08x w8=%08x w12=%08x",
+                elements, mat0, mat_table,
+                mat0 ? read_at<unsigned char>(mat0, 0x20) : -1,
+                read_at<unsigned>(owner, 4), read_at<unsigned>(owner, 8),
+                read_at<unsigned>(owner, 12));
+            log_vtable_class(s, mat_table);
             s.materials_logged = true;
         }
         if (!mats_ok) {
@@ -794,6 +849,11 @@ bool render_frame(State& s) {
             s.backend->set_external_texture(s.backend_index, raw);
         }
     }
+    if (s.backend_index != UINT32_MAX && !s.texture_logged) {
+        engine::debug_log_line("preview: first frame rendered idx=%d raw=%p",
+                               static_cast<int>(s.backend_index), s.rt_raw);
+        s.texture_logged = true;
+    }
     return s.backend_index != UINT32_MAX;
 }
 
@@ -837,6 +897,10 @@ void preview_attach(client::ClientRuntimeStorage& storage,
     }
     s.client = reinterpret_cast<std::byte*>(GetModuleHandleW(L"client.dll"));
     s.client_span = s.client ? module_span(s.client) : 0;
+    if (auto* ms = GetModuleHandleW(L"materialsystem.dll")) {
+        s.msys = reinterpret_cast<std::byte*>(ms);
+        s.msys_span = module_span(s.msys);
+    }
     void* mdl_create = nullptr;
     void* setup_bones = nullptr;
     void* econ_ctor = nullptr;
