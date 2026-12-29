@@ -94,7 +94,7 @@ void publish_failure(const char* reason) noexcept {
 DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     skeet::engine::debug_log_reset();
     static_cast<void>(skeet::engine::install_debug_exception_handler());
-    skeet::engine::debug_log_line("build: endscene-diag20");
+    skeet::engine::debug_log_line("build: endscene-diag21");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;

@@ -822,14 +822,21 @@ bool render_frame(State& s) {
     view.aspect = float(kRtWidth) / float(kRtHeight);
     view.bloom_tonemap = true;
     FrustumArg frustum{};
-    // IVRenderView::Push3DView(ctx, setup&, flags, target, frustum&): the
-    // MSVC callee takes addresses; by-value structs would arrive as raw
-    // stack bytes and be misread as pointers (diag17 driver crash).
-    engine::invoke<void>(s.render_view, 49, ctx, &view, 0x23, s.render_target, &frustum);
-    if (s.render_frames <= 2)
-        engine::debug_log_line("preview: frame %d push3d ok fov=%.1f origin=%.1f/%.1f/%.1f",
-                               s.render_frames, view.fov, view.origin.x, view.origin.y,
-                               view.origin.z);
+    // IVRenderView slot 50 is this build's Push3DView overload taking
+    // (ctx, ctx, origin*, angles*, target): offline RE shows it builds
+    // the view matrix from origin/angles itself and manages the render
+    // context internally (own GetRenderContext + BeginRender). Slot 49
+    // turned out to be a 1-arg matrix push (ret 4) — calling it with 5
+    // stack args unbalances ESP by 16 and never sets up a view, which
+    // is why diag20 rendered a black RT without crashing.
+    const Vec3 view_origin{-dist, 0.f, 0.f};
+    const Vec3 view_angles{0.f, 0.f, 0.f};
+    engine::invoke<void>(s.render_view, 50, ctx, ctx, &view_origin, &view_angles,
+                         s.render_target);
+    if (s.render_frames <= 3)
+        engine::debug_log_line("preview: frame %d push3d ok origin=%.1f/%.1f/%.1f",
+                               s.render_frames, view_origin.x, view_origin.y,
+                               view_origin.z);
     // NOTE(diag20): ClearColor4ub/ClearBuffers/SetLightingOrigin context
     // slots are not yet verified for this build and are skipped this
     // round; the staged logs localize any remaining crash to one call.
