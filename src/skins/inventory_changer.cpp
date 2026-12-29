@@ -148,6 +148,9 @@ std::vector<FakeInventoryItem> plan_fake_inventory_items(const Settings& setting
 void* NativeInventoryChanger::base_type_cache(void* inventory) {
     if (!bindings_ || !bindings_->ready() || !inventory)
         return nullptr;
+    const auto steam_id = field<std::uint64_t>(inventory, 0x08);
+    if (cached_cache_ && cached_inventory_ == inventory && cached_steam_id_ == steam_id)
+        return cached_cache_;
     void* const gc_system = *bindings_->gc_client_system_global;
     if (!gc_system)
         return nullptr;
@@ -159,7 +162,13 @@ void* NativeInventoryChanger::base_type_cache(void* inventory) {
                                               field<std::uint64_t>(inventory, 0x10), false);
     if (!so_cache)
         return nullptr;
-    return bindings_->create_base_type_cache(so_cache, 1);
+    void* const cache = bindings_->create_base_type_cache(so_cache, 1);
+    if (cache) {
+        cached_cache_ = cache;
+        cached_inventory_ = inventory;
+        cached_steam_id_ = steam_id;
+    }
+    return cache;
 }
 std::size_t NativeInventoryChanger::remove_tracked(void* inventory) {
     std::size_t removed = 0;
@@ -193,6 +202,9 @@ std::size_t NativeInventoryChanger::remove_tracked(void* inventory) {
         }
     }
     created_.clear();
+    cached_cache_ = nullptr;
+    cached_inventory_ = nullptr;
+    cached_steam_id_ = 0;
     return removed;
 }
 void NativeInventoryChanger::diagnose_create_candidate() {
@@ -350,8 +362,20 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
     const auto steam_id = field<std::uint64_t>(inventory, 0x08);
     if (inventory != tracked_inventory_ || steam_id != tracked_steam_id_) {
         created_.clear(); // GC cache was rebuilt; tracked pointers are stale
+        cached_cache_ = nullptr;
+        cached_inventory_ = nullptr;
+        cached_steam_id_ = 0;
         tracked_inventory_ = inventory;
         tracked_steam_id_ = steam_id;
+    }
+    // Plan before touching any game inventory API: the frame tick runs this
+    // every 15 frames, and with nothing selected there is no reason to call
+    // FindSOCache/CreateBaseTypeCache/GetItemSchema at all.
+    const auto plan = plan_fake_inventory_items(settings, overrides);
+    if (plan.empty()) {
+        inventory_log(last_log_, "sync plan=0 present=0 added=0 failed=0 tracked=%zu",
+                      created_.size());
+        return;
     }
     enabled_ = true;
     void* const cache = base_type_cache(inventory);
@@ -374,7 +398,6 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
         if (definition)
             bindings_->set_dynamic_attribute_value(item, definition, value);
     };
-    const auto plan = plan_fake_inventory_items(settings, overrides);
     std::uint32_t position = 0;
     std::size_t present = 0, added = 0, failed = 0;
     for (const auto& spec : plan) {

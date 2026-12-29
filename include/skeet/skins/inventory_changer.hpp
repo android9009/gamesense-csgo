@@ -40,8 +40,9 @@ std::vector<FakeInventoryItem> plan_fake_inventory_items(const Settings&,
 // attribute with them. Bindings are optional at engine level: when the client
 // signatures do not resolve, sync() is a no-op and the skin changer keeps
 // working without the inventory layer. Created items are deduplicated by
-// their deterministic IDs, accumulate like real inventory items while the
-// toggle stays on, and are removed best-effort when it is switched off.
+// their deterministic IDs and accumulate like real inventory items; sync
+// runs whenever the bindings resolve (no menu toggle) and removal is
+// best-effort when the GC cache is rebuilt.
 // Agents and masks are not emitted yet: their selections stay cosmetic-only.
 class NativeInventoryChanger {
 public:
@@ -62,6 +63,12 @@ private:
     std::string last_log_; // last diagnostic line emitted by sync()
     std::uint64_t tracked_steam_id_ = 0;
     void* tracked_inventory_ = nullptr;
+    // Last resolved base type cache, keyed by inventory object + steam ID:
+    // FindSOCache/CreateBaseTypeCache are not free and must not be re-run on
+    // every menu tick.
+    void* cached_cache_ = nullptr;
+    void* cached_inventory_ = nullptr;
+    std::uint64_t cached_steam_id_ = 0;
     bool enabled_ = false;
     bool create_diag_done_ = false;
 };
