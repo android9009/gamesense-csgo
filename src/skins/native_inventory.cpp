@@ -30,6 +30,22 @@ NativeInventoryRuntime::NativeInventoryRuntime(const WeaponSkinsConfig& settings
                                                CounterRandom& random, WeaponRefresh& refresh)
     : settings_(settings), bindings_(bindings), random_(random), refresh_(refresh),
       inventory_changer_(bindings.inventory_changer) {}
+namespace {
+NativeInventoryRuntime* g_inventory_frame_runtime = nullptr;
+unsigned g_inventory_frame_counter = 0;
+} // namespace
+void register_inventory_frame_runtime(NativeInventoryRuntime* runtime) {
+    g_inventory_frame_runtime = runtime;
+}
+void tick_inventory_frame() {
+    if (!g_inventory_frame_runtime)
+        return;
+    // Throttled: inventory presence checks are game calls, and a few
+    // ticks per second is plenty for menu/loadout changes to land.
+    if ((g_inventory_frame_counter++ % 15u) != 0)
+        return;
+    g_inventory_frame_runtime->sync_inventory();
+}
 std::int32_t NativeInventoryRuntime::stattrak_counter(void* item) {
     if (bindings_.counter_rows && bindings_.counters) {
         const auto* name = engine::invoke<const char*>(item, 143);
@@ -52,7 +68,7 @@ std::int32_t NativeInventoryRuntime::stattrak_counter(void* item) {
     }
     return random_.random_integer(1, 10000);
 }
-void NativeInventoryRuntime::process(void* local_player, std::uintptr_t incoming) {
+void NativeInventoryRuntime::sync_inventory() {
     const auto* team_config =
         bindings_.config_registry ? find_team_weapon_config(*bindings_.config_registry) : nullptr;
     // The inventory layer needs no player entity (it feeds the menu/loadout
@@ -60,6 +76,11 @@ void NativeInventoryRuntime::process(void* local_player, std::uintptr_t incoming
     if (bindings_.settings)
         inventory_changer_.sync(*bindings_.settings,
                                 team_config ? &team_config->value : nullptr);
+}
+void NativeInventoryRuntime::process(void* local_player, std::uintptr_t incoming) {
+    const auto* team_config =
+        bindings_.config_registry ? find_team_weapon_config(*bindings_.config_registry) : nullptr;
+    sync_inventory();
     std::map<void*, AppliedCounter> next_counters;
     struct PublishCounters {
         std::map<void*, AppliedCounter>& current; std::map<void*, AppliedCounter>& next;

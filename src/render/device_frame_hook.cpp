@@ -2,6 +2,7 @@
 #include "skeet/render/backend_container.hpp"
 #include "skeet/engine/debug_log.hpp"
 #include "skeet/engine/interface_call.hpp"
+#include "skeet/skins/native_inventory.hpp"
 #include <atomic>
 #include <cstring>
 
@@ -326,6 +327,9 @@ HRESULT __fastcall DeviceFrameHook::end_scene_handler(IDirect3DDevice9* cand_ecx
     const unsigned ready_index = ready_frame_count.fetch_add(1, std::memory_order_relaxed);
     const bool rtrace = ready_index < 20;
     inside = true;
+    // Inventory sync must also run in the main menu, where entity updates
+    // never reach the skin runtime; the frame tick is throttled inside.
+    skins::tick_inventory_frame();
     IDirect3DStateBlock9* block = nullptr;
     IDirect3DDevice9* const state_device = self->device_ ? self->device_ : device;
     // Tint the completed game frame before drawing the menu/ESP overlay. The

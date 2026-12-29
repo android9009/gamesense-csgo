@@ -34,6 +34,7 @@ public:
     events::StatTrakDeath stattrak;
     events::StatTrakDeathListener death_listener;
 
+    ~InventoryLifecycleOwner() { register_inventory_frame_runtime(nullptr); }
     InventoryLifecycleOwner(engine::OwnerRegistryBinding lifecycle,
                             client::CommandPhaseRegistry& commands,
                             client::EntityObserverRegistry& updates, ConfigRegistries& registry,
@@ -50,6 +51,7 @@ public:
                                                   bindings.offsets, &registry.descriptors,
                                                   bindings.settings, bindings.inventory_changer},
                           bindings.random, bindings.refresh);
+        register_inventory_frame_runtime(&*inventory);
         updates.append_inventory(entity_receiver, *inventory); //434902F7 /4333BF32
         vtable = lifecycle_table.data(); //434902FC
         commands.publish(command_receiver, client::CommandOwnerId::owner_4346f1f4); //43490305

@@ -277,6 +277,29 @@ void** optional_global(const ClientImage& image, const char* text, std::size_t o
         return nullptr;
     return const_cast<void**>(reinterpret_cast<void* const*>(global));
 }
+// Every match of a pattern, for the multi-variant fallbacks below: a
+// variant only wins when exactly one match (AddEconItem) or exactly one
+// distinct in-.text creator candidate (CreateEconItem) survives.
+std::vector<const std::byte*> optional_all(const ClientImage& image, std::string_view text) {
+    std::vector<const std::byte*> matches;
+    const auto pattern = parse_pattern(text);
+    if (pattern.empty() || pattern.size() > 0xB39409u - 0x1000u)
+        return matches;
+    for (std::uint32_t offset = 0x1000u; offset <= 0xB39409u - pattern.size(); ++offset) {
+        const auto* candidate = image.base + offset;
+        bool matches_here = true;
+        for (std::size_t i = 0; i < pattern.size(); ++i) {
+            if (pattern[i] >= 0 &&
+                static_cast<unsigned char>(candidate[i]) != pattern[i]) {
+                matches_here = false;
+                break;
+            }
+        }
+        if (matches_here)
+            matches.push_back(candidate);
+    }
+    return matches;
+}
 // Legacy factory recipe: a long store/call sequence whose first field slot
 // (match+3 in the published code) holds the creator entry point. The value
 // is accepted only when it points back into this client's .text.
@@ -287,6 +310,46 @@ constexpr const char* kCreateEconItemPattern =
     "C7 45 ? ? ? ? ? E8 ? ? ? ? 83 F8 FF 75 09 8D 45 E4 50 E8 ? ? ? ? 8D 45 E4 "
     "C7 45 ? ? ? ? ? 50 C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? "
     "C7 45 ? ? ? ? ? E8 ? ? ? ? 83 F8 FF 75 09 8D 45 E4 50 E8 ? ? ? ? 8D 45 E4";
+// Fallback windows over the same store sequence for builds where the frame
+// size, the [ebp-..] slots or the store count moved: shorter heads and
+// wildcarded displacements/relative jumps. imm_offset is where that
+// variant's first stored creator pointer lives. Unverified against the
+// pinned client: each window must still yield exactly one distinct
+// candidate pointing into .text before it is accepted.
+struct CreateVariant {
+    const char* pattern;
+    std::size_t imm_offset;
+};
+constexpr std::array<CreateVariant, 5> kCreateVariants{{
+    {"C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? "
+     "C7 45 ? ? ? ? ? E8 ? ? ? ? 83 F8 FF 75 09 8D 45 E4 50 E8 ? ? ? ? 8D 45 E4",
+     3},
+    {"C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? "
+     "C7 45 ? ? ? ? ? E8 ? ? ? ? 83 F8 FF 75 ? 8D 45 ? 50 E8 ? ? ? ? 8D 45 ?",
+     3},
+    {"C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? "
+     "E8 ? ? ? ? 83 F8 FF 75 ? 8D 45 ? 50",
+     3},
+    {"55 8B EC 83 EC ? 8D 45 ? C7 45 ? ? ? ? ?", 12},
+    {"55 8B EC 83 EC ? 8D 45 ? C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? "
+     "C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? C7 45 ? ? ? ? ?",
+     12},
+}};
+// AddEconItem prologue windows; adjust shifts a match that does not start
+// at the function entry back to it. The stack-frame operand is wildcarded
+// in the fallbacks because that is the byte that moved between builds.
+struct AddVariant {
+    const char* pattern;
+    std::ptrdiff_t adjust;
+};
+constexpr std::array<AddVariant, 6> kAddVariants{{
+    {"55 8B EC 83 E4 F8 A1 ? ? ? ? 83 EC 14 53 56 57 8B F9 8B 08", 0},
+    {"55 8B EC 83 E4 F8 A1 ? ? ? ? 83 EC ? 53 56 57 8B F9 8B 08", 0},
+    {"55 8B EC A1 ? ? ? ? 83 EC ? 53 56 57 8B F9 8B 08", 0},
+    {"55 8B EC 83 E4 F8 83 EC ? A1 ? ? ? ? 53 56 57 8B F9 8B 08", 0},
+    {"55 8B EC 83 E4 F8 A1 ? ? ? ? 81 EC ? ? ? ? 53 56 57 8B F9 8B 08", 0},
+    {"83 E4 F8 A1 ? ? ? ? 83 EC ? 53 56 57 8B F9 8B 08", -3},
+}};
 InventoryChangerBindings inventory_bindings(const ClientImage& image) {
     InventoryChangerBindings bindings;
     bindings.set_dynamic_attribute_value =
@@ -294,8 +357,36 @@ InventoryChangerBindings inventory_bindings(const ClientImage& image) {
             image, "55 8B EC 83 E4 F8 83 EC 3C 53 8B 5D 08 56 57 6A 00");
     bindings.get_item_schema =
         optional_function<InventoryChangerBindings::GetItemSchema>(image, "A1 ? ? ? ? 85 C0 75 53");
-    bindings.add_econ_item = optional_function<InventoryChangerBindings::AddEconItem>(
-        image, "55 8B EC 83 E4 F8 A1 ? ? ? ? 83 EC 14 53 56 57 8B F9 8B 08");
+    int add_variant = -1;
+    std::size_t add_matches = 0;
+    for (std::size_t i = 0; i < kAddVariants.size() && !bindings.add_econ_item; ++i) {
+        const auto& variant = kAddVariants[i];
+        const auto matches = optional_all(image, variant.pattern);
+        add_matches = matches.size();
+        if (matches.size() != 1)
+            continue;
+        const auto* entry = matches[0] + variant.adjust;
+        if (!image.text(entry, 1))
+            continue;
+        bindings.add_econ_item =
+            reinterpret_cast<InventoryChangerBindings::AddEconItem>(const_cast<std::byte*>(entry));
+        add_variant = static_cast<int>(i);
+    }
+    if (!bindings.add_econ_item) {
+        // Relational fallback: a caller checks the result with
+        // test al,al / je right after the call (E8 rel32 84 C0 74 rel8).
+        const auto matches = optional_all(image, "E8 ? ? ? ? 84 C0 74 ?");
+        add_matches = matches.size();
+        if (matches.size() == 1) {
+            const auto* entry = matches[0] + 5 + read<std::int32_t>(matches[0] + 1);
+            if (image.text(entry, 1) && *entry == std::byte{0x55}) {
+                bindings.add_econ_item =
+                    reinterpret_cast<InventoryChangerBindings::AddEconItem>(
+                        const_cast<std::byte*>(entry));
+                add_variant = 6;
+            }
+        }
+    }
     bindings.find_so_cache = optional_function<InventoryChangerBindings::FindSOCache>(
         image, "55 8B EC 83 E4 F8 83 EC 1C 0F 10 45 08");
     bindings.create_base_type_cache =
@@ -310,19 +401,54 @@ InventoryChangerBindings inventory_bindings(const ClientImage& image) {
     bindings.gc_client_system_global = optional_global(image, "8B 0D ? ? ? ? 6A 00 83 EC 10", 2);
     const std::byte* create_match = nullptr;
     const std::byte* create_candidate = nullptr;
-    if (const auto* match = optional_unique(image, kCreateEconItemPattern)) {
-        create_match = match;
-        create_candidate = reinterpret_cast<const std::byte*>(read<std::uintptr_t>(match + 3));
-        if (image.text(create_candidate, 1))
+    int create_variant = -1;
+    std::size_t create_matches = 0;
+    // The published full-length window first; the shorter/generalized
+    // windows only run when it yields no usable creator pointer.
+    const std::array<CreateVariant, 1 + kCreateVariants.size()> create_windows{{
+        {kCreateEconItemPattern, 3},
+        kCreateVariants[0],
+        kCreateVariants[1],
+        kCreateVariants[2],
+        kCreateVariants[3],
+        kCreateVariants[4],
+    }};
+    for (std::size_t i = 0; i < create_windows.size(); ++i) {
+        const auto matches = optional_all(image, create_windows[i].pattern);
+        const std::byte* first_match = nullptr;
+        const std::byte* only_candidate = nullptr;
+        bool ambiguous = false;
+        for (const auto* match : matches) {
+            const auto* candidate =
+                reinterpret_cast<const std::byte*>(read<std::uintptr_t>(match + create_windows[i].imm_offset));
+            if (!image.text(candidate, 1))
+                continue;
+            if (!only_candidate) {
+                only_candidate = candidate;
+                first_match = match;
+            } else if (candidate != only_candidate) {
+                ambiguous = true;
+            }
+        }
+        if (!ambiguous && only_candidate) {
+            create_match = first_match;
+            create_candidate = only_candidate;
+            create_matches = matches.size();
+            create_variant = static_cast<int>(i);
             bindings.create_econ_item =
                 reinterpret_cast<InventoryChangerBindings::CreateEconItem>(
                     const_cast<std::byte*>(create_candidate));
+            break;
+        }
+        if (i == 0)
+            create_matches = matches.size();
     }
     // One startup line so a client build whose econ code moved says exactly
     // which signature missed instead of disabling the feature silently.
     debug_log_line(
         "inventory bindings: create_match=%p candidate=%p setattr=%p schema=%p add=%p "
-        "findso=%p basecache=%p byid=%p socdata=%p localinv=%p gc=%p ready=%d",
+        "findso=%p basecache=%p byid=%p socdata=%p localinv=%p gc=%p ready=%d "
+        "create_variant=%d create_matches=%zu add_variant=%d add_matches=%zu",
         static_cast<const void*>(create_match), static_cast<const void*>(create_candidate),
         reinterpret_cast<const void*>(bindings.set_dynamic_attribute_value),
         reinterpret_cast<const void*>(bindings.get_item_schema),
@@ -332,7 +458,8 @@ InventoryChangerBindings inventory_bindings(const ClientImage& image) {
         reinterpret_cast<const void*>(bindings.get_inventory_item_by_id),
         reinterpret_cast<const void*>(bindings.get_soc_data),
         static_cast<const void*>(bindings.local_inventory_global),
-        static_cast<const void*>(bindings.gc_client_system_global), bindings.ready() ? 1 : 0);
+        static_cast<const void*>(bindings.gc_client_system_global), bindings.ready() ? 1 : 0,
+        create_variant, create_matches, add_variant, add_matches);
     return bindings;
 }
 }

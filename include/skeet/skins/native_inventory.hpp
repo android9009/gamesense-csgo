@@ -32,6 +32,9 @@ public:
     NativeInventoryRuntime(const WeaponSkinsConfig& settings, NativeInventoryBindings bindings,
                            CounterRandom& random, WeaponRefresh& refresh);
     void process(void* local_player, std::uintptr_t incoming); // complete 4339D6B2
+    // Inventory-layer sync only; also driven from the render frame tick so
+    // the menu inventory updates without a local player entity.
+    void sync_inventory();
 private:
     std::int32_t stattrak_counter(void* item);
     const WeaponSkinsConfig& settings_;
@@ -42,4 +45,9 @@ private:
     std::map<void*, AppliedCounter> applied_counters_;
     NativeInventoryChanger inventory_changer_;
 };
+// Frame-tick bridge: the inventory owner registers its runtime here and
+// the EndScene handler ticks it (throttled) so inventory sync runs in the
+// main menu, where no entity update ever reaches process() above.
+void register_inventory_frame_runtime(NativeInventoryRuntime* runtime);
+void tick_inventory_frame();
 } // namespace skeet::skins
