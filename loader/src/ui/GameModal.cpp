@@ -84,13 +84,29 @@ void TickInject(UiState& ui, std::uint64_t now) {
 
     constexpr std::uint64_t kFadeOutMs = 280;
     constexpr std::uint64_t kShrinkMs = 320;
-    constexpr std::uint64_t kFadeInMs = 360;
     constexpr std::uint64_t kSuccessHoldMs = 1400;
 
     ui.inject.caption = snap.status.empty() ? "Preparing" : snap.status;
     ui.inject.detail = snap.detail;
     ui.inject.failed = snap.stage == nl::launch::Stage::Failed;
     ui.inject.finished = snap.finished;
+
+    // Do not run the opening animation for a terminal error. A fast failure
+    // used to leave logoAlpha at zero, so the error panel stayed completely
+    // blank even though the worker had already reported the reason.
+    if (snap.stage == nl::launch::Stage::Failed) {
+        ui.inject.showContent = true;
+        ui.inject.modalW = kInjectW;
+        ui.inject.modalH = kInjectH;
+        ui.inject.contentAlpha = 1.f;
+        ui.inject.logoAlpha = 1.f;
+        ui.inject.progress = 1.f;
+        // Keep the error drawn after active becomes false; this also lets the
+        // existing outside-click handler close the modal.
+        ui.inject.active = false;
+        ui.inject.finishedAt = now;
+        return;
+    }
 
     const std::uint64_t fadeOutEnd = kFadeOutMs;
     const std::uint64_t shrinkEnd = fadeOutEnd + kShrinkMs;
@@ -108,9 +124,12 @@ void TickInject(UiState& ui, std::uint64_t now) {
     }
 
     if (elapsed < shrinkEnd) {
-        ui.inject.showContent = false;
+        // The old detail has faded out here. Draw the real status instead of
+        // leaving an empty modal while the window shrinks; waiting-for-menu and
+        // waiting-for-game reasons must be readable during this phase too.
+        ui.inject.showContent = true;
         ui.inject.contentAlpha = 0.f;
-        ui.inject.logoAlpha = 0.f;
+        ui.inject.logoAlpha = 1.f;
         const float t =
             EaseOutExpand(static_cast<float>(elapsed - fadeOutEnd) / static_cast<float>(kShrinkMs));
         ui.inject.modalW = kModalW + (kInjectW - kModalW) * t;
@@ -121,21 +140,15 @@ void TickInject(UiState& ui, std::uint64_t now) {
     ui.inject.showContent = true;
     ui.inject.modalW = kInjectW;
     ui.inject.modalH = kInjectH;
-    ui.inject.contentAlpha = 0.f;
+    ui.inject.contentAlpha = 1.f;
     const float local = static_cast<float>(elapsed - shrinkEnd);
-    ui.inject.logoAlpha = EaseInOutCubic(std::min(1.f, local / static_cast<float>(kFadeInMs)));
+    // Never fade the caption back to zero: a stalled/failed status is more
+    // useful than a blank panel, and the bar still animates independently.
+    ui.inject.logoAlpha = 1.f;
 
     // Let the bar keep moving immediately even if the first stage reports later.
     const float floorProgress = EaseOutExpand(std::min(1.f, local / 500.f)) * 0.06f;
     ui.inject.progress = std::max(floorProgress, std::min(1.f, snap.progress));
-
-    if (snap.stage == nl::launch::Stage::Failed) {
-        // Stay on screen with the error; the user closes the modal themselves.
-        ui.inject.progress = 1.f;
-        ui.inject.active = false;
-        ui.inject.finishedAt = now;
-        return;
-    }
 
     if (snap.finished) {
         ui.inject.progress = 1.f;
@@ -344,7 +357,11 @@ void DrawInjectProgress(Theme& theme, ImDrawList* drawList, ID3D11ShaderResource
                         float progress, const std::string& caption, const std::string& detail,
                         bool failed) {
     ImFont* captionFont = theme.fontSmall ? theme.fontSmall : theme.fontDefault;
-    if (!tex || !captionFont) return;
+    if (!captionFont) captionFont = ImGui::GetFont();
+    // A missing product texture must not suppress the status text and bar.
+    // ImGui always has a font during a frame; the second check is only a
+    // defensive guard for a partially initialized renderer.
+    if (!captionFont) return;
 
     const char* text = caption.empty() ? "The game will start automatically" : caption.c_str();
     const float logoSz = failed ? 30.f : 44.f;
@@ -361,10 +378,24 @@ void DrawInjectProgress(Theme& theme, ImDrawList* drawList, ID3D11ShaderResource
     float groupY = windowPos.y + (modalH - totalH) * 0.5f;
 
     ImVec2 logoPos(windowPos.x + (modalW - logoSz) * 0.5f, groupY);
-    drawList->AddImageRounded(reinterpret_cast<ImTextureID>(tex), logoPos,
-                              ImVec2(logoPos.x + logoSz, logoPos.y + logoSz), ImVec2(0, 0),
-                              ImVec2(1, 1), ImGui::GetColorU32(ImVec4(1, 1, 1, alpha)),
-                              theme.space.modalRounding);
+    if (tex) {
+        drawList->AddImageRounded(reinterpret_cast<ImTextureID>(tex), logoPos,
+                                  ImVec2(logoPos.x + logoSz, logoPos.y + logoSz), ImVec2(0, 0),
+                                  ImVec2(1, 1), ImGui::GetColorU32(ImVec4(1, 1, 1, alpha)),
+                                  theme.space.modalRounding);
+    } else {
+        // Keep the layout intact if a texture could not be created. The caption
+        // and progress bar below remain the source of truth in that case.
+        const ImVec2 logoEnd(logoPos.x + logoSz, logoPos.y + logoSz);
+        drawList->AddRectFilled(logoPos, logoEnd,
+                                ImGui::GetColorU32(ImVec4(theme.cardBg.x, theme.cardBg.y,
+                                                          theme.cardBg.z, alpha)),
+                                theme.space.modalRounding);
+        drawList->AddRect(logoPos, logoEnd,
+                          ImGui::GetColorU32(ImVec4(theme.cardOutline.x, theme.cardOutline.y,
+                                                    theme.cardOutline.z, alpha)),
+                          theme.space.modalRounding);
+    }
 
     float barX = windowPos.x + (modalW - barW) * 0.5f;
     float barY = groupY + logoSz + gapLogoBar;

@@ -14,7 +14,7 @@
       "path": "binaries/skeet.dll",
       "sha256": "195d7b70e2c797ea610894f28bf97546c7459b2a248374f7357dc4ff362b2334",
       "build_date": "2026-12-28",
-      "notes": "· gamesense (skeet.cc) build for CS:GO\n· diag28 diagnostic build, sha256 checked on every download\n· injects into csgo.exe next to neverlose, nothing inside the game folder is touched"
+      "notes": "· gamesense (skeet.cc) build for CS:GO\n· diag28 diagnostic build, sha256 checked on every download\n· injects into csgo.exe next to neverlose, nothing inside the game folder is touched\n· GUI loader: fixed csgo.exe PID tracking and main-menu waiting\n· GUI loader: injection progress and errors no longer disappear\n· GUI loader: restored the original icon and user profile; build ID removed"
     }
   ]
 }

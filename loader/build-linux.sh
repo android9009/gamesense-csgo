@@ -23,8 +23,6 @@ fi
 out="${1:-$repo/build/injector/injector.exe}"
 mkdir -p "$(dirname "$out")"
 
-build_id="$(git -C "$repo" rev-parse --short HEAD 2>/dev/null || printf dev)"
-
 sources=(
   src/main.cpp
   src/App.cpp
@@ -81,11 +79,10 @@ else
   printf 'WARNING: zig rc failed, building without the icon/version resource\n'
 fi
 
-printf 'Building injector.exe (build id %s)\n' "$build_id"
+printf 'Building injector.exe\n'
 # shellcheck disable=SC2086
 "$zig" c++ -target x86-windows-gnu -std=c++20 -m32 -O2 \
   -DWIN32 -D_WINDOWS -DWIN32_LEAN_AND_MEAN -DNOMINMAX -DNDEBUG \
-  "-DNL_BUILD_ID=\"$build_id\"" \
   -I"$here/src" -I"$inc" -I"$here/vendor" -I"$here/vendor/imgui" -I"$here/vendor/stb" \
   "${sources[@]/#/$here/}" $res \
   -o "$out" \

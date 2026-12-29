@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerates src/Embedded.{h,cpp} from res/ and data/.
+"""Regenerates src/Embedded.{h,cpp} from res/, avatars/ and data/.
 
 The output is byte-identical to what clang-format would produce for the
 project style, so a regeneration with unchanged inputs yields no diff.
@@ -8,7 +8,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 files = [
-    ("avatar", root / "res" / "avatar.jpg"),
+    ("avatar", root / "avatars" / "user.png"),
     # Card icons: the injectable cheats are the products now, so each one has
     # its own mark instead of the old game artwork.
     ("neverlose", root / "res" / "neverlose.png"),

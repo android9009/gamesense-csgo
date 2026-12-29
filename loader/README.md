@@ -4,8 +4,10 @@ This folder is the GUI injector for this repository. The upstream sources came
 from [rektov/NL](https://github.com/rektov/NL) (MIT, see `LICENSE`/`NOTICE`) —
 the dashboard, product card, animations, blur and store/persistence logic are
 theirs; the download catalog, injection pipeline and CS:GO discovery are wired to
-this repo. The visual was adopted from `android9009/csgo@arena/0a43ddaf-csgo`
-unchanged; only the skeet target's delivery was replaced with the gamesense
+this repo. The visual was adopted from `android9009/csgo@arena/0a43ddaf-csgo`;
+the original `loader/avatars/icon.png` application icon and `user.png` profile
+are restored, and the footer nickname is `user`. The loader does not display a
+commit/build ID. Only the skeet target's delivery was replaced with the gamesense
 method (see below). Both targets stay:
 
 - **neverlose** — published from `android9009/csgo`, untouched: relaxed menu
@@ -17,6 +19,14 @@ method (see below). Both targets stay:
   `skeet.dll` is already loaded, `NtOpenFile` restore only with
   `SKEET_ALLOW_NTOPENFILE_PATCH=1`, `LoadLibraryW` remote thread, and a
   `skeet-debug.log` confirmation 1.5 s after the injection.
+
+The GUI launch path keeps the PID returned by `CreateProcessW` instead of
+replacing it with an arbitrary process-name snapshot match. Menu-gate handles
+include `SYNCHRONIZE`, as required by `WaitForSingleObject`; otherwise a live
+process can be mistaken for an exited one. The injection panel keeps its status
+and error text visible during the opening animation and when an icon texture is
+unavailable. Update-log notes for both targets live in `data/skeet.json` and
+`data/versions.json` and are embedded into the executable.
 
 | file | role |
 | --- | --- |

@@ -12,7 +12,6 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -423,21 +422,19 @@ void Run(Job job) {
             Fail("could not start csgo.exe", launched.error);
             return;
         }
+        // Keep the PID returned by CreateProcessW. A toolhelp snapshot can find
+        // a different csgo.exe (or a short-lived Steam launcher), and watching
+        // that PID produces the misleading "exited before the main menu" error.
+        // This is also how the gamesense console injector starts the game.
         pid = launched.pid;
-
-        constexpr int kAttempts = 240; // ~60 s
-        for (int attempt = 0; attempt < kAttempts; ++attempt) {
-            pid = game::FindProcessId(L"csgo.exe");
-            if (pid != 0) break;
-            std::this_thread::sleep_for(std::chrono::milliseconds(250));
-        }
         if (pid == 0) {
-            Fail("csgo.exe did not stay running",
-                 "the process disappeared or never appeared after CreateProcessW");
+            Fail("could not start csgo.exe", "CreateProcessW returned process id 0");
             return;
         }
+        Log("Launched csgo.exe with pid {}", pid);
     } else {
         SetStatus(Stage::StartGame, 0.70f, "Using the running game");
+        Log("Using running csgo.exe with pid {}", pid);
     }
 
     // gamesense has to be injected into a game that already sits in its main

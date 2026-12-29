@@ -28,6 +28,12 @@ const char* PendingReason(const Sample& s) {
 #ifdef _WIN32
 namespace {
 
+// WaitForSingleObject requires SYNCHRONIZE on a process handle. Without it the
+// wait fails with WAIT_FAILED and SampleGame incorrectly reports a live game as
+// exited. Keep the same query/read access as the injection code and add the
+// synchronization right explicitly.
+constexpr DWORD kWatchAccess = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ | SYNCHRONIZE;
+
 std::uintptr_t ModuleBase(DWORD pid, const wchar_t* name) {
     const HANDLE snapshot =
         CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid);
@@ -216,8 +222,7 @@ Check SampleGame(HANDLE process, DWORD pid, Sample& sample) {
 } // namespace
 
 bool StillReady(std::uint32_t pid, const Sample& accepted) {
-    const HANDLE process =
-        OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, FALSE, pid);
+    const HANDLE process = OpenProcess(kWatchAccess, FALSE, pid);
     if (!process) return false;
 
     Sample sample{};
@@ -236,8 +241,7 @@ WaitResult WaitForMainMenu(std::uint32_t pid, std::uint32_t timeoutMs, const Sta
     WaitResult result;
     result.pid = pid;
 
-    const HANDLE process =
-        OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, FALSE, pid);
+    const HANDLE process = OpenProcess(kWatchAccess, FALSE, pid);
     if (!process) {
         result.error = "cannot open csgo.exe to watch its state (" +
                        std::to_string(GetLastError()) + ")";

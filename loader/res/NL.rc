@@ -1,7 +1,7 @@
 #include <winver.h>
 
-// Application icon (Explorer, taskbar, Alt-Tab). tools/make_icon.py draws the
-// NL wordmark with the same Inter Black the loader uses for its header logo.
+// Application icon (Explorer, taskbar, Alt-Tab). Restored from the original
+// loader/avatars/icon.png artwork rather than the later generated wordmark.
 1 ICON "nl.ico"
 
 VS_VERSION_INFO VERSIONINFO
