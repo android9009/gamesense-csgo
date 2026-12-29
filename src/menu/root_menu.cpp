@@ -32,6 +32,7 @@
 #include "skeet/menu/config_menu.hpp"
 #include "skeet/misc/settings_runtime.hpp"
 #include "skeet/skins/native_catalog.hpp"
+#include "skeet/skins/rarity.hpp"
 #include "skeet/skins/models.hpp"
 #include "skeet/skins/team_loadout.hpp"
 #include "skeet/script/owner.hpp"
@@ -1620,6 +1621,12 @@ struct SkinWeaponBrowser final : Widget {
         if (!catalog.available()) return u"Unknown skin";
         return catalog.paintkit_name(std::uint32_t(paint)).value_or(u"Unknown skin");
     }
+    std::uint32_t rarity_for_paint(int paint) const {
+        if (paint <= 0) return 0;
+        const auto& rarities = catalog.image_catalog().paint_rarity;
+        const auto found = rarities.find(std::uint32_t(paint));
+        return found == rarities.end() ? 0 : skins::paint_rarity_color(found->second);
+    }
     bool owned() const { return skins::browser_find(inventory.value, draft.definition, draft.paint).has_value(); }
     void select(int item, int paint) {
         draft = {item, paint, 100, 0, 0};
@@ -1683,7 +1690,9 @@ struct SkinWeaponBrowser final : Widget {
     }
     void select_side(int side) {
         if (side == selected_side) return;
-        selected_side = side; weapon = 0; scroll = 0; decal_slot = -1; draft = {};
+        // Changing sides is a view operation, not a new skin selection. Keep
+        // the staged item so T/CT can be switched without clearing Settings.
+        selected_side = side; weapon = 0; scroll = 0; decal_slot = -1;
         changed();
     }
     int decal_count() const {
@@ -1887,7 +1896,14 @@ struct SkinWeaponBrowser final : Widget {
             q.rectangle({x+left,cy,cw,ch,0xff1c1c1c});
             q.rectangle_outline({x+left,cy,cw,ch,paint >= 0 && draft.definition==item && draft.paint==paint ? accent : 0xff343434},1);
             const auto equipped = paint < 0 && !is_glove(item) ? menu.equipped_browser_weapon(item, selected_side) : std::nullopt;
-            draw_image(q,x+left+px(4),cy+px(3),cw-px(8),px(65),item,equipped ? equipped->paint : paint,budget);
+            const int displayed_paint = equipped ? equipped->paint : paint;
+            const auto rarity = rarity_for_paint(displayed_paint);
+            if (rarity) {
+                // A narrow rarity strip inside the left edge of the thumbnail;
+                // it does not cover the weapon image or its hit area.
+                q.rectangle({x+left+px(1),cy+px(3),px(3),px(65),rarity});
+            }
+            draw_image(q,x+left+px(4),cy+px(3),cw-px(8),px(65),item,displayed_paint,budget);
             const bool direct = skins::browser_is_agent(item) || skins::browser_is_mask(item);
             const auto title=paint>=0 && !direct ? paint_name(paint) : item_name(item);
             q.text(x+left+px(5),cy+ch-px(28),0xffdddddd,0,std::max(0,cw-px(10)),title);
@@ -1914,18 +1930,29 @@ struct SkinPreviewPanel final : Widget {
     int px(float n) const { return std::max(1,round_layout_coordinate(n*scale)); }
     void resize_panel() {
         geometry.bounds.width = std::max(20, parent->geometry.bounds.width - px(40));
-        geometry.bounds.height = std::max(px(140), parent->geometry.bounds.height - px(40));
+        geometry.bounds.height = std::max(px(40), parent->geometry.bounds.height - px(40));
     }
     void resize(const SliderMetrics&) override { resize_panel(); }
     void dpi_changed(float s,const SliderMetrics& m) override { scale=s; resize(m); }
     void reset_input() override { held=false; Widget::reset_input(); }
     bool mouse(const InputMessage& m,Point p) override {
         const int x=p.x-geometry.bounds.x,y=p.y-geometry.bounds.y;
-        if (m.message==0x201 && hit_test(p)) { held=true; return true; }
+        if (m.message==0x201 && hit_test(p)) {
+            // Activate the side tabs on press. Waiting for release made the
+            // tabs depend on a held flag that layout/reflow could clear
+            // between the two messages.
+            if (y >= 0 && y < px(22)) {
+                held=true;
+                browser.select_side(x < geometry.bounds.width/2 ? 2 : 3);
+                return true;
+            }
+            held=true; return true;
+        }
         if (m.message!=0x202 || !held) return false;
         held=false;
         if (!hit_test(p)) return true;
-        if (y < px(22)) browser.select_side(x < geometry.bounds.width/2 ? 2 : 3);
+        if (y >= 0 && y < px(22))
+            browser.select_side(x < geometry.bounds.width/2 ? 2 : 3);
         return true;
     }
     void draw(RenderQueue& q,Point origin,std::uint32_t accent) const override {
@@ -1963,11 +1990,17 @@ struct SkinSettingsPanel final : Widget {
     int buttons_y() const { return geometry.bounds.height - px(23); }
     void resize_panel() {
         geometry.bounds.width = std::max(20, parent->geometry.bounds.width - px(40));
-        const bool attributes = browser.draft.definition > 0 && !browser.no_attributes(browser.draft.definition);
+        const bool selected = browser.draft.definition > 0;
+        const bool attributes = selected && !browser.no_attributes(browser.draft.definition);
         // Exact content height (diag27): the Settings category is
         // auto-height, so the panel must not fill its parent — sliders
-        // + decals + buttons only, no dead space at the bottom.
-        geometry.bounds.height = px((attributes ? (browser.draft.stattrak ? 134 : 101) : 8) + (browser.decal_count() ? 54 : 0) + 28);
+        // + decals + buttons only, no dead space at the bottom. With no
+        // selection keep a small, explicit placeholder instead of a blank
+        // full-height panel (or a collapsed two-pixel frame).
+        geometry.bounds.height = selected
+            ? px((attributes ? (browser.draft.stattrak ? 134 : 101) : 8) +
+                 (browser.decal_count() ? 54 : 0) + 28)
+            : px(28);
     }
     void resize(const SliderMetrics&) override { resize_panel(); }
     void dpi_changed(float s,const SliderMetrics& m) override { scale=s; resize(m); }
@@ -2037,7 +2070,10 @@ struct SkinSettingsPanel final : Widget {
     void draw(RenderQueue& q,Point origin,std::uint32_t accent) const override {
         const int x=origin.x+geometry.bounds.x,y=origin.y+geometry.bounds.y,w=geometry.bounds.width;
         const auto& d=browser.draft;
-        if (d.definition<=0) return;
+        if (d.definition<=0) {
+            q.text(x+px(3),y+px(5),0xff888888,0,std::max(1,w-px(6)),u"Select a skin");
+            return;
+        }
         const bool unavailable = (skins::browser_is_agent(d.definition) && skins::browser_agent_team(d.definition) != browser.selected_side) ||
             (d.definition < 500 && !browser.weapon_allowed(d.definition, browser.selected_side));
         const auto slider=[&](int yy,std::u16string_view label,int value,int max) {
@@ -2136,14 +2172,68 @@ struct RootSkinsTab final : Tab {
         mask_model.set_options(std::move(options));
         mask_dependency = {&mask_model, &mask_enabled.tied};
         mask_enabled.tied.next = &mask_dependency;
+        mask_enabled.callbacks.push_back({this, [](void* context, Widget&) {
+            // Checkbox::value_changed notifies callbacks before applying its
+            // visibility links; sync_mask applies them and then re-fits the
+            // auto-height Settings category.
+            static_cast<RootSkinsTab*>(context)->sync_mask();
+        }});
+        // Inventory and the two right-hand panels have a deliberate fixed
+        // layout; accidental category dragging must not move Preview over the
+        // inventory or make the side tabs land in another category.
+        browser_category.movable = preview_category.movable = settings_category.movable = false;
         browser.change_context = this;
         browser.on_selection_changed = [](void* ctx) { static_cast<RootSkinsTab*>(ctx)->sync_mask(); };
         sync_mask();
     }
-    // diag27: Settings is an auto-height category (row_span=-1) sized
-    // exactly to its visible elements; Preview takes every remaining
-    // row above it so the icon fills the space instead of dead room
-    // inside the Settings frame.
+    // The native grid rounds row_span to whole rows. That is useful for the
+    // other tabs, but for these two stacked panels it leaves either a gap or
+    // an overflow when Settings changes height. Keep the native horizontal
+    // placement, then stack the right column in actual pixels.
+    void layout_categories() override {
+        // These panels are a fixed two-column composition, not user-movable
+        // native categories. Keep their grid coordinates deterministic even
+        // if an older session had dragged one of them.
+        browser_category.column = 0; browser_category.column_span = 15;
+        browser_category.row = 0; browser_category.row_span = 24;
+        preview_category.column = 15; preview_category.column_span = 9; preview_category.row = 0;
+        settings_category.column = 15; settings_category.column_span = 9;
+        settings_category.row_span = -1;
+        Tab::layout_categories();
+        const int top = menu_geometry.start_padding.y + padding;
+        const int bottom = menu_geometry.size.y - menu_geometry.end_padding.y - padding;
+        const int grid_height = std::max(1, bottom - top);
+        const int right_x = preview_category.geometry.bounds.x;
+        const int right_width = std::max(1, preview_category.geometry.bounds.width);
+        const int preview_margin = preview_category.margin;
+        const int settings_margin = settings_category.margin;
+        const int minimum_preview = std::max(0, grid_height / 4);
+        const int maximum_settings = std::max(
+            0, grid_height - minimum_preview - 2 * preview_margin - 2 * settings_margin);
+        const int settings_height = std::min(std::max(0, settings_category.fixed_height),
+                                             maximum_settings);
+        const int settings_y = bottom - settings_margin - settings_height;
+        const int preview_y = top + preview_margin;
+        const int preview_height = std::max(
+            0, settings_y - settings_margin - preview_margin - preview_y);
+        settings_category.fixed_height = settings_height;
+        settings_category.geometry.bounds = {right_x, settings_y, right_width, settings_height};
+        preview_category.geometry.bounds = {right_x, preview_y, right_width, preview_height};
+        // Keep the native grid metadata coherent for persistence and for the
+        // next layout pass; the pixel pass above is authoritative meanwhile.
+        const int preview_rows = std::clamp(
+            int(std::round(float(preview_height + 2 * preview_margin) * 24.0f / grid_height)),
+            1, 23);
+        preview_category.row_span = static_cast<std::int8_t>(preview_rows);
+        settings_category.row = static_cast<std::int8_t>(preview_rows);
+        preview_panel.resize_panel();
+        settings_panel.resize_panel();
+        browser_category.reflow();
+        preview_category.reflow();
+        settings_category.reflow();
+    }
+    // Settings is sized exactly to its visible elements. Preview receives all
+    // remaining pixels, including when no skin is selected yet.
     void sync_settings_height() {
         settings_panel.resize_panel();
         const int padding = settings_category.padding;
@@ -2154,17 +2244,17 @@ struct RootSkinsTab final : Tab {
         };
         add(&mask_enabled); add(&mask_model); add(&settings_panel); add(both_teams_control.get());
         if (visible_count) inner -= 5;
+        // Even an empty selection has a real placeholder row; never turn the
+        // category into a two-pixel frame through a zero content height.
+        inner = std::max(inner, padding * 2 + settings_panel.px(28));
         const float scale = std::max(0.01f, settings_panel.scale);
         settings_category.default_fixed_height = int(std::round(float(inner) / scale));
         settings_category.fixed_height = inner;
-        const int total = std::max(240, menu_geometry.size.y - 70);
-        int settings_rows = int(std::round(float(inner + settings_category.margin * 2) * 24.0f / float(total)));
-        settings_rows = std::clamp(settings_rows, 5, 18);
-        preview_category.row_span = static_cast<std::int8_t>(24 - settings_rows);
-        settings_category.row = static_cast<std::int8_t>(24 - settings_rows);
         if (menu_geometry.size.y > 0) layout_categories();
-        preview_category.reflow();
-        settings_category.reflow();
+        else {
+            preview_category.reflow();
+            settings_category.reflow();
+        }
     }
     void sync_mask() {
         const bool show = browser.group == 9;

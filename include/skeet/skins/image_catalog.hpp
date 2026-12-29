@@ -25,6 +25,10 @@ struct StickerAttributeIds {
 };
 struct ImageCatalog {
     std::map<std::uint32_t, std::string> items, paints;
+    // Paint-kit rarity is stored separately from paint_kits in items_game.txt.
+    // The key is the paint-kit id; the value is its rarity token (common,
+    // uncommon, rare, mythical, legendary, ancient, immortal, ...).
+    std::map<std::uint32_t, std::string> paint_rarity;
     std::map<std::string, std::string> model_images;
     std::map<std::uint32_t, PaintPalette> palettes;
     // Includes graffiti and other sticker-kit types: classification must be
@@ -103,7 +107,8 @@ inline void read_section(SchemaScanner& scanner, std::map<std::uint32_t, std::st
                          std::map<std::string, std::string>* model_images = nullptr,
                          std::map<std::uint32_t, PaintPalette>* palettes = nullptr,
                          std::map<std::uint32_t, DecalKit>* decals = nullptr,
-                         StickerAttributeIds* attributes = nullptr) {
+                         StickerAttributeIds* attributes = nullptr,
+                         std::map<std::uint32_t, std::string>* rarities = nullptr) {
     for (;;) {
         const auto key = scanner.next();
         if (key.empty() || key == "}") return;
@@ -117,6 +122,7 @@ inline void read_section(SchemaScanner& scanner, std::map<std::uint32_t, std::st
         std::string_view name, player_model, world_model, image;
         PaintPalette palette;
         std::string_view item_name, sticker_material, patch_material, attribute_class, stored_integer;
+        std::string_view rarity;
         bool palette_present = false;
         while (depth > 0) {
             const auto token = scanner.next();
@@ -137,6 +143,7 @@ inline void read_section(SchemaScanner& scanner, std::map<std::uint32_t, std::st
                 else if (decals && token == "item_name") item_name = field;
                 else if (decals && token == "sticker_material") sticker_material = field;
                 else if (decals && token == "patch_material") patch_material = field;
+                else if (rarities && token == "rarity") rarity = field;
                 else if (palettes && token == "style") {
                     std::int32_t style = -1;
                     const auto p = std::from_chars(field.data(), field.data() + field.size(), style);
@@ -168,6 +175,8 @@ inline void read_section(SchemaScanner& scanner, std::map<std::uint32_t, std::st
             }
         }
         if (valid_id && palettes && palette_present) palettes->insert_or_assign(id, palette);
+        if (valid_id && rarities && !rarity.empty())
+            rarities->insert_or_assign(id, std::string(rarity));
         if (valid_id && id != 0 && decals && valid_image_name(name)) {
             const auto material = patch_material.empty() ? sticker_material : patch_material;
             // Names and material paths can later be used for lookup; reject
@@ -188,9 +197,37 @@ inline void read_section(SchemaScanner& scanner, std::map<std::uint32_t, std::st
 inline ImageCatalog parse_image_catalog(std::string_view schema) {
     ImageCatalog result;
     detail::SchemaScanner scanner{schema};
+    std::map<std::string, std::string> rarity_by_name;
+    const auto valid_rarity = [](std::string_view value) {
+        if (value.empty() || value.size() > 64) return false;
+        for (const char c : value)
+            if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                  (c >= '0' && c <= '9') || c == '_' || c == '-'))
+                return false;
+        return true;
+    };
     for (;;) {
         const auto token = scanner.next();
         if (token.empty()) break;
+        if (token == "paint_kits_rarity") {
+            // Unlike paint_kits, this section is a flat name -> rarity map.
+            // Resolve names after the whole file has been scanned so section
+            // order in items_game.txt does not matter.
+            if (scanner.next() != "{") continue;
+            for (;;) {
+                const auto key = scanner.next();
+                if (key.empty() || key == "}") break;
+                const auto value = scanner.next();
+                if (value.empty() || value == "}" || value == "{" || !valid_rarity(value)) break;
+                std::uint32_t id = 0;
+                const auto parsed = std::from_chars(key.data(), key.data() + key.size(), id);
+                if (parsed.ec == std::errc{} && parsed.ptr == key.data() + key.size())
+                    result.paint_rarity.insert_or_assign(id, std::string(value));
+                else
+                    rarity_by_name.insert_or_assign(std::string(key), std::string(value));
+            }
+            continue;
+        }
         if (token != "items" && token != "paint_kits" && token != "sticker_kits" && token != "attributes") continue;
         if (scanner.next() != "{") continue;
         // Decals use their own ID namespace, never insert them into paints.
@@ -199,7 +236,12 @@ inline ImageCatalog parse_image_catalog(std::string_view schema) {
                              token == "items" ? &result.model_images : nullptr,
                              token == "paint_kits" ? &result.palettes : nullptr,
                              token == "sticker_kits" ? &result.decals : nullptr,
-                             token == "attributes" ? &result.sticker_attributes : nullptr);
+                             token == "attributes" ? &result.sticker_attributes : nullptr,
+                             token == "paint_kits" ? &result.paint_rarity : nullptr);
+    }
+    for (const auto& [id, name] : result.paints) {
+        const auto found = rarity_by_name.find(name);
+        if (found != rarity_by_name.end()) result.paint_rarity.insert_or_assign(id, found->second);
     }
     return result;
 }

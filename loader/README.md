@@ -12,7 +12,7 @@ method (see below). Both targets stay:
   gate, `NtOpenFile` restore before injection, cloud folder in the game dir.
 - **skeet (gamesense)** — published from this repository
   (`binaries/skeet.dll` via `data/skeet.json`, embedded fallback
-  `build/skeet.json`): strict sha256 + `endscene-diag27` marker check, strict
+  `data/skeet.json`): strict sha256 + `endscene-diag28` marker check, strict
   main-menu gate (an unknown client build cancels the injection), refusal when
   `skeet.dll` is already loaded, `NtOpenFile` restore only with
   `SKEET_ALLOW_NTOPENFILE_PATCH=1`, `LoadLibraryW` remote thread, and a

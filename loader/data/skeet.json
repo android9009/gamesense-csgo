@@ -4,7 +4,7 @@
   "dll": "skeet.dll",
   "repo": "android9009/gamesense-csgo",
   "default_ref": "arena/b87ab6f0-gamesense-csgo",
-  "manifest_url": "https://github.com/android9009/gamesense-csgo/raw/arena/b87ab6f0-gamesense-csgo/build/skeet.json",
+  "manifest_url": "https://github.com/android9009/gamesense-csgo/raw/arena/b87ab6f0-gamesense-csgo/loader/data/skeet.json",
   "versions": [
     {
       "id": "skeet-current",
@@ -12,9 +12,9 @@
       "version": "",
       "ref": "arena/b87ab6f0-gamesense-csgo",
       "path": "binaries/skeet.dll",
-      "sha256": "3f397dc7a017d2b32e53fd885da89d133b3600b6ff145eb158bd094646b19709",
+      "sha256": "195d7b70e2c797ea610894f28bf97546c7459b2a248374f7357dc4ff362b2334",
       "build_date": "2026-12-28",
-      "notes": "· gamesense (skeet.cc) build for CS:GO\n· diag27 diagnostic build, sha256 checked on every download\n· injects into csgo.exe next to neverlose, nothing inside the game folder is touched"
+      "notes": "· gamesense (skeet.cc) build for CS:GO\n· diag28 diagnostic build, sha256 checked on every download\n· injects into csgo.exe next to neverlose, nothing inside the game folder is touched"
     }
   ]
 }
