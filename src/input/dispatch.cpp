@@ -9,6 +9,7 @@ bool Runtime::dispatch(ui::WindowMessage& original) { // 0x43405C69
         return false;
     auto message = original;
     auto& input = message.input;
+    const auto previous_keys = keys;
     // These messages are filtered out below, but they terminate a resize even
     // when Windows sends no WM_LBUTTONUP to the game window.
     if (input.message == 8 || input.message == 0x1f || input.message == 0x215 ||
@@ -45,13 +46,13 @@ bool Runtime::dispatch(ui::WindowMessage& original) { // 0x43405C69
     if (input.message == 0x100) {
         if (!menu_hotkey)
             throw std::logic_error("Input menu hotkey is not bound to its registered setting");
-        if (input.parameter == menu_hotkey->binding.packed >> 2)
+        if (input.parameter == menu_hotkey->binding.packed >> 2 &&
+            !menu_hotkey_is_repeat(previous_keys, input))
             toggle_menu();
     }
     if (input.message - 0x200 > 14 &&
         (input.message < 0x100 || (input.message > 0x102 && input.message != 0xa090)))
         return false;
-    const auto previous_keys = keys;
     bool consumed = false;
     for (auto* window = windows; window; window = window->next) {
         if (window->dispatch(message)) {

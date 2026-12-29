@@ -63,6 +63,21 @@ public:
 private:
     void set_key(std::uint32_t key, bool pressed);
 };
+
+// WM_KEYDOWN also arrives for keyboard auto-repeat. The lParam previous-state
+// bit is authoritative on Windows; the bitmap fallback also covers synthetic
+// messages and hosts that do not preserve that bit. A held menu key must not
+// toggle the menu again after its close animation has finished.
+inline bool menu_hotkey_is_repeat(const std::array<std::uint32_t, 8>& keys,
+                                  const ui::InputMessage& message) noexcept {
+    if (message.key_data & 0x40000000u)
+        return true;
+    const auto key = message.parameter;
+    if (key >= keys.size() * 32)
+        return false;
+    return (keys[key >> 5] & (std::uint32_t(1) << (key & 31))) != 0;
+}
+
 // Complete434928A2: registers43478DB8, clears callback/toggle, preserves bit0,
 // and initializes Delete (0x2E) in hold mode. Call once during static startup.
 void initialize_menu_hotkey(ConfigRegistries&, RegisteredHotkey&) noexcept;

@@ -75,33 +75,31 @@ void MenuWindow::reset_transient_input() {
 void MenuWindow::update_transition(RenderQueue& queue) { // 0x43384045
     if (transition_state == 2) {
         const auto elapsed = read_ticks(clock_context) - transition_started;
-        opacity = static_cast<float>(elapsed) / 150.0f;
-        if (opacity > 1.0f) {
+        const auto progress = static_cast<float>(elapsed) / 150.0f;
+        if (progress >= 1.0f) {
             transition_state = 0;
             opacity = 1.0f;
-        }
+        } else
+            opacity = progress;
     } else if (transition_state == 1) {
         if (tab_context_menu)
             tab_context_menu->reset_input();
         const auto elapsed = read_ticks(clock_context) - transition_started;
-        auto progress = static_cast<float>(elapsed) / 150.0f;
-        if (progress > 1.0f) {
+        const auto progress = static_cast<float>(elapsed) / 150.0f;
+        if (progress >= 1.0f) {
+            // Finish in one step: clear the open flag and leave the fade at
+            // zero before this frame is published. Use the same complete
+            // transient-input reset as close start, including focus and any
+            // detached popup, so no stale control can reappear afterwards.
             finish_resize();
+            reset_transient_input();
+            input.mouse_flags &= ~std::uint32_t(1);
             transition_state = 0;
-            opacity = 1.0f;
-            auto flags = input.mouse_flags;
-            if (!tabs.empty()) {
-                for (auto* tab : std::span(tabs))
-                    tab->reset_input();
-                flags = input.mouse_flags;
-                progress = opacity;
-            } else
-                progress = 1.0f;
-            input.mouse_flags = flags & ~std::uint32_t(1);
-        }
-        opacity = 1.0f - progress;
+            opacity = 0.0f;
+        } else
+            opacity = 1.0f - progress;
     } else
-        opacity = 1.0f;
+        opacity = (input.mouse_flags & 1u) ? 1.0f : 0.0f;
     queue.set_alpha(opacity);
 }
 void MenuWindow::draw(RenderQueue& queue, std::uint32_t accent) { // 0x433AC5E2
