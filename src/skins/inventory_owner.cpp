@@ -47,7 +47,8 @@ public:
         inventory.emplace(bindings.weapons,
                           NativeInventoryBindings{bindings.engine_client, resolver,
                                                   bindings.counter_rows, bindings.counters,
-                                                  bindings.offsets, &registry.descriptors},
+                                                  bindings.offsets, &registry.descriptors,
+                                                  bindings.settings, bindings.inventory_changer},
                           bindings.random, bindings.refresh);
         updates.append_inventory(entity_receiver, *inventory); //434902F7 /4333BF32
         vtable = lifecycle_table.data(); //434902FC
@@ -65,6 +66,10 @@ public:
             value.quality = 100;
             value.seed = value.paintkit = 0;
         }
+        if (bindings.settings)
+            initialize_boolean_config(registry.descriptors,
+                                      bindings.settings->inventory_changer,
+                                      inventory_changer_hash);
         death_listener.bind(bindings.events); //43490360..36E /433F9037 /3461B584
     }
     InventoryLifecycleOwner(const InventoryLifecycleOwner&) = delete;

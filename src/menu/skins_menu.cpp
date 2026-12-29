@@ -21,6 +21,7 @@ constexpr Requirement required[] = {
     {0xE0BDA969, ConfigType::integer}, {0xB3C4B6CA, ConfigType::integer},
     {0x3EB3F20B, ConfigType::integer}, {0x8191D9BC, ConfigType::integer},
     {0x9AB5333C, ConfigType::boolean}, {0xB6218FEC, ConfigType::integer_array},
+    {skins::inventory_changer_hash, ConfigType::boolean},
 };
 }
 SkinsMenu::SkinsMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentities& identities,
@@ -94,6 +95,9 @@ SkinsMenu::SkinsMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentities& ide
     agent_ct_ = &add<ComboBox>(models_, 0x8191D9BC, u"", integer(0x8191D9BC), false, identities);
     agent_t_->set_visible(false);
     agent_ct_->set_visible(false);
+    inventory_ = &add<Checkbox>(models_, skins::inventory_changer_hash, u"Inventory changer",
+                                boolean(skins::inventory_changer_hash), identities);
+    inventory_->callbacks.push_back({this, inventory_changed});
     weapon_ = std::make_unique<Category>(&tab, u"Weapon skin", GridPosition{12, 12, 0, 24}, 14,
                                          false, identities);
     tab.categories.push_back(weapon_.get());
@@ -528,5 +532,10 @@ void SkinsMenu::glove_model_changed(void* p, Widget&) {
 void SkinsMenu::glove_enabled_changed(void* p, Widget&) {
     auto& s = *static_cast<SkinsMenu*>(p);
     s.glove_state_ = s.glove_->value ? *s.glove_->value : 0;
+}
+void SkinsMenu::inventory_changed(void* p, Widget&) {
+    // The runtime sync runs on the next entity-update tick and picks the new
+    // toggle (and any re-picked skins) up from the shared Settings.
+    static_cast<SkinsMenu*>(p)->refresh();
 }
 } // namespace skeet::ui

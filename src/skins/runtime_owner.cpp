@@ -154,6 +154,7 @@ struct SkinsRuntimeOwner::Data {
     // The original networkable method returns ClientClass*, represented by a
     // dword in the source runtime. These are actual class-object identities.
     const std::uint32_t weapon_world_model_class, knife_class;
+    engine::InventoryChangerBindings inventory_bindings;
     client::SkinRuntimeFactoryBindings factories;
     SequenceOwnerBindings sequence_factory;
 
@@ -209,6 +210,7 @@ struct SkinsRuntimeOwner::Data {
               reinterpret_cast<std::uintptr_t>(imports.weapon_world_model_class))),
           knife_class(
               static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(imports.knife_class))),
+          inventory_bindings(bindings.inventory),
           factories{storage.configuration(),
                     {storage.owner_registries().at(0x43475B78u), storage.memory()},
                     storage.command_phases(),
@@ -219,7 +221,8 @@ struct SkinsRuntimeOwner::Data {
                      cell<void*>(storage, 0x4346A514u), cell<void*>(storage, 0x4346A890u),
                      cell<const std::byte*>(storage, 0x43467EF4u),
                      cell<const std::int32_t*>(storage, 0x434670C4u), storage.offsets().globals,
-                     death, death_fields, storage.event_registry()},
+                     death, death_fields, storage.event_registry(), &settings,
+                     &inventory_bindings},
                     {settings, cosmetics, cell<void*>(storage, 0x4346A514u),
                      cell<void*>(storage, 0x43475808u)},
                     {settings, schema.catalog(), agent, cell<void*>(storage, 0x4346A890u),

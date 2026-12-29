@@ -34,6 +34,7 @@ void Settings::initialize(ConfigRegistries& registries) {
     preserved_integer(r, knife_model_t, 0xE0BDA969);
     preserved_integer(r, knife_model_ct, 0xB3C4B6CA);
     initialize_boolean_config(r, filter_by_weapon, 0x9AB5333C);
+    initialize_boolean_config(r, inventory_changer, inventory_changer_hash);
     weapons.hash = 0xB6218FEC;
     weapons.type = ConfigType::integer_array;
     weapons.serialized_size = 0x410;

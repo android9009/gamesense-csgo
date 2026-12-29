@@ -1,0 +1,62 @@
+#pragma once
+#include "skeet/engine/build_skin_bindings.hpp"
+#include "skeet/skins/config.hpp"
+#include "skeet/skins/team_loadout.hpp"
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace skeet::skins {
+// One fake CEconItem derived from a skin-changer selection. Pure data: the
+// planner below never touches engine objects, so it can be exercised against
+// authored Settings fixtures without a live client.
+struct FakeInventoryItem {
+    std::uint64_t item_id = 0; // deterministic, marked with 0xE000... bits
+    std::uint16_t definition = 0;
+    std::int32_t paintkit = 0;
+    std::int32_t seed = 0;
+    float wear = 0.0f;
+    bool stattrak = false;
+    std::int32_t team = 0; // 2 = T, 3 = CT, 0 = shared legacy record
+};
+bool operator==(const FakeInventoryItem&, const FakeInventoryItem&) noexcept;
+std::uint64_t fake_inventory_item_id(std::uint16_t definition, std::int32_t paintkit,
+                                     std::int32_t seed, float wear, bool stattrak,
+                                     std::int32_t team) noexcept;
+// Every enabled weapon record becomes one fake inventory item, including the
+// selected knife models (records 42/59) and gloves. Two sides that resolve to
+// the same legacy record collapse into a single shared item; differing T/CT
+// paints stay separate. Weapons require paintkit > 0 (a vanilla record adds
+// nothing to the inventory); knives and gloves are emitted on their model
+// selection alone, exactly like the cosmetic changers treat them.
+std::vector<FakeInventoryItem> plan_fake_inventory_items(const Settings&,
+                                                         const TeamWeaponLoadout* overrides);
+
+// Injects the planned items into the game's own local inventory as real
+// CEconItem shared objects (type cache 1), so they show up in the CS:GO
+// inventory/loadout UI and carry the selected paint, seed, wear and StatTrak
+// attribute with them. Bindings are optional at engine level: when the client
+// signatures do not resolve, sync() is a no-op and the skin changer keeps
+// working without the inventory layer. Created items are deduplicated by
+// their deterministic IDs, accumulate like real inventory items while the
+// toggle stays on, and are removed best-effort when it is switched off.
+// Agents and masks are not emitted yet: their selections stay cosmetic-only.
+class NativeInventoryChanger {
+public:
+    explicit NativeInventoryChanger(const engine::InventoryChangerBindings* bindings) noexcept
+        : bindings_(bindings) {}
+    void sync(const Settings&, const TeamWeaponLoadout* overrides);
+
+private:
+    void* base_type_cache(void* inventory);
+    std::size_t remove_tracked(void* inventory);
+    const engine::InventoryChangerBindings* bindings_;
+    std::map<std::uint64_t, void*> created_; // item_id -> CEconItem*
+    std::string last_log_; // last diagnostic line emitted by sync()
+    std::uint64_t tracked_steam_id_ = 0;
+    void* tracked_inventory_ = nullptr;
+    bool enabled_ = false;
+};
+} // namespace skeet::skins

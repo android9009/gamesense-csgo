@@ -1,0 +1,302 @@
+#include "skeet/skins/inventory_changer.hpp"
+#include "skeet/engine/debug_log.hpp"
+#include "skeet/engine/interface_call.hpp"
+#include "skeet/skins/apply.hpp"
+#include "skeet/skins/models.hpp"
+#include <algorithm>
+#include <bit>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+
+namespace skeet::skins {
+namespace {
+// Same near-zero wear the glove cosmetic path writes (gloves.cpp).
+constexpr float kGloveWear = std::bit_cast<float>(std::uint32_t(0x3727C5ACu));
+// CEconItem field offsets, 32-bit layout from the leaked client econ_item.h:
+// two vptrs, then ID/original ID at +8/+0x10, account and inventory token at
+// +0x1C/+0x20, and the packed definition/origin/quality/level/rarity/in-use
+// word at +0x24.. The constructor run by CreateEconItem zeroes the rest, so
+// only the recipe fields below are written.
+constexpr std::ptrdiff_t kItemId = 0x08;
+constexpr std::ptrdiff_t kOriginalId = 0x10;
+constexpr std::ptrdiff_t kAccountId = 0x1C;
+constexpr std::ptrdiff_t kInventoryToken = 0x20;
+constexpr std::ptrdiff_t kDefinition = 0x24;
+constexpr std::ptrdiff_t kPackedFields = 0x26;
+// CPlayerInventory's inventory-items CUtlVector (legacy inventory-changer
+// recipe); its element count sits at vector+4 like every 32-bit CUtlVector.
+constexpr std::ptrdiff_t kInventoryViewVector = 0x2C;
+// Econ attribute definition indices (items_game.txt): 6 set item texture
+// prefab (paint kit), 7 paint seed, 8 wear, 80 kill eater (StatTrak count).
+constexpr std::int32_t kPaintAttribute = 6;
+constexpr std::int32_t kSeedAttribute = 7;
+constexpr std::int32_t kWearAttribute = 8;
+constexpr std::int32_t kStatTrakAttribute = 80;
+constexpr std::uint16_t kStatTrakQuality = 9; // ITEM_QUALITY_STRANGE
+
+template <class T> T field(const void* object, std::ptrdiff_t offset) {
+    T value;
+    std::memcpy(&value, static_cast<const std::byte*>(object) + offset, sizeof(value));
+    return value;
+}
+template <class T> void assign(void* object, std::ptrdiff_t offset, T value) {
+    std::memcpy(static_cast<std::byte*>(object) + offset, &value, sizeof(value));
+}
+// State-change diagnostic: identical consecutive lines are emitted once, so
+// a per-tick sync stays quiet until something actually changes.
+void inventory_log(std::string& last, const char* format, ...) {
+    char buffer[512]{};
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(buffer, sizeof buffer, format, args);
+    va_end(args);
+    if (last != buffer) {
+        last = buffer;
+        engine::debug_log_line("inventory changer: %s", buffer);
+    }
+}
+void digest_byte(std::uint32_t& digest, std::uint8_t byte) noexcept {
+    digest ^= byte;
+    digest *= 16777619u; // FNV-1a
+}
+void digest_word(std::uint32_t& digest, std::uint32_t word) noexcept {
+    for (int shift = 0; shift < 32; shift += 8)
+        digest_byte(digest, std::uint8_t(word >> shift));
+}
+} // namespace
+
+bool operator==(const FakeInventoryItem& a, const FakeInventoryItem& b) noexcept {
+    return a.item_id == b.item_id && a.definition == b.definition &&
+           a.paintkit == b.paintkit && a.seed == b.seed && a.wear == b.wear &&
+           a.stattrak == b.stattrak && a.team == b.team;
+}
+std::uint64_t fake_inventory_item_id(std::uint16_t definition, std::int32_t paintkit,
+                                     std::int32_t seed, float wear, bool stattrak,
+                                     std::int32_t team) noexcept {
+    std::uint32_t digest = 2166136261u;
+    digest_word(digest, definition);
+    digest_word(digest, std::uint32_t(paintkit));
+    digest_word(digest, std::uint32_t(seed));
+    digest_word(digest, std::bit_cast<std::uint32_t>(wear));
+    digest_byte(digest, stattrak ? 1 : 0);
+    digest_word(digest, std::uint32_t(team));
+    // 0xE000... marker keeps fake IDs out of the GC-assigned range and makes
+    // 0 impossible; the definition rides in the next bits, digest below.
+    return 0xE000000000000000ULL | (std::uint64_t(definition) << 32) | digest;
+}
+std::vector<FakeInventoryItem> plan_fake_inventory_items(const Settings& settings,
+                                                         const TeamWeaponLoadout* overrides) {
+    std::vector<FakeInventoryItem> items;
+    const auto push = [&](std::uint16_t definition, std::int32_t paintkit, std::int32_t seed,
+                          float wear, bool stattrak, std::int32_t team) {
+        for (const auto& existing : items) {
+            if (existing.definition == definition && existing.paintkit == paintkit &&
+                existing.seed == seed && existing.wear == wear &&
+                existing.stattrak == stattrak)
+                return; // same item from the other side's identical record
+        }
+        FakeInventoryItem item;
+        item.definition = definition;
+        item.paintkit = paintkit;
+        item.seed = seed;
+        item.wear = wear;
+        item.stattrak = stattrak;
+        item.team = team;
+        item.item_id = fake_inventory_item_id(definition, paintkit, seed, wear, stattrak, team);
+        items.push_back(item);
+    };
+    const auto push_record = [&](std::uint16_t definition, const WeaponSkin& record,
+                                 std::int32_t team, bool require_paint) {
+        if (!record.enabled || (require_paint && record.paintkit <= 0))
+            return;
+        const auto quality = std::clamp(record.quality, 0, 100);
+        push(definition, record.paintkit, record.seed, quality_to_wear(quality),
+             record.stattrak != 0, team);
+    };
+    for (std::int32_t definition = 1; definition <= 64; ++definition) {
+        for (const std::int32_t team : {2, 3}) {
+            const auto slot = weapon_config_slot(definition, team);
+            if (slot < 0)
+                continue;
+            push_record(std::uint16_t(definition),
+                        effective_weapon_skin(settings.weapons, overrides, definition, team, slot),
+                        team, true);
+        }
+    }
+    for (const std::int32_t team : {2, 3}) {
+        const bool ct = team == 3;
+        if ((ct ? settings.knife_ct.value : settings.knife_t.value) != 0) {
+            if (const auto* model =
+                    knife_model(ct ? settings.knife_model_ct.value : settings.knife_model_t.value)) {
+                const auto slot = weapon_config_slot(model->definition, team);
+                if (slot >= 0)
+                    push_record(model->definition, settings.weapons.value[std::size_t(slot)], team,
+                                false);
+            }
+        }
+        if ((ct ? settings.glove_ct.value : settings.glove_t.value) != 0) {
+            const auto definition =
+                ct ? settings.glove_model_ct.value : settings.glove_model_t.value;
+            const auto paint = ct ? settings.glove_paint_ct.value : settings.glove_paint_t.value;
+            if (definition > 0 && definition <= 65535)
+                push(std::uint16_t(definition), paint, 0, kGloveWear, false, team);
+        }
+    }
+    return items;
+}
+void* NativeInventoryChanger::base_type_cache(void* inventory) {
+    if (!bindings_ || !bindings_->ready() || !inventory)
+        return nullptr;
+    void* const gc_system = *bindings_->gc_client_system_global;
+    if (!gc_system)
+        return nullptr;
+    // Legacy recipe: CGCClient::FindSOCache on the GC client subobject at
+    // system+0x70 keyed by the inventory owner's two ID words, then the type
+    // cache for econ items (type 1).
+    auto* so_cache = bindings_->find_so_cache(static_cast<std::byte*>(gc_system) + 0x70,
+                                              field<std::uint64_t>(inventory, 0x08),
+                                              field<std::uint64_t>(inventory, 0x10), false);
+    if (!so_cache)
+        return nullptr;
+    return bindings_->create_base_type_cache(so_cache, 1);
+}
+std::size_t NativeInventoryChanger::remove_tracked(void* inventory) {
+    std::size_t removed = 0;
+    if (bindings_ && bindings_->ready() && inventory) {
+        void* const cache = base_type_cache(inventory);
+        for (const auto& [item_id, created] : created_) {
+            void* const view = bindings_->get_inventory_item_by_id(inventory, item_id);
+            void* econ_item = created;
+            if (view && bindings_->get_soc_data)
+                econ_item = bindings_->get_soc_data(view);
+            if (view) {
+                // Unlink the view first so the UI cannot follow it into the
+                // removed shared object. The view allocation itself is left
+                // to the game allocator rather than freed blind.
+                auto** elements = field<void**>(inventory, kInventoryViewVector);
+                const auto count = field<std::int32_t>(inventory, kInventoryViewVector + 4);
+                if (elements && count > 0 && count < 8192) {
+                    for (std::int32_t i = 0; i < count; ++i) {
+                        if (elements[i] != view)
+                            continue;
+                        elements[i] = elements[count - 1];
+                        assign<std::int32_t>(inventory, kInventoryViewVector + 4, count - 1);
+                        break;
+                    }
+                }
+            }
+            if (cache && econ_item) {
+                engine::invoke<void*>(cache, 3, econ_item); // RemoveObject
+                ++removed;
+            }
+        }
+    }
+    created_.clear();
+    return removed;
+}
+void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoadout* overrides) {
+    const bool wanted =
+        bindings_ && bindings_->ready() && settings.inventory_changer.value != 0;
+    if (!wanted) {
+        const bool ready = bindings_ && bindings_->ready();
+        inventory_log(last_log_, "stop=%s toggle=%d ready=%d", ready ? "disabled" : "not-ready",
+                      settings.inventory_changer.value != 0 ? 1 : 0, ready ? 1 : 0);
+        if (enabled_) {
+            const auto removed = tracked_inventory_ ? remove_tracked(tracked_inventory_) : 0;
+            enabled_ = false;
+            inventory_log(last_log_, "disabled, removed=%zu tracked", removed);
+        }
+        return;
+    }
+    void* const inventory = *bindings_->local_inventory_global;
+    if (!inventory) {
+        inventory_log(last_log_, "stop=no-inventory global=%p value=%p",
+                      static_cast<const void*>(bindings_->local_inventory_global),
+                      static_cast<const void*>(*bindings_->local_inventory_global));
+        return;
+    }
+    const auto steam_id = field<std::uint64_t>(inventory, 0x08);
+    if (inventory != tracked_inventory_ || steam_id != tracked_steam_id_) {
+        created_.clear(); // GC cache was rebuilt; tracked pointers are stale
+        tracked_inventory_ = inventory;
+        tracked_steam_id_ = steam_id;
+    }
+    enabled_ = true;
+    void* const cache = base_type_cache(inventory);
+    if (!cache) {
+        inventory_log(last_log_, "stop=no-type-cache inv=%p steam=%llx", inventory,
+                      static_cast<unsigned long long>(steam_id));
+        return; // inventory not subscribed yet; next tick retries
+    }
+    void* const schema = bindings_->get_item_schema();
+    const auto set_attribute = [&](void* item, std::int32_t index, void* value) {
+        if (!schema)
+            return;
+        // CEconItemSchema attribute-definition table at +0x120 (dword 72 in
+        // the legacy recipe), indexed by attribute definition index.
+        auto* const definitions = field<void*>(schema, 0x120);
+        if (!definitions)
+            return;
+        auto* const definition =
+            field<void*>(static_cast<const std::byte*>(definitions) + 4 * index, 0);
+        if (definition)
+            bindings_->set_dynamic_attribute_value(item, definition, value);
+    };
+    const auto plan = plan_fake_inventory_items(settings, overrides);
+    std::uint32_t position = 0;
+    std::size_t present = 0, added = 0, failed = 0;
+    for (const auto& spec : plan) {
+        ++position;
+        if (bindings_->get_inventory_item_by_id(inventory, spec.item_id)) {
+            created_.try_emplace(spec.item_id, nullptr);
+            ++present;
+            continue;
+        }
+        void* const item = bindings_->create_econ_item();
+        if (!item) {
+            ++failed;
+            continue;
+        }
+        assign<std::uint64_t>(item, kItemId, spec.item_id);
+        assign<std::uint64_t>(item, kOriginalId, spec.item_id);
+        assign<std::uint32_t>(item, kAccountId, field<std::uint32_t>(inventory, 0x08));
+        assign<std::uint32_t>(item, kInventoryToken, position);
+        assign<std::uint16_t>(item, kDefinition, spec.definition);
+        if (spec.stattrak) {
+            const auto packed = field<std::uint16_t>(item, kPackedFields);
+            assign<std::uint16_t>(item, kPackedFields,
+                                  std::uint16_t(packed | (kStatTrakQuality << 5)));
+        }
+        if (spec.paintkit > 0) {
+            float paint = static_cast<float>(spec.paintkit);
+            set_attribute(item, kPaintAttribute, &paint);
+        }
+        float seed = static_cast<float>(spec.seed);
+        set_attribute(item, kSeedAttribute, &seed);
+        float wear = spec.wear;
+        set_attribute(item, kWearAttribute, &wear);
+        if (spec.stattrak) {
+            std::int32_t kills = 0; // zero is identical as int and float bits
+            set_attribute(item, kStatTrakAttribute, &kills);
+        }
+        if (!engine::invoke<bool>(cache, 1, item)) { // AddObject to the type cache
+            ++failed;
+            continue;
+        }
+        void* const view = bindings_->add_econ_item(inventory, item, 1, 0, 1);
+        if (!view) {
+            engine::invoke<void*>(cache, 3, item);
+            ++failed;
+            continue;
+        }
+        // Legacy recipe: flag the fresh view acknowledged so the inventory
+        // UI does not present it as a newly unboxed item.
+        *reinterpret_cast<bool*>(static_cast<std::byte*>(view) + 0xA1) = true;
+        created_[spec.item_id] = item;
+        ++added;
+    }
+    inventory_log(last_log_, "sync plan=%zu present=%zu added=%zu failed=%zu tracked=%zu",
+                  plan.size(), present, added, failed, created_.size());
+}
+} // namespace skeet::skins

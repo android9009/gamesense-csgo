@@ -1,5 +1,6 @@
 #pragma once
 #include "skeet/skins/config.hpp"
+#include "skeet/skins/inventory_changer.hpp"
 #include "skeet/skins/browser_counters.hpp"
 #include "skeet/skins/browser_team_attributes.hpp"
 #include <map>
@@ -18,6 +19,9 @@ struct NativeInventoryBindings {
     const std::int32_t* const& counters; // live 434670C4
     const engine::NativeOffsetGlobals& offsets;
     ConfigLink* config_registry = nullptr;
+    // Optional inventory-changer inputs; null keeps the layer disabled.
+    const Settings* settings = nullptr;
+    const engine::InventoryChangerBindings* inventory_changer = nullptr;
 };
 
 // Concrete entity-update receiver for 4347030C slot1. The incoming engine
@@ -36,5 +40,6 @@ private:
     WeaponRefresh& refresh_;
     struct AppliedCounter { int definition, paint, team, configured; };
     std::map<void*, AppliedCounter> applied_counters_;
+    NativeInventoryChanger inventory_changer_;
 };
 } // namespace skeet::skins

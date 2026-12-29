@@ -5,6 +5,52 @@
 #include <cstdint>
 
 namespace skeet::engine {
+// Optional client econ boundaries used only by the inventory changer. Every
+// entry is resolved by an optional unique signature scan at startup: a client
+// build whose econ code moved simply leaves the feature disabled instead of
+// failing the whole skin runtime the way the required bindings above do.
+// Addresses and recipes follow the published legacy CS:GO inventory-changer
+// sources (UnKnoWnCheaTs 271136 lineage); they are validated for uniqueness
+// and client .text/.data provenance here, but cannot be re-verified against
+// an unverified client binary from this tree alone.
+struct InventoryChangerBindings {
+#if defined(_M_IX86) || defined(__i386__)
+    using CreateEconItem = void*(__stdcall*)();
+    using SetDynamicAttributeValue = int(__thiscall*)(void*, void*, void*);
+    using GetItemSchema = void*(__stdcall*)();
+    using AddEconItem = void*(__thiscall*)(void*, void*, std::int32_t, std::int32_t, char);
+    using FindSOCache = void*(__thiscall*)(void*, std::uint64_t, std::uint64_t, bool);
+    using CreateBaseTypeCache = void*(__thiscall*)(void*, std::int32_t);
+    using GetInventoryItemByID = void*(__thiscall*)(void*, std::uint64_t);
+    using GetSOCData = void*(__thiscall*)(void*);
+#else
+    using CreateEconItem = void* (*)();
+    using SetDynamicAttributeValue = int (*)(void*, void*, void*);
+    using GetItemSchema = void* (*)();
+    using AddEconItem = void* (*)(void*, void*, std::int32_t, std::int32_t, char);
+    using FindSOCache = void* (*)(void*, std::uint64_t, std::uint64_t, bool);
+    using CreateBaseTypeCache = void* (*)(void*, std::int32_t);
+    using GetInventoryItemByID = void* (*)(void*, std::uint64_t);
+    using GetSOCData = void* (*)(void*);
+#endif
+    CreateEconItem create_econ_item = nullptr;
+    SetDynamicAttributeValue set_dynamic_attribute_value = nullptr;
+    GetItemSchema get_item_schema = nullptr;
+    AddEconItem add_econ_item = nullptr;
+    FindSOCache find_so_cache = nullptr;
+    CreateBaseTypeCache create_base_type_cache = nullptr;
+    GetInventoryItemByID get_inventory_item_by_id = nullptr;
+    GetSOCData get_soc_data = nullptr; // removal only; not required to inject
+    // Addresses of the game's pointer globals (contents are read live):
+    // g_pLocalInventory-style cell and the GC client system singleton cell.
+    void** local_inventory_global = nullptr;
+    void** gc_client_system_global = nullptr;
+    bool ready() const noexcept {
+        return create_econ_item && set_dynamic_attribute_value && get_item_schema &&
+               add_econ_item && find_so_cache && create_base_type_cache &&
+               get_inventory_item_by_id && local_inventory_global && gc_client_system_global;
+    }
+};
 // Genuine external engine boundaries and class objects used by the skin
 // owners. All source views below share this canonical data image. Fixtures may
 // supply authored engine boundaries; production uses the acquisition function.
@@ -16,6 +62,7 @@ struct BuildSkinBindings {
     RandomInteger random_integer;
     ClientClass* weapon_world_model_class;
     ClientClass* knife_class;
+    InventoryChangerBindings inventory;
 };
 
 // Supported client65272025. Locate unique code signatures and read their real

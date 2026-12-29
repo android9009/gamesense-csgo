@@ -21,6 +21,9 @@ struct InventoryOwnerBindings {
     events::DeathBindings& death;
     events::WeaponDeathOffsets& death_offsets;
     events::EventRegistry& events;
+    // Optional inventory-changer inputs; null keeps the layer disabled.
+    Settings* settings = nullptr;
+    const engine::InventoryChangerBindings* inventory_changer = nullptr;
 };
 
 std::size_t inventory_owner_size() noexcept;

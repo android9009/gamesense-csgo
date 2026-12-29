@@ -28,7 +28,8 @@ bool local_identity(void* const& engine_client, Identity& value) {
 NativeInventoryRuntime::NativeInventoryRuntime(const WeaponSkinsConfig& settings,
                                                NativeInventoryBindings bindings,
                                                CounterRandom& random, WeaponRefresh& refresh)
-    : settings_(settings), bindings_(bindings), random_(random), refresh_(refresh) {}
+    : settings_(settings), bindings_(bindings), random_(random), refresh_(refresh),
+      inventory_changer_(bindings.inventory_changer) {}
 std::int32_t NativeInventoryRuntime::stattrak_counter(void* item) {
     if (bindings_.counter_rows && bindings_.counters) {
         const auto* name = engine::invoke<const char*>(item, 143);
@@ -52,6 +53,13 @@ std::int32_t NativeInventoryRuntime::stattrak_counter(void* item) {
     return random_.random_integer(1, 10000);
 }
 void NativeInventoryRuntime::process(void* local_player, std::uintptr_t incoming) {
+    const auto* team_config =
+        bindings_.config_registry ? find_team_weapon_config(*bindings_.config_registry) : nullptr;
+    // The inventory layer needs no player entity (it feeds the menu/loadout
+    // inventory), so it syncs even on ticks without a local player.
+    if (bindings_.settings)
+        inventory_changer_.sync(*bindings_.settings,
+                                team_config ? &team_config->value : nullptr);
     std::map<void*, AppliedCounter> next_counters;
     struct PublishCounters {
         std::map<void*, AppliedCounter>& current; std::map<void*, AppliedCounter>& next;
@@ -59,7 +67,6 @@ void NativeInventoryRuntime::process(void* local_player, std::uintptr_t incoming
     } publish_counters{applied_counters_, next_counters};
     if (!local_player || !incoming)
         return;
-    const auto* team_config = bindings_.config_registry ? find_team_weapon_config(*bindings_.config_registry) : nullptr;
     if (std::none_of(settings_.value.begin(), settings_.value.end(),
                      [](const WeaponSkin& value) { return value.enabled != 0; }) &&
         (!team_config || std::none_of(team_config->value.begin(), team_config->value.end(),

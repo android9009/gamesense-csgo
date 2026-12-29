@@ -3,6 +3,10 @@
 #include <array>
 
 namespace skeet::skins {
+// Inventory changer toggle. Unlike the hashes copied from the original
+// binary, this ID is new: config files written before the feature simply
+// have no such descriptor and load it as disabled.
+inline constexpr std::uint32_t inventory_changer_hash = 0xC4A11B2Eu;
 // Native 0x434902DE: 65 consecutive records, registered as tag 6 / 0x410.
 struct WeaponSkin {
     std::uint8_t enabled = 0, stattrak = 0;
@@ -20,6 +24,8 @@ struct Settings {
     IntegerConfig agent_model_t, agent_model_ct;
     // Image descriptor 4346A488, including its initially false value.
     BooleanConfig filter_by_weapon{{{nullptr, nullptr, 0x9AB5333C}, 1, ConfigType::boolean, 0}, 0};
+    // Registered by the inventory owner in production (see initialize()).
+    BooleanConfig inventory_changer;
     WeaponSkinsConfig weapons;
     // Production native owners register their own mask/glove/agent/knife and
     // inventory links. The shared CRT initializer 43492E21 registers only

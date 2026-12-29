@@ -137,8 +137,10 @@ build/                  objects, dll, pdb          (.gitignore'd)
 
 ## GitHub Actions artifacts
 
-The repository workflow runs the same x86 cross-build and also compiles
-`injector/build-linux.sh`. Its `skeet-windows-x86` artifact contains
-`skeet.dll`, `skeet.pdb`, `skeet-loader.exe` and SHA-256 files for both
-executables. A manual `publish_binaries` run can replace the committed files
-in `skeet/binaries/`; ordinary pushes only produce the artifact.
+The repository workflow runs the same x86 cross-build. Its
+`skeet-windows-x86` artifact contains `skeet.dll` and `skeet.pdb`. The
+console injector was removed: the GUI loader in `loader/` (built by
+`loader/build-linux.sh` into `injector.exe`, targets neverlose and skeet) is
+the only injector kept in this repository. A manual `publish_binaries` run
+can replace the committed files in `binaries/`; ordinary pushes only
+produce the artifact.

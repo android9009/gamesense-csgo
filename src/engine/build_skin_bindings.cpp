@@ -1,4 +1,5 @@
 #include "skeet/engine/build_skin_bindings.hpp"
+#include "skeet/engine/debug_log.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include "skeet/engine/rtti.hpp"
 #include "skeet/skins/native_entity_cosmetics.hpp"
@@ -8,6 +9,9 @@
 #include <array>
 #include <cstring>
 #include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace skeet::engine {
 namespace {
@@ -198,6 +202,139 @@ std::byte* random_export(std::byte* module, const char* name, NativeImageEnviron
             "Genuine skin vstdlib export is unavailable");
     return value;
 }
+// Optional econ signatures for the inventory changer. Unlike the recipes
+// above these never throw: an unmatched or ambiguous signature just leaves
+// that entry null and the feature disabled. Byte patterns are the published
+// legacy CS:GO inventory-changer recipes (client.dll, 2018 lineage); every
+// hit must still be unique and land in the checked client image.
+std::vector<int> parse_pattern(std::string_view text) {
+    std::vector<int> pattern;
+    for (std::size_t i = 0; i < text.size();) {
+        while (i < text.size() && text[i] == ' ')
+            ++i;
+        if (i >= text.size())
+            break;
+        if (text[i] == '?') {
+            pattern.push_back(-1);
+            ++i;
+            continue;
+        }
+        unsigned value = 0;
+        bool ok = i + 1 < text.size();
+        for (int digit = 0; ok && digit < 2; ++digit) {
+            const char c = text[i + digit];
+            value <<= 4;
+            if (c >= '0' && c <= '9')
+                value |= unsigned(c - '0');
+            else if (c >= 'A' && c <= 'F')
+                value |= unsigned(c - 'A' + 10);
+            else if (c >= 'a' && c <= 'f')
+                value |= unsigned(c - 'a' + 10);
+            else
+                ok = false;
+        }
+        if (!ok)
+            return {};
+        pattern.push_back(int(value));
+        i += 2;
+    }
+    return pattern;
+}
+const std::byte* optional_unique(const ClientImage& image, std::string_view text) {
+    const auto pattern = parse_pattern(text);
+    if (pattern.empty() || pattern.size() > 0xB39409u - 0x1000u)
+        return nullptr;
+    const std::byte* found = nullptr;
+    for (std::uint32_t offset = 0x1000u; offset <= 0xB39409u - pattern.size(); ++offset) {
+        const auto* candidate = image.base + offset;
+        bool matches = true;
+        for (std::size_t i = 0; i < pattern.size(); ++i) {
+            if (pattern[i] >= 0 &&
+                static_cast<unsigned char>(candidate[i]) != pattern[i]) {
+                matches = false;
+                break;
+            }
+        }
+        if (!matches)
+            continue;
+        if (found)
+            return nullptr; // ambiguous: treat as unresolved
+        found = candidate;
+    }
+    return found;
+}
+template <class T> T optional_function(const ClientImage& image, const char* text) {
+    const auto* found = optional_unique(image, text);
+    return found ? reinterpret_cast<T>(const_cast<std::byte*>(found)) : nullptr;
+}
+void** optional_global(const ClientImage& image, const char* text, std::size_t operand_offset) {
+    const auto* found = optional_unique(image, text);
+    if (!found)
+        return nullptr;
+    const auto* global =
+        reinterpret_cast<const std::byte*>(read<std::uint32_t>(found + operand_offset));
+    if (!image.data(global, sizeof(void*)))
+        return nullptr;
+    return const_cast<void**>(reinterpret_cast<void* const*>(global));
+}
+// Legacy factory recipe: a long store/call sequence whose first field slot
+// (match+3 in the published code) holds the creator entry point. The value
+// is accepted only when it points back into this client's .text.
+constexpr const char* kCreateEconItemPattern =
+    "C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? "
+    "C7 45 ? ? ? ? ? E8 ? ? ? ? 83 F8 FF 75 09 8D 45 E4 50 E8 ? ? ? ? 8D 45 E4 "
+    "C7 45 ? ? ? ? ? 50 C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? "
+    "C7 45 ? ? ? ? ? E8 ? ? ? ? 83 F8 FF 75 09 8D 45 E4 50 E8 ? ? ? ? 8D 45 E4 "
+    "C7 45 ? ? ? ? ? 50 C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? C7 45 ? ? ? ? ? "
+    "C7 45 ? ? ? ? ? E8 ? ? ? ? 83 F8 FF 75 09 8D 45 E4 50 E8 ? ? ? ? 8D 45 E4";
+InventoryChangerBindings inventory_bindings(const ClientImage& image) {
+    InventoryChangerBindings bindings;
+    bindings.set_dynamic_attribute_value =
+        optional_function<InventoryChangerBindings::SetDynamicAttributeValue>(
+            image, "55 8B EC 83 E4 F8 83 EC 3C 53 8B 5D 08 56 57 6A 00");
+    bindings.get_item_schema =
+        optional_function<InventoryChangerBindings::GetItemSchema>(image, "A1 ? ? ? ? 85 C0 75 53");
+    bindings.add_econ_item = optional_function<InventoryChangerBindings::AddEconItem>(
+        image, "55 8B EC 83 E4 F8 A1 ? ? ? ? 83 EC 14 53 56 57 8B F9 8B 08");
+    bindings.find_so_cache = optional_function<InventoryChangerBindings::FindSOCache>(
+        image, "55 8B EC 83 E4 F8 83 EC 1C 0F 10 45 08");
+    bindings.create_base_type_cache =
+        optional_function<InventoryChangerBindings::CreateBaseTypeCache>(
+            image, "55 8B EC 51 53 56 8B D9 8D 45 08");
+    bindings.get_inventory_item_by_id =
+        optional_function<InventoryChangerBindings::GetInventoryItemByID>(
+            image, "55 8B EC 8B 55 08 83 EC 10 8B C2");
+    bindings.get_soc_data = optional_function<InventoryChangerBindings::GetSOCData>(
+        image, "55 8B EC 83 E4 F0 83 EC 18 56 8B F1 57 8B 86");
+    bindings.local_inventory_global = optional_global(image, "8B 3D ? ? ? ? 85 FF 74 1A", 2);
+    bindings.gc_client_system_global = optional_global(image, "8B 0D ? ? ? ? 6A 00 83 EC 10", 2);
+    const std::byte* create_match = nullptr;
+    const std::byte* create_candidate = nullptr;
+    if (const auto* match = optional_unique(image, kCreateEconItemPattern)) {
+        create_match = match;
+        create_candidate = reinterpret_cast<const std::byte*>(read<std::uintptr_t>(match + 3));
+        if (image.text(create_candidate, 1))
+            bindings.create_econ_item =
+                reinterpret_cast<InventoryChangerBindings::CreateEconItem>(
+                    const_cast<std::byte*>(create_candidate));
+    }
+    // One startup line so a client build whose econ code moved says exactly
+    // which signature missed instead of disabling the feature silently.
+    debug_log_line(
+        "inventory bindings: create_match=%p candidate=%p setattr=%p schema=%p add=%p "
+        "findso=%p basecache=%p byid=%p socdata=%p localinv=%p gc=%p ready=%d",
+        static_cast<const void*>(create_match), static_cast<const void*>(create_candidate),
+        reinterpret_cast<const void*>(bindings.set_dynamic_attribute_value),
+        reinterpret_cast<const void*>(bindings.get_item_schema),
+        reinterpret_cast<const void*>(bindings.add_econ_item),
+        reinterpret_cast<const void*>(bindings.find_so_cache),
+        reinterpret_cast<const void*>(bindings.create_base_type_cache),
+        reinterpret_cast<const void*>(bindings.get_inventory_item_by_id),
+        reinterpret_cast<const void*>(bindings.get_soc_data),
+        static_cast<const void*>(bindings.local_inventory_global),
+        static_cast<const void*>(bindings.gc_client_system_global), bindings.ready() ? 1 : 0);
+    return bindings;
+}
 }
 
 BuildSkinBindings initialize_build_skin_bindings(NativeDataImage& data,
@@ -254,7 +391,9 @@ BuildSkinBindings initialize_build_skin_bindings(NativeDataImage& data,
     data.native_cell<const std::byte*>(0x43467EF4u) = rows;
     data.native_cell<const std::int32_t*>(0x434670C4u) = counters;
     data.native_cell<ClientClass*>(0x4346841Cu) = glove;
-    return {data, seed, random, weapon_world_model, knife};
+    BuildSkinBindings result{data, seed, random, weapon_world_model, knife, {}};
+    result.inventory = inventory_bindings(image); // optional; never throws
+    return result;
 }
 BuildSkinBindings initialize_build_skin_bindings(NativeDataImage& data) {
     return initialize_build_skin_bindings(data, native_image_environment());

@@ -86,12 +86,13 @@ void agent_entry(void* context) {
 
 skins::InventoryLifecycleOwner* create_skin_inventory_owner(const SkinRuntimeFactoryBindings& b) {
     require_bindings(b);
-    require_fresh({&b.settings.weapons});
+    require_fresh({&b.settings.weapons, &b.settings.inventory_changer});
     auto* storage = allocate_owner(b.lifecycle.memory, skin_inventory_native_size,
                                    skins::inventory_owner_size());
     // Native calloc zeros the inline records before the constructor appends
     // and initializes them. Project those zeros into the same borrowed view.
     zero_descriptor(b.settings.weapons);
+    zero_descriptor(b.settings.inventory_changer);
     for (auto& record : b.settings.weapons.value)
         record = {0, 0, 0, 0, 0, 0};
     return &skins::construct_inventory_owner(storage, b.lifecycle, b.commands, b.entity_updates,
