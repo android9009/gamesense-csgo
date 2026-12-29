@@ -782,17 +782,29 @@ bool render_frame(State& s) {
     if (!s.cubemap)
         s.cubemap = engine::invoke<void*>(s.material_system, 91, "editor/cubemap.hdr",
                                           "Cube Map", false, 0); // FindTexture
-    void* ctx = engine::invoke<void*>(s.material_system, 115);    // GetRenderContext
+    void* ctx = engine::invoke<void*>(s.material_system, 115); // GetRenderContext
     if (!ctx)
         return false;
-    engine::invoke<void>(ctx, 0);   // BeginRender
-    engine::invoke<void>(ctx, 114); // PushRenderTargetAndViewport()
-    engine::invoke<void>(ctx, 4, s.render_target);
+    if (s.render_frames == 1)
+        log_vtable_class(s, *static_cast<void***>(ctx));
+    // CMatRenderContext slots in this build, verified offline against the
+    // materialsystem.dll vtable (0x1009ED88) and engine/client call sites:
+    // 2=BeginRender(), 3=EndRender(), 5=BindLocalCubemap(ITexture*),
+    // 118=PushRenderTargetAndViewport(ITexture*),
+    // 120=PopRenderTargetAndViewport(). The old numbering (0/114/4/3/118/1)
+    // actually hit AddRef, a 14-arg forwarder that read stack garbage as
+    // its object (diag19 crash at 0x3C296), EndRender and Release.
+    engine::invoke<void>(ctx, 2); // BeginRender
+    if (s.render_frames <= 3)
+        engine::debug_log_line("preview: frame %d begin ok ctx=%p", s.render_frames, ctx);
+    engine::invoke<void>(ctx, 118, s.render_target); // PushRenderTargetAndViewport
+    if (s.render_frames <= 3)
+        engine::debug_log_line("preview: frame %d pushrt ok", s.render_frames);
     if (s.cubemap)
-        engine::invoke<void>(ctx, 3, s.cubemap); // BindLocalCubemap
-    const Vec3 lighting_origin{};
-    engine::invoke<void>(ctx, 156, &lighting_origin); // SetLightingOrigin(world origin)
-    engine::invoke<void>(ctx, 124, 10, 0);       // SetIntRenderingParameter
+        engine::invoke<void>(ctx, 5, s.cubemap); // BindLocalCubemap
+    if (s.render_frames <= 3)
+        engine::debug_log_line("preview: frame %d bind ok cubemap=%p", s.render_frames,
+                               s.cubemap);
     const float dist = std::max(8.f, s.radius * 3.4f);
     ViewSetup view{};
     view.x = view.x_old = 0;
@@ -818,14 +830,17 @@ bool render_frame(State& s) {
         engine::debug_log_line("preview: frame %d push3d ok fov=%.1f origin=%.1f/%.1f/%.1f",
                                s.render_frames, view.fov, view.origin.x, view.origin.y,
                                view.origin.z);
-    engine::invoke<void>(ctx, 77, 0, 0, 0, 0);       // ClearColor4ub
-    engine::invoke<void>(ctx, 10, true, true, true); // ClearBuffers
+    // NOTE(diag20): ClearColor4ub/ClearBuffers/SetLightingOrigin context
+    // slots are not yet verified for this build and are skipped this
+    // round; the staged logs localize any remaining crash to one call.
     static constexpr float kAmbient[24] = {
         0.45f, 0.45f, 0.45f, 1.f, 0.45f, 0.45f, 0.45f, 1.f, 0.45f, 0.45f, 0.45f, 1.f,
         0.45f, 0.45f, 0.45f, 1.f, 0.45f, 0.45f, 0.45f, 1.f, 0.45f, 0.45f, 0.45f, 1.f};
     engine::invoke<void>(s.studio_render, 20, kAmbient);          // SetAmbientLightColors2
     engine::invoke<void>(s.studio_render, 22, 0, (void*)nullptr); // SetLocalLights2
     engine::invoke<void>(s.model_render, 24, true);               // SuppressEngineLighting
+    if (s.render_frames <= 3)
+        engine::debug_log_line("preview: frame %d lights ok", s.render_frames);
     const float yaw = s.yaw_deg * 0.01745329252f;
     const float cy = std::cos(yaw), sy = std::sin(yaw);
     float rot[3][3];
@@ -852,10 +867,14 @@ bool render_frame(State& s) {
         engine::debug_log_line("preview: frame %d draw ok", s.render_frames);
     engine::invoke<void>(s.model_render, 24, false);
     engine::invoke<void>(s.render_view, 51, ctx, &frustum); // PopView
-    if (s.cubemap)
-        engine::invoke<void>(ctx, 3, (void*)nullptr);
-    engine::invoke<void>(ctx, 118); // PopRenderTargetAndViewport
-    engine::invoke<void>(ctx, 1);   // EndRender
+    if (s.render_frames <= 3)
+        engine::debug_log_line("preview: frame %d popview ok", s.render_frames);
+    engine::invoke<void>(ctx, 120); // PopRenderTargetAndViewport
+    if (s.render_frames <= 3)
+        engine::debug_log_line("preview: frame %d poprt ok", s.render_frames);
+    engine::invoke<void>(ctx, 3); // EndRender
+    if (s.render_frames <= 3)
+        engine::debug_log_line("preview: frame %d end ok", s.render_frames);
     if (IDirect3DTexture9* raw = current_raw_texture(s)) {
         if (raw != s.rt_raw) {
             s.rt_raw = raw;
