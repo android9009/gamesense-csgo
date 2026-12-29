@@ -78,6 +78,13 @@ struct FrustumArg {
     float planes[6][4]{};
 };
 static_assert(sizeof(FrustumArg) == 96);
+// Field offsets verified against the engine's setup->view-entry copier
+// (0x10128DF0) and CViewSetup::Init (0x1021C9D0) in this build.
+static_assert(offsetof(ViewSetup, width) == 0x10);
+static_assert(offsetof(ViewSetup, fov) == 0xB0);
+static_assert(offsetof(ViewSetup, origin) == 0xB8);
+static_assert(offsetof(ViewSetup, angles) == 0xC4);
+static_assert(offsetof(ViewSetup, aspect) == 0xE0);
 
 std::byte* find_unique(std::byte* module, const std::uint8_t* pattern, std::uint32_t length) {
     auto* hit = engine::executable_pattern(module, pattern, length, 0);
@@ -787,12 +794,7 @@ bool render_frame(State& s) {
         return false;
     if (s.render_frames == 1)
         log_vtable_class(s, *static_cast<void***>(ctx));
-    // CMatRenderContext slots in this build, verified offline against the
-    // materialsystem.dll vtable (0x1009ED88) and engine/client call sites:
-    // 2=BeginRender(), 3=EndRender(), 5=BindLocalCubemap(ITexture*),
-    // 118=PushRenderTargetAndViewport(ITexture*),
-    // 120=PopRenderTargetAndViewport(). The old numbering (0/114/4/3/118/1)
-    // actually hit AddRef, a 14-arg forwarder that read stack garbage as
+    // CMatRendack garbage as
     // its object (diag19 crash at 0x3C296), EndRender and Release.
     engine::invoke<void>(ctx, 2); // BeginRender
     if (s.render_frames <= 3)
@@ -820,23 +822,25 @@ bool render_frame(State& s) {
     view.z_near_vm = 2.f;
     view.z_far_vm = 1000.f;
     view.aspect = float(kRtWidth) / float(kRtHeight);
-    view.bloom_tonemap = true;
-    FrustumArg frustum{};
-    // IVRenderView slot 50 is this build's Push3DView overload taking
-    // (ctx, ctx, origin*, angles*, target): offline RE shows it builds
-    // the view matrix from origin/angles itself and manages the render
-    // context internally (own GetRenderContext + BeginRender). Slot 49
-    // turned out to be a 1-arg matrix push (ret 4) — calling it with 5
-    // stack args unbalances ESP by 16 and never sets up a view, which
-    // is why diag20 rendered a black RT without crashing.
-    const Vec3 view_origin{-dist, 0.f, 0.f};
-    const Vec3 view_angles{0.f, 0.f, 0.f};
-    engine::invoke<void>(s.render_view, 50, ctx, ctx, &view_origin, &view_angles,
-                         s.render_target);
+    view.motion_blur_mode = 2; // matches CViewSetup::Init default at +0x100
+    view.bloom_tonemap = true; // byte +0x148 = 4, the Init default
+    // IVRenderView slot 45 is this build's Push3DView: verified offline
+    // via the genuine client call site (CCSViewRender helper 0x103A3F00
+    // calls [vtable+0xB4] with (ctx, &setup, 0, target, extra)) and the
+    // engine thunk at slot45 jmp [CRender+0x64] -> CRender slot25
+    // (0x10129110, ret 0x14). It copies the CViewSetup fields into a
+    // 0x210-byte view-stack entry (copier 0x10128DF0: fov@+0xB0,
+    // origin@+0xB8, angles@+0xC4 — exactly our struct layout). Passing
+    // target=nullptr makes Push3DView take the context's current render
+    // target (ctx slot7), which is the RT we pushed above — the same
+    // the client does. Slots 49 (1-arg matrix copy, ret 4) and 50
+    // (unrelated overload) were both wrong: diag20/21 rendered black.
+    engine::invoke<void>(s.render_view, 45, ctx, &view, 0, (void*)nullptr,
+                         (void*)nullptr);
     if (s.render_frames <= 3)
-        engine::debug_log_line("preview: frame %d push3d ok origin=%.1f/%.1f/%.1f",
-                               s.render_frames, view_origin.x, view_origin.y,
-                               view_origin.z);
+        engine::debug_log_line("preview: frame %d push3d ok fov=%.1f origin=%.1f/%.1f/%.1f",
+                               s.render_frames, view.fov, view.origin.x, view.origin.y,
+                               view.origin.z);
     // NOTE(diag20): ClearColor4ub/ClearBuffers/SetLightingOrigin context
     // slots are not yet verified for this build and are skipped this
     // round; the staged logs localize any remaining crash to one call.
@@ -873,7 +877,7 @@ bool render_frame(State& s) {
     if (s.render_frames <= 2)
         engine::debug_log_line("preview: frame %d draw ok", s.render_frames);
     engine::invoke<void>(s.model_render, 24, false);
-    engine::invoke<void>(s.render_view, 51, ctx, &frustum); // PopView
+    engine::invoke<void>(s.render_view, 46, ctx); // PopView (CRender slot26, 1 arg)
     if (s.render_frames <= 3)
         engine::debug_log_line("preview: frame %d popview ok", s.render_frames);
     engine::invoke<void>(ctx, 120); // PopRenderTargetAndViewport
