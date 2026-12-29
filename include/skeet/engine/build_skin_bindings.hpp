@@ -45,6 +45,16 @@ struct InventoryChangerBindings {
     // g_pLocalInventory-style cell and the GC client system singleton cell.
     void** local_inventory_global = nullptr;
     void** gc_client_system_global = nullptr;
+    // Client image bounds for the runtime creator derivation scan.
+    const void* text_begin = nullptr;
+    const void* text_end = nullptr;
+    const void* rdata_begin = nullptr;
+    const void* rdata_end = nullptr;
+    bool ready_without_create() const noexcept {
+        return set_dynamic_attribute_value && get_item_schema && add_econ_item &&
+               find_so_cache && create_base_type_cache && get_inventory_item_by_id &&
+               local_inventory_global && gc_client_system_global;
+    }
     bool ready() const noexcept {
         return create_econ_item && set_dynamic_attribute_value && get_item_schema &&
                add_econ_item && find_so_cache && create_base_type_cache &&

@@ -52,11 +52,17 @@ public:
 private:
     void* base_type_cache(void* inventory);
     std::size_t remove_tracked(void* inventory);
+    // One-shot reconnaissance used while the creator signature is
+    // unresolved: locates the CEconItem vtable through a real inventory
+    // item and logs every .text site that materializes it, plus callers.
+    // Calls nothing.
+    void diagnose_create_candidate();
     const engine::InventoryChangerBindings* bindings_;
     std::map<std::uint64_t, void*> created_; // item_id -> CEconItem*
     std::string last_log_; // last diagnostic line emitted by sync()
     std::uint64_t tracked_steam_id_ = 0;
     void* tracked_inventory_ = nullptr;
     bool enabled_ = false;
+    bool create_diag_done_ = false;
 };
 } // namespace skeet::skins

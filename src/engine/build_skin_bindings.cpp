@@ -397,6 +397,10 @@ InventoryChangerBindings inventory_bindings(const ClientImage& image) {
             image, "55 8B EC 8B 55 08 83 EC 10 8B C2");
     bindings.get_soc_data = optional_function<InventoryChangerBindings::GetSOCData>(
         image, "55 8B EC 83 E4 F0 83 EC 18 56 8B F1 57 8B 86");
+    bindings.text_begin = image.base + 0x1000u;
+    bindings.text_end = image.base + 0xB39409u;
+    bindings.rdata_begin = image.base + 0xB3A000u;
+    bindings.rdata_end = image.base + 0xB3A000u + 0x26629Cu;
     bindings.local_inventory_global = optional_global(image, "8B 3D ? ? ? ? 85 FF 74 1A", 2);
     bindings.gc_client_system_global = optional_global(image, "8B 0D ? ? ? ? 6A 00 83 EC 10", 2);
     const std::byte* create_match = nullptr;

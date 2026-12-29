@@ -195,13 +195,144 @@ std::size_t NativeInventoryChanger::remove_tracked(void* inventory) {
     created_.clear();
     return removed;
 }
+void NativeInventoryChanger::diagnose_create_candidate() {
+    if (!bindings_ || !bindings_->ready_without_create() || !bindings_->get_soc_data ||
+        !bindings_->text_begin || !bindings_->text_end || !bindings_->rdata_begin ||
+        !bindings_->rdata_end)
+        return;
+    void* const inventory = *bindings_->local_inventory_global;
+    if (!inventory)
+        return;
+    auto** const elements = field<void**>(inventory, kInventoryViewVector);
+    const auto count = field<std::int32_t>(inventory, kInventoryViewVector + 4);
+    if (!elements || count <= 0 || count >= 8192)
+        return;
+    void* view = nullptr;
+    for (std::int32_t i = 0; i < count; ++i) {
+        if (elements[i]) {
+            view = elements[i];
+            break;
+        }
+    }
+    if (!view)
+        return;
+    void* const real = bindings_->get_soc_data(view);
+    if (!real)
+        return;
+    const auto vtable = field<std::uintptr_t>(real, 0);
+    const auto rdata_begin = reinterpret_cast<std::uintptr_t>(bindings_->rdata_begin);
+    const auto rdata_end = reinterpret_cast<std::uintptr_t>(bindings_->rdata_end);
+    create_diag_done_ = true; // vtable obtained; one scan from here on
+    engine::debug_log_line("inventory create diag: inventory=%p view=%p real=%p vtable=%p count=%d",
+                           inventory, view, real, reinterpret_cast<const void*>(vtable), count);
+    if (vtable < rdata_begin || vtable >= rdata_end) {
+        engine::debug_log_line("inventory create diag: vtable outside client .rdata, scan skipped");
+        return;
+    }
+    const auto* const text_begin = static_cast<const std::byte*>(bindings_->text_begin);
+    const auto* const text_end = static_cast<const std::byte*>(bindings_->text_end);
+    const auto byte_at = [](const std::byte* p) { return static_cast<unsigned char>(*p); };
+    const auto u32_at = [](const std::byte* p) {
+        std::uint32_t value;
+        std::memcpy(&value, p, sizeof value);
+        return value;
+    };
+    const auto func_start_before = [&](const std::byte* site) -> const std::byte* {
+        const std::byte* floor = site - 0x500 < text_begin ? text_begin : site - 0x500;
+        for (const std::byte* p = site - 2; p >= floor; --p) {
+            if (byte_at(p) != 0x55 || byte_at(p + 1) != 0x8B || byte_at(p + 2) != 0xEC)
+                continue;
+            if (p == text_begin || byte_at(p - 1) == 0xCC || byte_at(p - 1) == 0xC3 ||
+                (p >= text_begin + 3 && byte_at(p - 3) == 0xC2))
+                return p;
+        }
+        return nullptr;
+    };
+    const auto calls_before = [&](const std::byte* from, const std::byte* to) {
+        int calls = 0;
+        for (const std::byte* p = from; p < to; ++p)
+            if (byte_at(p) == 0xE8)
+                ++calls;
+        return calls;
+    };
+    struct Site {
+        const std::byte* at;
+        int kind; // 1=mov [reg],imm 2=mov [ebp+d8],imm 3=mov [ebp+d32],imm 4=mov eax,imm
+    };
+    std::vector<Site> sites;
+    for (const std::byte* p = text_begin; p + 6 <= text_end; ++p) {
+        int kind = 0;
+        if (byte_at(p) == 0xC7 && byte_at(p + 1) <= 0x07 && byte_at(p + 1) != 0x04 &&
+            byte_at(p + 1) != 0x05 && u32_at(p + 2) == vtable)
+            kind = 1;
+        else if (byte_at(p) == 0xC7 && byte_at(p + 1) == 0x45 && u32_at(p + 3) == vtable)
+            kind = 2;
+        else if (byte_at(p) == 0xC7 && byte_at(p + 1) == 0x85 && u32_at(p + 6) == vtable)
+            kind = 3;
+        else if (byte_at(p) == 0xB8 && u32_at(p + 1) == vtable)
+            kind = 4;
+        if (kind)
+            sites.push_back({p, kind});
+    }
+    engine::debug_log_line("inventory create diag: vtable sites=%zu", sites.size());
+    std::vector<const std::byte*> funcs;
+    std::size_t logged = 0;
+    for (const auto& site : sites) {
+        const std::byte* func = func_start_before(site.at);
+        if (func && std::find(funcs.begin(), funcs.end(), func) == funcs.end())
+            funcs.push_back(func);
+        if (logged++ >= 24)
+            continue;
+        int ret0 = -1, ret4 = -1, plain = -1;
+        if (func) {
+            const std::byte* const limit =
+                func + 0x400 < text_end ? func + 0x400 : text_end - 2;
+            for (const std::byte* p = func; p < limit; ++p) {
+                if (ret0 < 0 && byte_at(p) == 0xC2 && byte_at(p + 1) == 0x00 && byte_at(p + 2) == 0x00)
+                    ret0 = int(p - func);
+                if (ret4 < 0 && byte_at(p) == 0xC2 && byte_at(p + 1) == 0x04 && byte_at(p + 2) == 0x00)
+                    ret4 = int(p - func);
+                if (plain < 0 && byte_at(p) == 0xC3 && byte_at(p + 1) == 0xCC)
+                    plain = int(p - func);
+            }
+        }
+        engine::debug_log_line("inventory create diag: site=%p kind=%d func=%p call_before=%d ret0=%d ret4=%d ret=%d",
+                               static_cast<const void*>(site.at), site.kind,
+                               static_cast<const void*>(func),
+                               func ? calls_before(func, site.at) : -1, ret0, ret4, plain);
+    }
+    std::size_t caller_logs = 0;
+    for (const auto* func : funcs) {
+        if (caller_logs >= 48)
+            break;
+        for (const std::byte* p = text_begin; p + 5 <= text_end; ++p) {
+            if (byte_at(p) != 0xE8)
+                continue;
+            if (p + 5 + field<std::int32_t>(p, 1) != func)
+                continue;
+            const std::byte* const caller = func_start_before(p);
+            engine::debug_log_line("inventory create diag: caller site=%p target=%p func=%p call_before=%d",
+                                   static_cast<const void*>(p), static_cast<const void*>(func),
+                                   static_cast<const void*>(caller),
+                                   caller ? calls_before(caller, p) : -1);
+            if (++caller_logs >= 48)
+                break;
+        }
+    }
+    engine::debug_log_line("inventory create diag: funcs=%zu callers_logged=%zu", funcs.size(), caller_logs);
+}
 void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoadout* overrides) {
     const bool wanted =
         bindings_ && bindings_->ready() && settings.inventory_changer.value != 0;
     if (!wanted) {
         const bool ready = bindings_ && bindings_->ready();
-        inventory_log(last_log_, "stop=%s toggle=%d ready=%d", ready ? "disabled" : "not-ready",
-                      settings.inventory_changer.value != 0 ? 1 : 0, ready ? 1 : 0);
+        if (bindings_ && bindings_->ready_without_create() && !bindings_->create_econ_item &&
+            !create_diag_done_)
+            diagnose_create_candidate();
+        inventory_log(last_log_, "stop=%s toggle=%d ready=%d diag=%d",
+                      ready ? "disabled" : "not-ready",
+                      settings.inventory_changer.value != 0 ? 1 : 0, ready ? 1 : 0,
+                      create_diag_done_ ? 1 : 0);
         if (enabled_) {
             const auto removed = tracked_inventory_ ? remove_tracked(tracked_inventory_) : 0;
             enabled_ = false;
