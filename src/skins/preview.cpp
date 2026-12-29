@@ -182,6 +182,7 @@ struct State {
     bool have_header = false;
     std::ptrdiff_t live_def_offset = -1;
     std::ptrdiff_t live_iface_offset = 0x0C;
+    int live_tries = 0;
     std::ptrdiff_t rt_alloc_disable_field = -1;
     void* econ_view = nullptr;
     void* merged = nullptr;
@@ -354,23 +355,50 @@ bool validate_ctor_candidate(State& s, void* fn) {
 // definition-index offset from it. Read-only except one validated
 // GetStaticData call on the identified view.
 bool discover_live_view(State& s) {
-    if (!s.have_fields || !s.engine_client || !s.entity_list || !s.client)
+    ++s.live_tries;
+    const bool loud = s.live_tries <= 5;
+    if (!s.have_fields || !s.engine_client || !s.entity_list || !s.client) {
+        if (loud)
+            engine::debug_log_line("preview: live stop=no-bindings try=%d fields=%d ec=%p el=%p",
+                                   s.live_tries, s.have_fields ? 1 : 0, s.engine_client,
+                                   s.entity_list);
         return false;
+    }
     const int index = engine::invoke<std::int32_t>(s.engine_client, 12);
-    if (index <= 0 || index > 1024)
+    if (index <= 0 || index > 1024) {
+        if (loud)
+            engine::debug_log_line("preview: live stop=bad-index try=%d idx=%d", s.live_tries,
+                                   index);
         return false;
+    }
     void* player = engine::invoke<void*>(s.entity_list, 3, index);
-    if (!player)
+    if (!player) {
+        if (loud)
+            engine::debug_log_line("preview: live stop=no-player try=%d idx=%d", s.live_tries,
+                                   index);
         return false;
+    }
     const std::uint32_t handle = read_at<std::uint32_t>(player, s.fields.active_weapon);
-    if (handle == 0xFFFFFFFF)
+    if (handle == 0xFFFFFFFF) {
+        if (loud)
+            engine::debug_log_line("preview: live stop=no-handle try=%d player=%p", s.live_tries,
+                                   player);
         return false;
+    }
     void* weapon = engine::invoke<void*>(s.entity_list, 4, handle);
-    if (!weapon)
+    if (!weapon) {
+        if (loud)
+            engine::debug_log_line("preview: live stop=no-weapon try=%d handle=%08x",
+                                   s.live_tries, handle);
         return false;
+    }
     const std::uint16_t weapon_def = read_at<std::uint16_t>(weapon, s.fields.definition);
-    if (!weapon_def || weapon_def > 6000)
+    if (!weapon_def || weapon_def > 6000) {
+        if (loud)
+            engine::debug_log_line("preview: live stop=bad-wdef try=%d weapon=%p wdef=%d",
+                                   s.live_tries, weapon, weapon_def);
         return false;
+    }
     const auto lo = reinterpret_cast<std::uintptr_t>(s.client);
     auto in_span = [&](const void* pointer) {
         const auto at = reinterpret_cast<std::uintptr_t>(pointer);
@@ -551,13 +579,20 @@ bool rebuild(State& s, std::int32_t def, std::int32_t paint, float wear, std::in
             // CUtlVector members and sets scalars; zeroed memory plus the
             // vtable is equivalent for material generation.
             std::memset(view, 0, kEconViewSize);
-            write_at<void*>(view, 0, s.econ_vtable);
+            if (s.have_header) {
+                write_at<void*>(view, 0, read_at<void*>(s.econ_header.data(), 0));
+                write_at<void*>(view, s.live_iface_offset,
+                                read_at<void*>(s.econ_header.data(), s.live_iface_offset));
+                write_at<void*>(view, kEconMaterialsOffset,
+                                read_at<void*>(s.econ_header.data(), kEconMaterialsOffset));
+            } else {
+                write_at<void*>(view, 0, s.econ_vtable);
+            }
             view_manual = true;
         }
-        void* iface = static_cast<std::byte*>(view) + kEconInterfaceOffset;
+        void* iface = static_cast<std::byte*>(view) +
+                      (s.have_header ? s.live_iface_offset : kEconInterfaceOffset);
         bool calibrated = false;
-        std::array<std::ptrdiff_t, 3> def_offsets{{kEconInterfaceOffset, 0, 0}};
-        (void)def_offsets;
         std::array<std::ptrdiff_t, 2> cand_offsets = kDefIndexCandidates;
         if (s.live_def_offset > 0) {
             cand_offsets = {s.live_def_offset, kDefIndexCandidates[0]};
@@ -868,7 +903,8 @@ void preview_attach(client::ClientRuntimeStorage& storage,
                            s.econ_vtable, s.ctor_candidate_count,
                            s.ctor_candidate_count ? s.ctor_candidates[0] : nullptr);
     s.paint_ready = econ_update != nullptr && s.allocator != nullptr &&
-                    (econ_ctor != nullptr || s.econ_vtable != nullptr);
+                    (econ_ctor != nullptr || s.econ_vtable != nullptr ||
+                     (s.engine_client != nullptr && s.entity_list != nullptr && s.have_fields));
     s.ready = mdl_create != nullptr && s.material_system != nullptr &&
               s.render_view != nullptr && s.studio_render != nullptr &&
               s.model_render != nullptr && s.model_cache != nullptr &&
