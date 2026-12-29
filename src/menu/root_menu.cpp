@@ -1901,11 +1901,12 @@ struct SkinWeaponBrowser final : Widget {
             const int image_x=x+left+px(4), image_y=cy+px(3);
             const int image_width=cw-px(8), image_height=px(65);
             if (rarity) {
-                // Keep the indicator inside the left edge of the thumbnail. It
-                // spans the complete image height and has bevelled ends instead
-                // of the previous wide, straight rectangle.
+                // The rarity marker belongs only to the left edge of the whole
+                // square card, not to the weapon bitmap or a horizontal band.
+                // Keep it inside the card border and give the ends a strong,
+                // visible bevel instead of a nearly straight vertical line.
                 const auto strip=skins::rarity_strip_geometry(
-                    x+left+px(1),image_y,px(2),image_height);
+                    x+left+px(1),cy+px(1),px(2),std::max(1,ch-px(2)));
                 const auto& points=strip.points;
                 for (std::size_t point=1; point+1<points.size(); ++point)
                     q.triangle({points[0].x,points[0].y,points[point].x,points[point].y,

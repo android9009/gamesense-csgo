@@ -213,7 +213,7 @@ std::string Timestamp() {
 }
 
 // Port of skeet-loader.exe's build check: the diagnostic DLL carries the
-// "bridge_holder chosen" phrase, the endscene-diag29 build marker and the wide
+// "bridge_holder chosen" phrase, the endscene-diag30 build marker and the wide
 // "skeet-debug.log" name it will write once it runs. A copy missing any of
 // them is stale and must not be injected blind.
 bool DllHasDiagnosticMarkers(const std::filesystem::path& path) {
@@ -229,7 +229,7 @@ bool DllHasDiagnosticMarkers(const std::filesystem::path& path) {
     static constexpr char ascii_marker[] = "bridge_holder chosen";
     if (!contains(reinterpret_cast<const std::uint8_t*>(ascii_marker), sizeof(ascii_marker) - 1))
         return false;
-    static constexpr char build_marker[] = "endscene-diag29";
+    static constexpr char build_marker[] = "endscene-diag30";
     if (!contains(reinterpret_cast<const std::uint8_t*>(build_marker), sizeof(build_marker) - 1))
         return false;
     std::vector<std::uint8_t> wide_marker;
@@ -383,11 +383,11 @@ void Run(Job job) {
         SetStatus(Stage::Verify, 0.58f, "Checking the diagnostic build");
         if (!DllHasDiagnosticMarkers(localDll)) {
             Fail("wrong skeet.dll build",
-                 "the file is not the endscene-diag29 diagnostic build (build marker / "
+                 "the file is not the endscene-diag30 diagnostic build (build marker / "
                  "skeet-debug.log writer missing). A stale copy was served, nothing was injected.");
             return;
         }
-        Log("DLL build check OK: the DLL is the endscene-diag29 diagnostic build.");
+        Log("DLL build check OK: the DLL is the endscene-diag30 diagnostic build.");
     }
 
     SetStatus(Stage::FindGame, 0.62f, "Locating Counter-Strike: Global Offensive");

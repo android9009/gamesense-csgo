@@ -34,16 +34,18 @@ int main() {
     assert(paint_rarity_color("not-a-rarity") == 0);
 
     // The rarity indicator is a narrow full-height strip, not a rectangle:
-    // both ends slope inwards and the middle keeps the full strip width.
+    // both ends have a pronounced inward slope and the middle keeps the full
+    // strip width. The bevel must not collapse to a few invisible pixels.
     const auto strip = rarity_strip_geometry(10, 20, 2, 65);
     const auto& p = strip.points;
     assert(p[0].x == 11 && p[0].y == 20);
-    assert(p[1].x == 12 && p[1].y == 24);
-    assert(p[2].x == 12 && p[2].y == 81);
+    assert(p[1].x == 12 && p[1].y == 33);
+    assert(p[2].x == 12 && p[2].y == 72);
     assert(p[3].x == 11 && p[3].y == 85);
-    assert(p[4].x == 10 && p[4].y == 81);
-    assert(p[5].x == 10 && p[5].y == 24);
-    assert(p[1].y > p[0].y && p[5].y > p[0].y);
+    assert(p[4].x == 10 && p[4].y == 72);
+    assert(p[5].x == 10 && p[5].y == 33);
+    assert(p[1].y - p[0].y >= 13 && p[5].y - p[0].y >= 13);
+    assert(p[3].y - p[2].y >= 13 && p[3].y - p[4].y >= 13);
     assert(p[2].y < p[3].y && p[4].y < p[3].y);
 
     // Tiny thumbnails still produce bounded, non-inverted geometry.
