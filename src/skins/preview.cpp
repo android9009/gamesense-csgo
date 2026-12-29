@@ -612,6 +612,8 @@ bool ensure_render_target(State& s) {
         return false;
     }
     s.backend_index = s.backend->register_external_texture(s.rt_raw, kRtWidth, kRtHeight);
+    engine::debug_log_line("preview: rt created tex=%p raw=%p idx=%d fmt=%d", s.render_target,
+                           s.rt_raw, static_cast<int>(s.backend_index), format);
     return true;
 }
 
@@ -879,12 +881,16 @@ void preview_attach(client::ClientRuntimeStorage& storage,
     s.backend = &backend;
     auto& data = storage.data();
     auto cell = [&data](std::uint32_t address) { return data.native_cell<void*>(address); };
-    s.material_system = cell(0x43468260);
-    void* ms_alt = cell(0x4346A4E0);
+    // Discovery-table cells: 0x4346A4E0 holds VMaterialSystem080 and
+    // 0x4346790C holds VEngineRenderView014. (0x43468260 is the debug
+    // overlay and 0x4346A624 a view provider — using either as the
+    // material system made every slot call land on the wrong object.)
+    s.material_system = cell(0x4346A4E0);
+    void* ms_alt = cell(0x43468260);
     if (!s.material_system)
         s.material_system = ms_alt;
-    s.render_view = cell(0x4346A624);
-    void* rv_alt = cell(0x4346790C);
+    s.render_view = cell(0x4346790C);
+    void* rv_alt = cell(0x4346A624);
     if (!s.render_view)
         s.render_view = rv_alt;
     s.studio_render = cell(0x43468A4C);
