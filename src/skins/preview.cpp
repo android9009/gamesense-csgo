@@ -749,6 +749,14 @@ bool rebuild(State& s, std::int32_t def, std::int32_t paint, float wear, std::in
         reinterpret_cast<void(__thiscall*)(void*)>(s.mdl_create)(s.merged);
     }
     engine::invoke<void>(s.merged, 5, handle, owner, nullptr); // C_MergedMDL::SetMDL
+    // diag24 probe: fields Draw actually gates on (verified in
+    // 0x109AEFD0): model index word +0x40 (!=0xFFFF), material count
+    // +0x6E0, scale float +0x674 written by SetMDL.
+    engine::debug_log_line(
+        "preview: merged idx=%04x matcount=%d matelems=%p scale=%.3f econ=%p flag678=%d",
+        read_at<std::uint16_t>(s.merged, 0x40), read_at<int>(s.merged, 0x6E0),
+        read_at<void*>(s.merged, 0x6E8), static_cast<double>(read_at<float>(s.merged, 0x674)),
+        read_at<void*>(s.merged, 0x67C), read_at<std::uint8_t>(s.merged, 0x678));
     engine::invoke<void>(s.model_cache, 12, handle);           // MDLCache::Release
     if (previous_view && previous_view != view)
         free_econ_view(s, previous_view, s.econ_manual);
@@ -769,8 +777,11 @@ bool rebuild(State& s, std::int32_t def, std::int32_t paint, float wear, std::in
             s.radius = len * 0.5f;
         }
     }
-    if (s.setup_bones)
-        reinterpret_cast<void(__thiscall*)(void*)>(s.setup_bones)(s.merged);
+    // diag24: the build-time setup_bones call is REMOVED. The resolved
+    // function (0x109AEED0) takes a bone matrix argument; calling it
+    // with no args fed it stack garbage and poisoned the bone cache
+    // Draw later consumed. Draw sets bones up internally per frame
+    // (0x109AD370 with our matrix), so no call is needed here.
     s.flip_pitch =
         (def >= 500 && def <= 600) || def == 41 || def == 42 || def == 59;
     s.cur_def = def;
