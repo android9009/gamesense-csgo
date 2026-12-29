@@ -1964,8 +1964,10 @@ struct SkinSettingsPanel final : Widget {
     void resize_panel() {
         geometry.bounds.width = std::max(20, parent->geometry.bounds.width - px(40));
         const bool attributes = browser.draft.definition > 0 && !browser.no_attributes(browser.draft.definition);
-        const int content = px((attributes ? (browser.draft.stattrak ? 134 : 101) : 8) + (browser.decal_count() ? 54 : 0) + 28);
-        geometry.bounds.height = std::max(content, parent->geometry.bounds.height - px(40));
+        // Exact content height (diag27): the Settings category is
+        // auto-height, so the panel must not fill its parent — sliders
+        // + decals + buttons only, no dead space at the bottom.
+        geometry.bounds.height = px((attributes ? (browser.draft.stattrak ? 134 : 101) : 8) + (browser.decal_count() ? 54 : 0) + 28);
     }
     void resize(const SliderMetrics&) override { resize_panel(); }
     void dpi_changed(float s,const SliderMetrics& m) override { scale=s; resize(m); }
@@ -2014,6 +2016,10 @@ struct SkinSettingsPanel final : Widget {
         if (!browser.no_attributes(d.definition) && y>=px(75) && y<px(96)) {
             d.stattrak=!d.stattrak; browser.save_draft();
             browser.update_equipped_draft();
+            // Kills slider appears/disappears: re-fit the auto-height
+            // Settings category through the tab's selection callback.
+            if (browser.on_selection_changed && browser.change_context)
+                browser.on_selection_changed(browser.change_context);
         }
         else if (y>=buttons_y() && y<buttons_y()+px(23)) {
             if (x < geometry.bounds.width/2) {
@@ -2092,8 +2098,8 @@ struct RootSkinsTab final : Tab {
           menu(*this, b.configuration, b.identities, b.skins_catalog, b.skins_refresh),
           browser_category(this,u"Inventory",{0,15,0,24},1,false,b.identities),
           browser(browser_category,b.identities,menu,b.skins_catalog,b.icons,b.configuration),
-          preview_category(this,u"Preview",{15,9,0,12},1,false,b.identities),
-          settings_category(this,u"Settings",{15,9,12,12},4,false,b.identities),
+          preview_category(this,u"Preview",{15,9,0,24},1,false,b.identities),
+          settings_category(this,u"Settings",{15,9,17,-1},4,false,b.identities),
           preview_panel(preview_category,b.identities,browser),
           settings_panel(settings_category,b.identities,browser),
           mask_enabled(&settings_category,u"Mask changer",menu_detail::value<BooleanConfig>(b.configuration,0xDE88B6DC),b.identities),
@@ -2134,14 +2140,39 @@ struct RootSkinsTab final : Tab {
         browser.on_selection_changed = [](void* ctx) { static_cast<RootSkinsTab*>(ctx)->sync_mask(); };
         sync_mask();
     }
+    // diag27: Settings is an auto-height category (row_span=-1) sized
+    // exactly to its visible elements; Preview takes every remaining
+    // row above it so the icon fills the space instead of dead room
+    // inside the Settings frame.
+    void sync_settings_height() {
+        settings_panel.resize_panel();
+        const int padding = settings_category.padding;
+        int inner = padding * 2;
+        int visible_count = 0;
+        auto add = [&](Widget* w) {
+            if (w && w->visible) { inner += w->geometry.bounds.height + 5; ++visible_count; }
+        };
+        add(&mask_enabled); add(&mask_model); add(&settings_panel); add(both_teams_control.get());
+        if (visible_count) inner -= 5;
+        const float scale = std::max(0.01f, settings_panel.scale);
+        settings_category.default_fixed_height = int(std::round(float(inner) / scale));
+        settings_category.fixed_height = inner;
+        const int total = std::max(240, menu_geometry.size.y - 70);
+        int settings_rows = int(std::round(float(inner + settings_category.margin * 2) * 24.0f / float(total)));
+        settings_rows = std::clamp(settings_rows, 5, 18);
+        preview_category.row_span = static_cast<std::int8_t>(24 - settings_rows);
+        settings_category.row = static_cast<std::int8_t>(24 - settings_rows);
+        if (menu_geometry.size.y > 0) layout_categories();
+        preview_category.reflow();
+        settings_category.reflow();
+    }
     void sync_mask() {
         const bool show = browser.group == 9;
         both_teams_control->set_visible(!show && browser.supports_both_teams());
         mask_enabled.set_visible(show);
         if (!show) {
             mask_model.set_visible(false);
-            settings_panel.resize_panel();
-            settings_category.reflow();
+            sync_settings_height();
             return;
         }
         const int team = browser.selected_side;
@@ -2154,8 +2185,7 @@ struct RootSkinsTab final : Tab {
         }
         mask_enabled.config_loaded();
         mask_model.config_loaded();
-        settings_panel.resize_panel();
-        settings_category.reflow();
+        sync_settings_height();
     }
     ~RootSkinsTab() override {
         auto unlink = [](ConfigLink& link) {
@@ -2166,6 +2196,7 @@ struct RootSkinsTab final : Tab {
     }
     void resize(const SliderMetrics& metrics) override {
         Tab::resize(metrics); browser.resize(metrics); browser_category.reflow(); preview_category.reflow(); settings_category.reflow();
+        sync_settings_height();
     }
     void draw(RenderQueue& q,Point p,std::uint32_t accent) const override {
         if (navigation && navigation->active_tab==identity) {
