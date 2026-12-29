@@ -32,7 +32,7 @@ namespace {
 // wait fails with WAIT_FAILED and SampleGame incorrectly reports a live game as
 // exited. Keep the same query/read access as the injection code and add the
 // synchronization right explicitly.
-constexpr DWORD kWatchAccess = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ | SYNCHRONIZE;
+constexpr DWORD kWatchAccess = PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | SYNCHRONIZE;
 
 std::uintptr_t ModuleBase(DWORD pid, const wchar_t* name) {
     const HANDLE snapshot =
