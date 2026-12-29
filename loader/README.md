@@ -5,16 +5,16 @@ from [rektov/NL](https://github.com/rektov/NL) (MIT, see `LICENSE`/`NOTICE`) —
 the dashboard, product card, animations, blur and store/persistence logic are
 theirs; the download catalog, injection pipeline and CS:GO discovery are wired to
 this repo. The visual was adopted from `android9009/csgo@arena/0a43ddaf-csgo`;
-the original `loader/avatars/icon.png` application icon and `user.png` profile
-are restored, and the footer nickname is `user`. The loader does not display a
-commit/build ID. Only the skeet target's delivery was replaced with the gamesense
-method (see below). Both targets stay:
+the historical NL application icon from commit `07ff77d` (`res/nl.ico`) and the
+`user.png` profile are restored, and the footer nickname is `user`. The loader
+does not display a commit/build ID. Only the skeet target's delivery was replaced
+with the gamesense method (see below). Both targets stay:
 
 - **neverlose** — published from `android9009/csgo`, untouched: relaxed menu
   gate, `NtOpenFile` restore before injection, cloud folder in the game dir.
 - **skeet (gamesense)** — published from this repository
   (`binaries/skeet.dll` via `data/skeet.json`, embedded fallback
-  `data/skeet.json`): strict sha256 + `endscene-diag28` marker check, strict
+  `data/skeet.json`): strict sha256 + `endscene-diag29` marker check, strict
   main-menu gate (an unknown client build cancels the injection), refusal when
   `skeet.dll` is already loaded, `NtOpenFile` restore only with
   `SKEET_ALLOW_NTOPENFILE_PATCH=1`, `LoadLibraryW` remote thread, and a

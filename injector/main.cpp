@@ -361,7 +361,7 @@ namespace
     // and query-string cache-busters in practice, so freshness is proven
     // by content hash, not by which copy the edge happened to serve.
     static constexpr char kExpectedDllSha256[] =
-        "195d7b70e2c797ea610894f28bf97546c7459b2a248374f7357dc4ff362b2334";
+        "7101e0c5418577f1c88006fc3d05689083d23980c79d42f5810cd8a0c0270d6c";
 
     struct Sha256Hasher {
         std::uint32_t h[8]{0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
@@ -436,7 +436,7 @@ namespace
         static constexpr char ascii_marker[] = "bridge_holder chosen";
         if (!bytes_contain(bytes, reinterpret_cast<const std::uint8_t*>(ascii_marker), sizeof(ascii_marker) - 1))
             return false;
-        static constexpr char build_marker[] = "endscene-diag28";
+        static constexpr char build_marker[] = "endscene-diag29";
         if (!bytes_contain(bytes, reinterpret_cast<const std::uint8_t*>(build_marker), sizeof(build_marker) - 1))
             return false;
         std::vector<std::uint8_t> wide_marker;
@@ -462,7 +462,7 @@ namespace
         return result;
     }
 
-    static constexpr int kLoaderVersion = 28;
+    static constexpr int kLoaderVersion = 29;
 
     int loader_version_of(const std::vector<std::uint8_t>& bytes)
     {
@@ -662,14 +662,14 @@ namespace
             debug_log("Local skeet.dll matches the latest DLL from GitHub.\n");
             if (announce) puts("[+] DLL is up to date.");
             if (!dll_has_diagnostic_markers(path)) {
-                puts("[-] DLL build check FAILED: this skeet.dll is not the endscene-diag28 build "
+                puts("[-] DLL build check FAILED: this skeet.dll is not the endscene-diag29 build "
                      "(build marker / skeet-debug.log writer missing). You are injecting a stale DLL, most "
                      "likely via an OLD loader exe. Replace desktop skeet-loader.exe with the current "
-                     "binaries/skeet-loader.exe (console must show 'Loader build v28') and retry.");
+                     "binaries/skeet-loader.exe (console must show 'Loader build v29') and retry.");
                 debug_log("DLL diagnostic-marker check FAILED for %s\n", narrow_utf8(path).c_str());
                 return false;
             }
-            puts("[+] DLL build check OK: DLL is the endscene-diag28 diagnostic build.");
+            puts("[+] DLL build check OK: DLL is the endscene-diag29 diagnostic build.");
             return true;
         }
         debug_log("Local DLL is missing or different; installing downloaded version.\n");
@@ -696,13 +696,13 @@ namespace
         debug_log("Local skeet.dll updated from GitHub and validated.\n");
         if (announce) puts("[+] DLL updated to the latest build.");
         if (!dll_has_diagnostic_markers(path)) {
-            puts("[-] DLL build check FAILED: downloaded skeet.dll is not the endscene-diag28 build "
+            puts("[-] DLL build check FAILED: downloaded skeet.dll is not the endscene-diag29 build "
                  "(marker missing; a stale CDN copy was served). Refusing to inject blind. "
                  "Retry once; if it persists, replace desktop skeet-loader.exe with binaries/skeet-loader.exe.");
             debug_log("DLL diagnostic-marker check FAILED after download for %s\n", narrow_utf8(path).c_str());
             return false;
         }
-        puts("[+] DLL build check OK: DLL is the endscene-diag28 diagnostic build.");
+        puts("[+] DLL build check OK: DLL is the endscene-diag29 diagnostic build.");
         return true;
     }
 
@@ -1622,8 +1622,8 @@ int main()
     Sleep(800);
     clear_screen();
     // Phase 2: only the DLL check (text + download slider) lives here.
-    puts("[*] Loader build v28 (self-updating, sha256-verified DLL). Expected DLL build marker: "
-         "endscene-diag28.");
+    puts("[*] Loader build v29 (self-updating, sha256-verified DLL). Expected DLL build marker: "
+         "endscene-diag29.");
     puts("[*] Checking DLL update...");
     if (!download_latest_dll(true)) {
         puts("[-] DLL update failed; injection cancelled. See skeet-loader.log.");

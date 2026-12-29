@@ -1,7 +1,7 @@
 #include <winver.h>
 
-// Application icon (Explorer, taskbar, Alt-Tab). Restored from the original
-// loader/avatars/icon.png artwork rather than the later generated wordmark.
+// Application icon (Explorer, taskbar, Alt-Tab). Restored from the historical
+// loader icon in commit 07ff77d, replacing the later generated wordmark.
 1 ICON "nl.ico"
 
 VS_VERSION_INFO VERSIONINFO

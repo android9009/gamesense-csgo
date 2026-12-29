@@ -1898,12 +1898,20 @@ struct SkinWeaponBrowser final : Widget {
             const auto equipped = paint < 0 && !is_glove(item) ? menu.equipped_browser_weapon(item, selected_side) : std::nullopt;
             const int displayed_paint = equipped ? equipped->paint : paint;
             const auto rarity = rarity_for_paint(displayed_paint);
+            const int image_x=x+left+px(4), image_y=cy+px(3);
+            const int image_width=cw-px(8), image_height=px(65);
             if (rarity) {
-                // A narrow rarity strip inside the left edge of the thumbnail;
-                // it does not cover the weapon image or its hit area.
-                q.rectangle({x+left+px(1),cy+px(3),px(3),px(65),rarity});
+                // Keep the indicator inside the left edge of the thumbnail. It
+                // spans the complete image height and has bevelled ends instead
+                // of the previous wide, straight rectangle.
+                const auto strip=skins::rarity_strip_geometry(
+                    x+left+px(1),image_y,px(2),image_height);
+                const auto& points=strip.points;
+                for (std::size_t point=1; point+1<points.size(); ++point)
+                    q.triangle({points[0].x,points[0].y,points[point].x,points[point].y,
+                                points[point+1].x,points[point+1].y,rarity});
             }
-            draw_image(q,x+left+px(4),cy+px(3),cw-px(8),px(65),item,displayed_paint,budget);
+            draw_image(q,image_x,image_y,image_width,image_height,item,displayed_paint,budget);
             const bool direct = skins::browser_is_agent(item) || skins::browser_is_mask(item);
             const auto title=paint>=0 && !direct ? paint_name(paint) : item_name(item);
             q.text(x+left+px(5),cy+ch-px(28),0xffdddddd,0,std::max(0,cw-px(10)),title);
