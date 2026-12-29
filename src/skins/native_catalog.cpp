@@ -61,9 +61,24 @@ void NativeCatalog::append_native_agents(std::string_view data, std::int32_t tea
         const auto model = data.substr(first + 1, second - first - 1);
         paths.push_back("models/player/custom_player/legacy/" + std::string(model) + ".mdl");
         options.push_back(
-            {std::uint32_t(paths.size() - 1), std::u16string(label.begin(), label.end())});
+            {std::uint32_t(paths.size() - 1), std::u16string(label.begin(), label.end()), 0});
         data.remove_prefix(second + 1);
     }
+}
+void NativeCatalog::resolve_agent_item_ids() {
+    auto resolve = [&](std::vector<CatalogChoice>& options, const std::vector<std::string>& paths) {
+        for (std::size_t i = 0; i < options.size() && i < paths.size(); ++i) {
+            const auto& path = paths[i];
+            const auto slash = path.find_last_of('/'), dot = path.find_last_of('.');
+            if (slash == std::string::npos || dot == std::string::npos || dot <= slash + 1) continue;
+            const auto stem = path.substr(slash + 1, dot - slash - 1);
+            if (!valid_image_name(stem)) continue;
+            const auto found = image_catalog_.item_ids_by_name.find("customplayer_" + std::string(stem));
+            if (found != image_catalog_.item_ids_by_name.end()) options[i].item_id = found->second;
+        }
+    };
+    resolve(agents_t_, paths_t_);
+    resolve(agents_ct_, paths_ct_);
 }
 void NativeCatalog::initialize(ui::SkinsMenu& menu) {
     if (available()) {
@@ -83,18 +98,18 @@ void NativeCatalog::initialize(ui::SkinsMenu& menu) {
                             if (path[slash + 1] == 'c' && id != 0x13AD) {
                                 paths_ct_.emplace_back(path);
                                 agents_ct_.push_back(
-                                    {std::uint32_t(paths_ct_.size() - 1), std::move(*label)});
+                                    {std::uint32_t(paths_ct_.size() - 1), std::move(*label), id});
                             } else if (path[slash + 1] == 't' && id != 0x13AC) {
                                 paths_t_.emplace_back(path);
                                 agents_t_.push_back(
-                                    {std::uint32_t(paths_t_.size() - 1), std::move(*label)});
+                                    {std::uint32_t(paths_t_.size() - 1), std::move(*label), id});
                             }
                         }
                     }
                 } else if (type == 0x8E483246 && item->base_name_token && item->view_model &&
                            item->world_model) {
                     if (auto label = engine_.localize(item->base_name_token))
-                        gloves_.push_back({id, std::move(*label)});
+                        gloves_.push_back({id, std::move(*label), id});
                 }
             }
             if (++processed >= count)
@@ -114,6 +129,7 @@ void NativeCatalog::initialize(ui::SkinsMenu& menu) {
     auto contents = files_.read_file(directory);
     if (contents && !contents->empty()) {
         image_catalog_ = parse_image_catalog(*contents);
+        resolve_agent_item_ids();
         parse_weapon_icons(*contents);
     }
 }

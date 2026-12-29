@@ -1621,11 +1621,56 @@ struct SkinWeaponBrowser final : Widget {
         if (!catalog.available()) return u"Unknown skin";
         return catalog.paintkit_name(std::uint32_t(paint)).value_or(u"Unknown skin");
     }
-    std::uint32_t rarity_for_paint(int paint) const {
-        if (paint <= 0) return 0;
-        const auto& rarities = catalog.image_catalog().paint_rarity;
-        const auto found = rarities.find(std::uint32_t(paint));
-        return found == rarities.end() ? 0 : skins::paint_rarity_color(found->second);
+    std::uint32_t rarity_for_card(int item, int paint) const {
+        const auto& schema = catalog.image_catalog();
+        const bool agent = skins::browser_is_agent(item);
+        const bool mask = skins::browser_is_mask(item);
+        // Paint zero is the schema's default finish, not a reason to discard
+        // the item's rarity. The -1 model cards are limited to the requested
+        // knife/glove categories; other category cards keep their old behavior.
+        if (!agent && !mask && paint >= 0) {
+            const auto found = schema.paint_rarity.find(std::uint32_t(paint));
+            if (found != schema.paint_rarity.end()) return skins::paint_rarity_color(found->second);
+        }
+        if (paint > 0) return 0;
+        const bool default_finish = paint == 0 && !mask;
+        const bool model_fallback = paint < 0 && !mask &&
+            (agent || item >= 500 || item == 42 || item == 59 || is_glove(item));
+        if (!default_finish && !model_fallback) return 0;
+
+        std::uint32_t definition = agent ? 0 : std::uint32_t(item);
+        std::string item_name;
+        if (!agent) {
+            if (const auto found = schema.items.find(definition); found != schema.items.end())
+                item_name = found->second;
+        } else {
+            const auto team = skins::browser_agent_team(item);
+            const auto index = skins::browser_agent_index(item);
+            for (const auto& option : catalog.agent_models(team)) {
+                if (option.value == std::uint32_t(index)) {
+                    definition = option.item_id;
+                    break;
+                }
+            }
+            const auto paths = catalog.agent_paths(team);
+            if (index >= 0 && std::size_t(index) < paths.size()) {
+                const auto& path = paths[std::size_t(index)];
+                const auto slash = path.find_last_of('/'), dot = path.find_last_of('.');
+                if (slash != std::string::npos && dot != std::string::npos && dot > slash + 1) {
+                    const auto stem = path.substr(slash + 1, dot - slash - 1);
+                    if (skins::valid_image_name(stem)) item_name = "customplayer_" + std::string(stem);
+                }
+            }
+        }
+        if (definition != 0) {
+            if (const auto found = schema.item_rarity.find(definition); found != schema.item_rarity.end())
+                return skins::paint_rarity_color(found->second);
+        }
+        if (!item_name.empty()) {
+            if (const auto found = schema.item_rarity_by_name.find(item_name); found != schema.item_rarity_by_name.end())
+                return skins::paint_rarity_color(found->second);
+        }
+        return 0;
     }
     bool owned() const { return skins::browser_find(inventory.value, draft.definition, draft.paint).has_value(); }
     void select(int item, int paint) {
@@ -1897,20 +1942,17 @@ struct SkinWeaponBrowser final : Widget {
             q.rectangle_outline({x+left,cy,cw,ch,paint >= 0 && draft.definition==item && draft.paint==paint ? accent : 0xff343434},1);
             const auto equipped = paint < 0 && !is_glove(item) ? menu.equipped_browser_weapon(item, selected_side) : std::nullopt;
             const int displayed_paint = equipped ? equipped->paint : paint;
-            const auto rarity = rarity_for_paint(displayed_paint);
+            const auto rarity = rarity_for_card(item, displayed_paint);
             const int image_x=x+left+px(4), image_y=cy+px(3);
             const int image_width=cw-px(8), image_height=px(65);
             if (rarity) {
-                // The rarity marker belongs only to the left edge of the whole
-                // square card, not to the weapon bitmap or a horizontal band.
-                // Keep it inside the card border and give the ends a strong,
-                // visible bevel instead of a nearly straight vertical line.
+                // Only the left edge of the whole card: a plain rectangle with
+                // the card's full height, never a bevel or a horizontal band.
                 const auto strip=skins::rarity_strip_geometry(
-                    x+left+px(1),cy+px(1),px(2),std::max(1,ch-px(2)));
+                    x+left+px(1),cy,px(2),ch);
                 const auto& points=strip.points;
-                for (std::size_t point=1; point+1<points.size(); ++point)
-                    q.triangle({points[0].x,points[0].y,points[point].x,points[point].y,
-                                points[point+1].x,points[point+1].y,rarity});
+                q.rectangle({points[0].x,points[0].y,points[1].x-points[0].x,
+                             points[3].y-points[0].y,rarity});
             }
             draw_image(q,image_x,image_y,image_width,image_height,item,displayed_paint,budget);
             const bool direct = skins::browser_is_agent(item) || skins::browser_is_mask(item);

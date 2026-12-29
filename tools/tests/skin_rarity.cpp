@@ -5,23 +5,49 @@
 using namespace skeet::skins;
 
 int main() {
-    // Deliberately put the flat rarity section before paint_kits: resolution
-    // must not depend on the order of sections in items_game.txt.
+    // Deliberately put the flat rarity and prefab sections before their users:
+    // resolution must not depend on section order in items_game.txt.
     const auto data = parse_image_catalog(R"schema(
         "items_game" {
           "paint_kits_rarity" {
             "cu_fire_serpent" "ancient"
             "182" "common"
           }
+          "prefabs" {
+            "weapon_base" { "item_rarity" "common" }
+            "melee" { "prefab" "weapon_base" }
+            "melee_unusual" { "prefab" "melee" "item_rarity" "ancient" }
+            "wearable" { "item_rarity" "common" }
+            "hands" { "prefab" "wearable" }
+            "customplayer" { "prefab" "wearable" }
+          }
+          "items" {
+            "42" { "name" "weapon_knife" "prefab" "melee" }
+            "500" { "name" "weapon_bayonet" "prefab" "melee_unusual" }
+            "5028" { "name" "t_gloves" "prefab" "hands" }
+            "5038" { "name" "customplayer_tm_anarchist" "prefab" "customplayer" "item_rarity" "common" }
+            "5039" { "name" "customplayer_tm_legend" "prefab" "customplayer" "item_rarity" "legendary" }
+          }
           "paint_kits" {
+            "0" { "name" "default" }
             "180" { "name" "cu_fire_serpent" }
             "181" { "name" "cu_next" "rarity" "legendary" }
           }
         }
     )schema");
+    // Paint zero has no independent rarity entry; the renderer uses item rarity.
+    assert(data.paint_rarity.find(0) == data.paint_rarity.end());
     assert(data.paint_rarity.at(180) == "ancient");
     assert(data.paint_rarity.at(181) == "legendary");
     assert(data.paint_rarity.at(182) == "common");
+    assert(data.item_rarity.at(42) == "common");
+    assert(data.item_rarity.at(500) == "ancient");
+    assert(data.item_rarity.at(5028) == "common");
+    assert(data.item_rarity.at(5038) == "common");
+    assert(data.item_rarity.at(5039) == "legendary");
+    assert(data.item_rarity_by_name.at("weapon_knife") == "common");
+    assert(data.item_rarity_by_name.at("t_gloves") == "common");
+    assert(data.item_ids_by_name.at("customplayer_tm_legend") == 5039);
     assert(paint_rarity_color("ancient") == 0xff4b4bebu);
     assert(paint_rarity_color("rarity_ancient") == 0xff4b4bebu);
     assert(paint_rarity_color("covert") == 0xff4b4bebu);
@@ -33,23 +59,24 @@ int main() {
     assert(paint_rarity_color("immortal") == 0xff39aee4u);
     assert(paint_rarity_color("not-a-rarity") == 0);
 
-    // The rarity indicator is a narrow full-height strip, not a rectangle:
-    // both ends have a pronounced inward slope and the middle keeps the full
-    // strip width. The bevel must not collapse to a few invisible pixels.
+    // The indicator is exactly a narrow rectangle. Its top and bottom are
+    // straight and its height is the complete supplied card height.
     const auto strip = rarity_strip_geometry(10, 20, 2, 65);
     const auto& p = strip.points;
-    assert(p[0].x == 11 && p[0].y == 20);
-    assert(p[1].x == 12 && p[1].y == 33);
-    assert(p[2].x == 12 && p[2].y == 72);
-    assert(p[3].x == 11 && p[3].y == 85);
-    assert(p[4].x == 10 && p[4].y == 72);
-    assert(p[5].x == 10 && p[5].y == 33);
-    assert(p[1].y - p[0].y >= 13 && p[5].y - p[0].y >= 13);
-    assert(p[3].y - p[2].y >= 13 && p[3].y - p[4].y >= 13);
-    assert(p[2].y < p[3].y && p[4].y < p[3].y);
+    assert(p[0].x == 10 && p[0].y == 20);
+    assert(p[1].x == 12 && p[1].y == 20);
+    assert(p[2].x == 12 && p[2].y == 85);
+    assert(p[3].x == 10 && p[3].y == 85);
+    assert(p[1].x - p[0].x == 2 && p[3].y - p[0].y == 65);
+    assert(p[0].y == p[1].y && p[2].y == p[3].y);
+    assert(p[0].x == p[3].x && p[1].x == p[2].x);
 
-    // Tiny thumbnails still produce bounded, non-inverted geometry.
+    // Tiny thumbnails still produce bounded, non-inverted geometry without
+    // introducing a minimum-height bevel or cropping the supplied height.
     const auto tiny = rarity_strip_geometry(-3, 7, 1, 2).points;
-    assert(tiny[0].y == 7 && tiny[3].y == 10);
-    assert(tiny[1].y == 8 && tiny[4].y == 9);
+    assert(tiny[0].y == 7 && tiny[3].y == 9);
+    assert(tiny[1].y == 7 && tiny[2].y == 9);
+    const auto one = rarity_strip_geometry(4, 8, 0, 0).points;
+    assert(one[0].x == 4 && one[0].y == 8);
+    assert(one[1].x == 5 && one[2].y == 9);
 }

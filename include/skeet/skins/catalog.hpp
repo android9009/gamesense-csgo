@@ -8,6 +8,9 @@ namespace skeet::skins {
 struct CatalogChoice {
     std::uint32_t value;
     std::u16string name;
+    // Agents use an index in value; item_id is the installed schema definition.
+    // It is zero when the schema has no matching item (for example, a legacy model).
+    std::uint32_t item_id = 0;
 };
 // Explicit engine schema/localization boundary: no baked-in replacement catalog.
 class Catalog {

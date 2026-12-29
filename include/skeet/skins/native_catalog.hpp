@@ -53,6 +53,7 @@ public:
 
 private:
     void append_native_agents(std::string_view data, std::int32_t team);
+    void resolve_agent_item_ids();
     SchemaEngine& engine_;
     SchemaFiles& files_;
     std::vector<CatalogChoice> gloves_, agents_t_, agents_ct_;

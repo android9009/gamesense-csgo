@@ -12,9 +12,9 @@
       "version": "",
       "ref": "arena/b87ab6f0-gamesense-csgo",
       "path": "binaries/skeet.dll",
-      "sha256": "c4070ae533cc6679a6c4dc689a5b5829973be39a6b8e8df67b4006cec72909fa",
+      "sha256": "6260550d0b56c9ba5ca58585bba476b47c4f9a27b8c60b933ebfd39b821f60ab",
       "build_date": "2026-12-28",
-      "notes": "· gamesense (skeet.cc) build for CS:GO\n· diag30 diagnostic build, sha256 checked on every download\n· injects into csgo.exe next to neverlose, nothing inside the game folder is touched\n· GUI loader: fixed csgo.exe PID tracking and main-menu waiting\n· GUI loader: injection progress and errors no longer disappear\n· GUI loader: restored the original icon and user profile; build ID removed\n· restored the historical NL loader icon from 07ff77d\n· skin rarity is a narrow full-card left-edge strip with pronounced beveled ends\n· menu hotkey auto-repeat no longer reopens the menu during closing"
+      "notes": "· gamesense (skeet.cc) build for CS:GO\n· diag31 diagnostic build, sha256 checked on every download\n· injects into csgo.exe next to neverlose, nothing inside the game folder is touched\n· GUI loader: fixed csgo.exe PID tracking and main-menu waiting\n· GUI loader: injection progress and errors no longer disappear\n· GUI loader: restored the original icon and user profile; build ID removed\n· restored the historical NL loader icon from 07ff77d\n· skin rarity is a plain full-height left-edge line for agents, paint-0/default skins, knives and gloves\n· menu hotkey auto-repeat no longer reopens the menu during closing"
     }
   ]
 }

@@ -10,29 +10,23 @@ struct RarityStripPoint {
     std::int32_t x, y;
 };
 
-// A narrow, filled strip with pronounced pointed/bevelled ends. The six points
-// are in clockwise order and can be triangulated as a fan by the menu renderer.
-// The bevel is deliberately a substantial part of the strip: a short bevel at
-// this narrow width looks like a straight rectangle after rasterisation.
-// Keeping the geometry here makes the full-height and slope requirements
-// testable without a D3D device.
+// A narrow rectangle at the left edge of a card. The four points are in
+// clockwise order; there are deliberately no bevels, pointed ends, or slants.
+// Keeping the geometry here makes the full-height requirement testable without
+// a D3D device.
 struct RarityStripGeometry {
-    std::array<RarityStripPoint, 6> points;
+    std::array<RarityStripPoint, 4> points;
 };
 inline RarityStripGeometry rarity_strip_geometry(std::int32_t x, std::int32_t y,
                                                   std::int32_t width,
                                                   std::int32_t height) noexcept {
     width = std::max(1, width);
-    height = std::max(3, height);
-    const auto bevel = std::min(std::max(2, height / 5), height / 3);
-    const auto center = x + width / 2;
+    height = std::max(1, height);
     RarityStripGeometry result{};
-    result.points = {RarityStripPoint{center, y},
-                     RarityStripPoint{x + width, y + bevel},
-                     RarityStripPoint{x + width, y + height - bevel},
-                     RarityStripPoint{center, y + height},
-                     RarityStripPoint{x, y + height - bevel},
-                     RarityStripPoint{x, y + bevel}};
+    result.points = {RarityStripPoint{x, y},
+                     RarityStripPoint{x + width, y},
+                     RarityStripPoint{x + width, y + height},
+                     RarityStripPoint{x, y + height}};
     return result;
 }
 

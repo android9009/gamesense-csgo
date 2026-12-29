@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstdint>
@@ -6,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace skeet::skins {
 // Palette metadata describes the schema, not an applied material override.
@@ -29,6 +31,11 @@ struct ImageCatalog {
     // The key is the paint-kit id; the value is its rarity token (common,
     // uncommon, rare, mythical, legendary, ancient, immortal, ...).
     std::map<std::uint32_t, std::string> paint_rarity;
+    // Item rarity is resolved through prefab inheritance as well as direct
+    // item_rarity fields. The by-name form is used for legacy agent entries.
+    std::map<std::uint32_t, std::string> item_rarity;
+    std::map<std::string, std::string> item_rarity_by_name;
+    std::map<std::string, std::uint32_t> item_ids_by_name;
     std::map<std::string, std::string> model_images;
     std::map<std::uint32_t, PaintPalette> palettes;
     // Includes graffiti and other sticker-kit types: classification must be
@@ -74,6 +81,13 @@ inline std::optional<std::array<std::uint8_t, 4>> parse_paint_color(std::string_
     return count >= 3 ? std::optional{result} : std::nullopt;
 }
 namespace detail {
+struct ItemMetadata {
+    std::map<std::uint32_t, std::string> item_names;
+    std::map<std::uint32_t, std::string> item_rarity;
+    std::map<std::uint32_t, std::string> item_prefab;
+    std::map<std::string, std::string> prefab_rarity;
+    std::map<std::string, std::string> prefab_parents;
+};
 struct SchemaScanner {
     std::string_view source;
     std::size_t cursor = 0;
@@ -108,7 +122,8 @@ inline void read_section(SchemaScanner& scanner, std::map<std::uint32_t, std::st
                          std::map<std::uint32_t, PaintPalette>* palettes = nullptr,
                          std::map<std::uint32_t, DecalKit>* decals = nullptr,
                          StickerAttributeIds* attributes = nullptr,
-                         std::map<std::uint32_t, std::string>* rarities = nullptr) {
+                         std::map<std::uint32_t, std::string>* rarities = nullptr,
+                         ItemMetadata* metadata = nullptr, bool named_keys = false) {
     for (;;) {
         const auto key = scanner.next();
         if (key.empty() || key == "}") return;
@@ -122,7 +137,7 @@ inline void read_section(SchemaScanner& scanner, std::map<std::uint32_t, std::st
         std::string_view name, player_model, world_model, image;
         PaintPalette palette;
         std::string_view item_name, sticker_material, patch_material, attribute_class, stored_integer;
-        std::string_view rarity;
+        std::string_view rarity, item_rarity, prefab;
         bool palette_present = false;
         while (depth > 0) {
             const auto token = scanner.next();
@@ -144,6 +159,8 @@ inline void read_section(SchemaScanner& scanner, std::map<std::uint32_t, std::st
                 else if (decals && token == "sticker_material") sticker_material = field;
                 else if (decals && token == "patch_material") patch_material = field;
                 else if (rarities && token == "rarity") rarity = field;
+                else if (metadata && token == "item_rarity") item_rarity = field;
+                else if (metadata && token == "prefab") prefab = field;
                 else if (palettes && token == "style") {
                     std::int32_t style = -1;
                     const auto p = std::from_chars(field.data(), field.data() + field.size(), style);
@@ -156,6 +173,20 @@ inline void read_section(SchemaScanner& scanner, std::map<std::uint32_t, std::st
                     palette.colors[index] = parse_paint_color(field);
                     palette_present = true;
                 }
+            }
+        }
+        if (metadata) {
+            if (named_keys) {
+                if (!item_rarity.empty())
+                    metadata->prefab_rarity.insert_or_assign(std::string(key), std::string(item_rarity));
+                if (!prefab.empty())
+                    metadata->prefab_parents.insert_or_assign(std::string(key), std::string(prefab));
+            } else if (valid_id) {
+                if (!name.empty()) metadata->item_names.insert_or_assign(id, std::string(name));
+                if (!item_rarity.empty())
+                    metadata->item_rarity.insert_or_assign(id, std::string(item_rarity));
+                if (!prefab.empty())
+                    metadata->item_prefab.insert_or_assign(id, std::string(prefab));
             }
         }
         if (valid_id && valid_image_name(name)) out.insert_or_assign(id, std::string(name));
@@ -194,9 +225,44 @@ inline void read_section(SchemaScanner& scanner, std::map<std::uint32_t, std::st
     }
 }
 }
+inline std::vector<std::string_view> schema_words(std::string_view text) {
+    std::vector<std::string_view> result;
+    while (!text.empty()) {
+        while (!text.empty() && static_cast<unsigned char>(text.front()) <= ' ') text.remove_prefix(1);
+        if (text.empty()) break;
+        std::size_t length = 0;
+        while (length < text.size() && static_cast<unsigned char>(text[length]) > ' ') ++length;
+        result.push_back(text.substr(0, length));
+        text.remove_prefix(length);
+    }
+    return result;
+}
+
+inline std::string resolve_prefab_rarity(
+    std::string_view name, const detail::ItemMetadata& metadata,
+    std::map<std::string, std::string>& resolved, std::vector<std::string>& active) {
+    const std::string key(name);
+    if (const auto found = resolved.find(key); found != resolved.end()) return found->second;
+    if (std::find(active.begin(), active.end(), key) != active.end()) return {};
+    if (const auto direct = metadata.prefab_rarity.find(key); direct != metadata.prefab_rarity.end())
+        return direct->second;
+    active.push_back(key);
+    std::string result;
+    if (const auto parents = metadata.prefab_parents.find(key); parents != metadata.prefab_parents.end()) {
+        for (const auto parent : schema_words(parents->second)) {
+            result = resolve_prefab_rarity(parent, metadata, resolved, active);
+            if (!result.empty()) break;
+        }
+    }
+    active.pop_back();
+    resolved.insert_or_assign(key, result);
+    return result;
+}
+
 inline ImageCatalog parse_image_catalog(std::string_view schema) {
     ImageCatalog result;
     detail::SchemaScanner scanner{schema};
+    detail::ItemMetadata metadata;
     std::map<std::string, std::string> rarity_by_name;
     const auto valid_rarity = [](std::string_view value) {
         if (value.empty() || value.size() > 64) return false;
@@ -228,20 +294,59 @@ inline ImageCatalog parse_image_catalog(std::string_view schema) {
             }
             continue;
         }
-        if (token != "items" && token != "paint_kits" && token != "sticker_kits" && token != "attributes") continue;
+        if (token != "items" && token != "prefabs" && token != "paint_kits" &&
+            token != "sticker_kits" && token != "attributes") continue;
         if (scanner.next() != "{") continue;
         // Decals use their own ID namespace, never insert them into paints.
         std::map<std::uint32_t, std::string> unused;
-        detail::read_section(scanner, token == "items" ? result.items : token == "paint_kits" ? result.paints : unused,
-                             token == "items" ? &result.model_images : nullptr,
+        const bool is_items = token == "items";
+        const bool is_prefabs = token == "prefabs";
+        detail::read_section(scanner, is_items ? result.items : is_prefabs ? unused :
+                             token == "paint_kits" ? result.paints : unused,
+                             is_items ? &result.model_images : nullptr,
                              token == "paint_kits" ? &result.palettes : nullptr,
                              token == "sticker_kits" ? &result.decals : nullptr,
                              token == "attributes" ? &result.sticker_attributes : nullptr,
-                             token == "paint_kits" ? &result.paint_rarity : nullptr);
+                             token == "paint_kits" ? &result.paint_rarity : nullptr,
+                             is_items || is_prefabs ? &metadata : nullptr, is_prefabs);
     }
     for (const auto& [id, name] : result.paints) {
         const auto found = rarity_by_name.find(name);
         if (found != rarity_by_name.end()) result.paint_rarity.insert_or_assign(id, found->second);
+    }
+
+    // Items can inherit item_rarity from one or more prefabs. Resolve after
+    // the complete file is read because prefab and item sections may be repeated.
+    std::map<std::string, std::string> prefab_cache;
+    std::map<std::uint32_t, std::string> item_cache;
+    auto item_rarity = [&](std::uint32_t id) -> std::string {
+        if (const auto cached = item_cache.find(id); cached != item_cache.end()) return cached->second;
+        std::string value;
+        if (const auto direct = metadata.item_rarity.find(id); direct != metadata.item_rarity.end()) {
+            value = direct->second;
+        } else if (const auto prefab = metadata.item_prefab.find(id); prefab != metadata.item_prefab.end()) {
+            std::vector<std::string> active;
+            for (const auto parent : schema_words(prefab->second)) {
+                value = resolve_prefab_rarity(parent, metadata, prefab_cache, active);
+                if (!value.empty()) break;
+            }
+        }
+        item_cache.insert_or_assign(id, value);
+        return value;
+    };
+    for (const auto& [id, name] : metadata.item_names) {
+        result.item_ids_by_name.insert_or_assign(name, id);
+        const auto rarity = item_rarity(id);
+        if (rarity.empty()) continue;
+        result.item_rarity.insert_or_assign(id, rarity);
+        result.item_rarity_by_name.insert_or_assign(name, rarity);
+    }
+    // Keep direct-rarity items even in a malformed/partial schema without a name.
+    for (const auto& [id, direct] : metadata.item_rarity) {
+        if (result.item_rarity.find(id) == result.item_rarity.end()) {
+            const auto rarity = item_rarity(id);
+            if (!rarity.empty()) result.item_rarity.insert_or_assign(id, rarity);
+        }
     }
     return result;
 }
