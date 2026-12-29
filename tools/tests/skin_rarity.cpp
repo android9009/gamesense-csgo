@@ -11,6 +11,8 @@ int main() {
         "items_game" {
           "paint_kits_rarity" {
             "cu_fire_serpent" "ancient"
+            "sporty_light_blue" "ancient"
+            "sporty_military" "rare"
             "182" "common"
           }
           "prefabs" {
@@ -19,12 +21,14 @@ int main() {
             "melee_unusual" { "prefab" "melee" "item_rarity" "ancient" }
             "wearable" { "item_rarity" "common" }
             "hands" { "prefab" "wearable" }
+            "hands_paintable" { "prefab" "hands" }
             "customplayer" { "prefab" "wearable" }
           }
           "items" {
             "42" { "name" "weapon_knife" "prefab" "melee" }
             "500" { "name" "weapon_bayonet" "prefab" "melee_unusual" }
             "5028" { "name" "t_gloves" "prefab" "hands" }
+            "5030" { "name" "sporty_gloves" "prefab" "hands_paintable" }
             "5038" { "name" "customplayer_tm_anarchist" "prefab" "customplayer" "item_rarity" "common" }
             "5039" { "name" "customplayer_tm_legend" "prefab" "customplayer" "item_rarity" "legendary" }
           }
@@ -32,6 +36,8 @@ int main() {
             "0" { "name" "default" }
             "180" { "name" "cu_fire_serpent" }
             "181" { "name" "cu_next" "rarity" "legendary" }
+            "10018" { "name" "sporty_light_blue" }
+            "10019" { "name" "sporty_military" }
           }
         }
     )schema");
@@ -43,6 +49,14 @@ int main() {
     assert(data.item_rarity.at(42) == "common");
     assert(data.item_rarity.at(500) == "ancient");
     assert(data.item_rarity.at(5028) == "common");
+    // The paintable glove prefab still inherits common, but its visible
+    // finishes carry the actual rarity used by the card.
+    assert(data.item_rarity.at(5030) == "common");
+    const std::array<std::uint16_t, 2> glove_finishes{10018, 10019};
+    assert(glove_finish_rarity(data, -1, glove_finishes).value() == "ancient");
+    assert(glove_finish_rarity(data, 0, glove_finishes).value() == "ancient");
+    assert(glove_finish_rarity(data, 10019, glove_finishes).value() == "rare");
+    assert(!glove_finish_rarity(data, -1, std::span<const std::uint16_t>{}));
     assert(data.item_rarity.at(5038) == "common");
     assert(data.item_rarity.at(5039) == "legendary");
     assert(data.item_rarity_by_name.at("weapon_knife") == "common");

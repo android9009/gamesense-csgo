@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -43,6 +44,28 @@ struct ImageCatalog {
     std::map<std::uint32_t, DecalKit> decals;
     StickerAttributeIds sticker_attributes;
 };
+
+// Paintable gloves inherit the common rarity of their base hands prefab.
+// Their visible finish is the rare-special-item instead: use the selected
+// paint kit when there is one, or the first available finish for a model
+// card. An empty finish list deliberately leaves the base item fallback intact.
+inline std::optional<std::string> glove_finish_rarity(
+    const ImageCatalog& catalog, int paint, std::span<const std::uint16_t> finishes) {
+    if (paint >= 0) {
+        if (const auto found = catalog.paint_rarity.find(std::uint32_t(paint));
+            found != catalog.paint_rarity.end())
+            return found->second;
+        if (paint > 0) return std::nullopt;
+    }
+    for (const auto finish : finishes) {
+        if (finish == 0) continue;
+        if (const auto found = catalog.paint_rarity.find(finish);
+            found != catalog.paint_rarity.end())
+            return found->second;
+    }
+    return std::nullopt;
+}
+
 inline bool valid_image_name(std::string_view name) noexcept {
     if (name.empty() || name.size() > 128) return false;
     for (char c : name)

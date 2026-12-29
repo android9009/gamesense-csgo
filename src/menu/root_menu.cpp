@@ -1621,18 +1621,32 @@ struct SkinWeaponBrowser final : Widget {
         if (!catalog.available()) return u"Unknown skin";
         return catalog.paintkit_name(std::uint32_t(paint)).value_or(u"Unknown skin");
     }
-    std::uint32_t rarity_for_card(int item, int paint) const {
+    std::uint32_t rarity_for_card(int item, int paint, int icon_finish = -1) const {
         const auto& schema = catalog.image_catalog();
         const bool agent = skins::browser_is_agent(item);
         const bool mask = skins::browser_is_mask(item);
+        const bool glove = !agent && !mask && is_glove(item);
+        // draw_image reports the actual painted PNG used for a glove card.
+        // -2 marks its base-image fallback; for a model card, -1 means that
+        // no painted finish was selected.
+        const int finish = glove && paint < 0 ? icon_finish : paint;
+        const bool base_glove_image = glove && icon_finish == -2;
+        // A glove's visible finish, not the common rarity inherited from its
+        // hands prefab, describes the painted card. With no loaded icon, use
+        // the available finish metadata instead of the base item rarity.
+        if (!base_glove_image && glove) {
+            if (const auto rarity = skins::glove_finish_rarity(
+                    schema, finish, catalog.paintkits(std::uint16_t(item))))
+                return skins::paint_rarity_color(*rarity);
+        }
         // Paint zero is the schema's default finish, not a reason to discard
         // the item's rarity. The -1 model cards are limited to the requested
         // knife/glove categories; other category cards keep their old behavior.
-        if (!agent && !mask && paint >= 0) {
-            const auto found = schema.paint_rarity.find(std::uint32_t(paint));
+        if (!base_glove_image && !agent && !mask && finish >= 0) {
+            const auto found = schema.paint_rarity.find(std::uint32_t(finish));
             if (found != schema.paint_rarity.end()) return skins::paint_rarity_color(found->second);
         }
-        if (paint > 0) return 0;
+        if (paint > 0 || (glove && paint < 0 && icon_finish > 0)) return 0;
         const bool default_finish = paint == 0 && !mask;
         const bool model_fallback = paint < 0 && !mask &&
             (agent || item >= 500 || item == 42 || item == 59 || is_glove(item));
@@ -1831,7 +1845,7 @@ struct SkinWeaponBrowser final : Widget {
         return true;
     }
     void draw_image(RenderQueue& q, int x, int y, int width, int height, int item, int paint,
-                    bool& budget) const {
+                    bool& budget, int* icon_finish = nullptr) const {
         if (skins::browser_is_agent(item)) {
             const auto team = skins::browser_agent_team(item);
             const auto index = skins::browser_agent_index(item);
@@ -1859,7 +1873,7 @@ struct SkinWeaponBrowser final : Widget {
         auto item_name = paths.items.find(std::uint32_t(item));
         if (item_name == paths.items.end()) return;
         CachedIcon image;
-        bool loaded = false;
+        bool loaded = false, base_image = false;
         // The game has painted glove PNGs but often no base image for the
         // model. Use an actual finish from this glove as its category image.
         if (paint < 0 && is_glove(item)) {
@@ -1868,7 +1882,9 @@ struct SkinWeaponBrowser final : Widget {
                 auto name = paths.paints.find(kit);
                 if (name == paths.paints.end()) continue;
                 if (icons.load_skin_image(skins::finish_image_path(item_name->second, name->second), budget, image)) {
-                    loaded = true; break;
+                    loaded = true;
+                    if (icon_finish) *icon_finish = kit;
+                    break;
                 }
                 if (++tried == 4) break;
             }
@@ -1883,7 +1899,13 @@ struct SkinWeaponBrowser final : Widget {
                 }
             }
         }
-        if (!loaded) loaded = icons.load_skin_image(skins::base_image_path(item_name->second), budget, image);
+        if (!loaded) {
+            loaded = icons.load_skin_image(skins::base_image_path(item_name->second), budget, image);
+            base_image = loaded;
+        }
+        // A base PNG is not a painted finish; do not borrow a rare finish's
+        // color when the card actually fell back to the base image.
+        if (base_image && is_glove(item) && icon_finish) *icon_finish = -2;
         if (!loaded || image.width <= 0 || image.height <= 0) return;
         const auto s = std::min(float(std::max(1,width))/float(image.width), float(std::max(1,height))/float(image.height));
         const int w = int(image.width*s), h = int(image.height*s);
@@ -1942,19 +1964,21 @@ struct SkinWeaponBrowser final : Widget {
             q.rectangle_outline({x+left,cy,cw,ch,paint >= 0 && draft.definition==item && draft.paint==paint ? accent : 0xff343434},1);
             const auto equipped = paint < 0 && !is_glove(item) ? menu.equipped_browser_weapon(item, selected_side) : std::nullopt;
             const int displayed_paint = equipped ? equipped->paint : paint;
-            const auto rarity = rarity_for_card(item, displayed_paint);
+            int icon_finish = displayed_paint;
             const int image_x=x+left+px(4), image_y=cy+px(3);
             const int image_width=cw-px(8), image_height=px(65);
+            draw_image(q,image_x,image_y,image_width,image_height,item,displayed_paint,budget,&icon_finish);
+            const auto rarity = rarity_for_card(item, displayed_paint, icon_finish);
             if (rarity) {
                 // Only the left edge of the whole card: a plain rectangle with
                 // the card's full height, never a bevel or a horizontal band.
+                // It remains outside the image rectangle, which starts at +4.
                 const auto strip=skins::rarity_strip_geometry(
                     x+left+px(1),cy,px(2),ch);
                 const auto& points=strip.points;
                 q.rectangle({points[0].x,points[0].y,points[1].x-points[0].x,
                              points[3].y-points[0].y,rarity});
             }
-            draw_image(q,image_x,image_y,image_width,image_height,item,displayed_paint,budget);
             const bool direct = skins::browser_is_agent(item) || skins::browser_is_mask(item);
             const auto title=paint>=0 && !direct ? paint_name(paint) : item_name(item);
             q.text(x+left+px(5),cy+ch-px(28),0xffdddddd,0,std::max(0,cw-px(10)),title);
