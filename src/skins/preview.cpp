@@ -203,6 +203,7 @@ struct State {
     bool flip_pitch = false;
     bool materials_logged = false;
     bool texture_logged = false;
+    int render_frames = 0;
     bool tick_started = false;
     std::chrono::steady_clock::time_point last_tick{};
 };
@@ -773,6 +774,7 @@ bool rebuild(State& s, std::int32_t def, std::int32_t paint, float wear, std::in
 }
 
 bool render_frame(State& s) {
+    ++s.render_frames;
     if (!ensure_render_target(s))
         return false;
     if (!s.cubemap)
@@ -786,7 +788,8 @@ bool render_frame(State& s) {
     engine::invoke<void>(ctx, 4, s.render_target);
     if (s.cubemap)
         engine::invoke<void>(ctx, 3, s.cubemap); // BindLocalCubemap
-    engine::invoke<void>(ctx, 156, Vec3{});      // SetLightingOrigin(world origin)
+    const Vec3 lighting_origin{};
+    engine::invoke<void>(ctx, 156, &lighting_origin); // SetLightingOrigin(world origin)
     engine::invoke<void>(ctx, 124, 10, 0);       // SetIntRenderingParameter
     const float dist = std::max(8.f, s.radius * 3.4f);
     ViewSetup view{};
@@ -805,8 +808,14 @@ bool render_frame(State& s) {
     view.aspect = float(kRtWidth) / float(kRtHeight);
     view.bloom_tonemap = true;
     FrustumArg frustum{};
-    // IVRenderView::Push3DView(ctx, view, CLEAR_COLOR|DEPTH|STENCIL, target, frustum)
-    engine::invoke<void>(s.render_view, 49, ctx, view, 0x23, s.render_target, frustum);
+    // IVRenderView::Push3DView(ctx, setup&, flags, target, frustum&): the
+    // MSVC callee takes addresses; by-value structs would arrive as raw
+    // stack bytes and be misread as pointers (diag17 driver crash).
+    engine::invoke<void>(s.render_view, 49, ctx, &view, 0x23, s.render_target, &frustum);
+    if (s.render_frames <= 2)
+        engine::debug_log_line("preview: frame %d push3d ok fov=%.1f origin=%.1f/%.1f/%.1f",
+                               s.render_frames, view.fov, view.origin.x, view.origin.y,
+                               view.origin.z);
     engine::invoke<void>(ctx, 77, 0, 0, 0, 0);       // ClearColor4ub
     engine::invoke<void>(ctx, 10, true, true, true); // ClearBuffers
     static constexpr float kAmbient[24] = {
@@ -837,8 +846,10 @@ bool render_frame(State& s) {
     for (int i = 0; i < 3; ++i)
         matrix[i][3] = -(rot[i][0] * c[0] + rot[i][1] * c[1] + rot[i][2] * c[2]);
     engine::invoke<void>(s.merged, 0, matrix); // C_MergedMDL::Draw
+    if (s.render_frames <= 2)
+        engine::debug_log_line("preview: frame %d draw ok", s.render_frames);
     engine::invoke<void>(s.model_render, 24, false);
-    engine::invoke<void>(s.render_view, 51, ctx, frustum); // PopView
+    engine::invoke<void>(s.render_view, 51, ctx, &frustum); // PopView
     if (s.cubemap)
         engine::invoke<void>(ctx, 3, (void*)nullptr);
     engine::invoke<void>(ctx, 118); // PopRenderTargetAndViewport
