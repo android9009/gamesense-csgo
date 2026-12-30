@@ -11,6 +11,7 @@ class TargetTraceEntities;
 }
 
 namespace skeet::rage {
+struct CompleteSpread;
 // Летальный урон: требуемый минимум не может быть больше здоровья цели.
 // По цели с 72 HP и Minimum damage = 100 корпус/ноги убивают с одного
 // попадания, поэтому порог опускается до её здоровья — иначе скан оставляет
@@ -63,7 +64,7 @@ struct ScanContext {
     std::int32_t accuracy_percent; //configuration+2C
     std::uint32_t& configuration_flags; //configuration+178
     std::span<std::uint32_t, 2> target_mask; //configuration+1AC
-    const std::array<RageSpreadSample, 32>& samples;
+    const std::array<RageSpreadSample, 256>& samples;
     ScanModelOffsets model_offsets;
     RageTrigonometry trigonometry;
     RageBoxClipper box_clipper;
@@ -76,6 +77,7 @@ struct ScanContext {
     // The43470404 rejection predicate is recovered source, per-call storage.
     void* const* trace_filter_vtable;
     const anti_aim::TargetTraceEntities& trace_entities;
+    const CompleteSpread* complete = nullptr; //fix73: per-pellet rays (compensated)
 };
 struct ScanRequest {
     void* target_player;

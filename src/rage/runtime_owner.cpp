@@ -306,7 +306,7 @@ struct RuntimeOwner::Data::Frame {
     PreambleBindings preamble;
     TargetPreparationBindings target_preparation;
     RecordCandidateBindings candidates;
-    std::array<RageSpreadSample, 32> samples;
+    std::array<RageSpreadSample, 256> samples;
     ScanContext scanner;
     BodyAimProbeContext body_probe;
     TargetPredictionBindings prediction;
@@ -538,7 +538,8 @@ RuntimeOwner::Data::Frame::Frame(Data& d, client::CommandFrame& frame, void* pla
               {d.engine.variables.at(0x43467C3Cu), d.engine.variables.at(0x43467084u),
                d.engine.variables.at(0x43468C90u), d.history.teammates_are_enemies()},
               d.storage.data().native_cell<void**>(0x43475B90u),
-              trace_entities},
+              trace_entities,
+              &d.state_.spread.complete_compensated},
       body_probe{d.scene.queries().movement(),
                  scanner.ballistics,
                  scanner.source,

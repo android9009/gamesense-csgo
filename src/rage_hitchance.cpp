@@ -23,15 +23,12 @@ RageRay sample_ray(const RageHitchanceInput& input, const RageSpreadSample& samp
 }
 }
 
-RageHitchance evaluate_rage_hitchance(const RageHitchanceInput& input,
-                                      const std::array<RageSpreadSample, 32>& samples,
-                                      const RageBoxClipper& box_clipper) {
+bool rage_sample_hits(const RageHitchanceInput& input, const RageSpreadSample& sample,
+                      const RageBoxClipper& box_clipper) {
     constexpr std::array<std::uint32_t, 15> hitbox_order{0,  2, 3, 4, 6,  15, 16, 17,
                                                          18, 7, 8, 9, 10, 11, 12};
     constexpr std::array<std::uint32_t, 16> hitgroup_rank{5, 0, 2, 1, 4, 4, 6, 6,
                                                           3, 5, 5, 5, 5, 5, 5, 5};
-    std::uint32_t hits = 0;
-    for (const auto& sample : samples) {
         const auto ray = sample_ray(input, sample);
         RageTrace trace;
         float nearest_fraction = 1.0f;
@@ -55,15 +52,23 @@ RageHitchance evaluate_rage_hitchance(const RageHitchanceInput& input,
                 break;
             rank_limit = 2;
         }
-        if (!selected)
-            continue;
-        const auto group = selected->hitgroup;
-        if (input.record_count <= 1 && input.preferred_hitgroup != group &&
-            !(rage_detail::hitgroup_multipliers[std::uint32_t(group) & 15U] >=
-              input.minimum_hitgroup_multiplier))
-            continue;
-        ++hits;
-    }
-    return {hits, float(hits) * 0.03125f};
+    if (!selected)
+        return false;
+    const auto group = selected->hitgroup;
+    if (input.record_count <= 1 && input.preferred_hitgroup != group &&
+        !(rage_detail::hitgroup_multipliers[std::uint32_t(group) & 15U] >=
+          input.minimum_hitgroup_multiplier))
+        return false;
+    return true;
+}
+
+RageHitchance evaluate_rage_hitchance(const RageHitchanceInput& input,
+                                      const std::array<RageSpreadSample, 256>& samples,
+                                      const RageBoxClipper& box_clipper) {
+    std::uint32_t hits = 0;
+    for (const auto& sample : samples)
+        if (rage_sample_hits(input, sample, box_clipper))
+            ++hits;
+    return {hits, float(hits) * 0.00390625f};
 }
 } // namespace skeet

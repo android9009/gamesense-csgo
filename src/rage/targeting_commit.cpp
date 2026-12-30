@@ -162,11 +162,14 @@ plan_final_hitchance(bool safe, float minimum_chance, std::uint32_t context_flag
                      std::uint32_t entity_index,
                      const std::array<std::uint32_t, 2>& previous_targets) noexcept {
     const auto index = entity_index & 63U;
-    const auto samples =
-        (context_flags & 8U) || (previous_targets[index >> 5] & (1U << (index & 31U))) ? 32U : 64U;
+    // fix73: all 256 engine seeds for every final evaluation (was 32/64).
+    (void)index;
+    (void)context_flags;
+    (void)previous_targets;
+    const auto samples = 256U;
     const auto total = std::int32_t(samples * (safe ? 3U : 1U));
     const auto required = _mm_cvtss_si32(_mm_set_ss(float(total) * minimum_chance));
-    return {samples, 128U / samples,
+    return {samples, 256U / samples,
             rage_detail::signed_word(std::uint32_t(total) - std::uint32_t(required) + 2U)};
 }
 
@@ -180,30 +183,41 @@ RageSpreadBasis final_target_spread_basis(const RageVector& point,
 }
 
 void evaluate_final_hitchance_sample(BallisticEngine& engine, const FinalHitchanceSample& input,
-                                     RageSpreadSample sample, std::int32_t failure_budget,
-                                     FinalHitchanceVotes& votes) {
+                                     std::span<const RageSpreadSample> rays,
+                                     std::int32_t failure_budget, FinalHitchanceVotes& votes) {
     if (votes.stopped.load(std::memory_order_relaxed))
         return;
     auto query =
         prepare_target_bullet(input.weapon, input.weapon_item_offset, input.allow_penetration);
-    RageVector direction;
-    for (std::size_t i = 0; i != 3; ++i)
-        direction[i] = (sample.first * input.basis.first[i] + input.basis.center[i]) +
-                       sample.second * input.basis.second[i];
-    const auto inverse = 1.0f / (length(direction) + 0x1p-23f);
-    for (auto& value : direction)
-        value *= inverse;
-    const auto delta = subtract(input.point, input.origin);
-    const auto projection =
-        (delta[1] * direction[1] + delta[0] * direction[0]) + delta[2] * direction[2];
-    float distance;
-    if (projection < 0.0f || projection > query.range + 40.0f)
-        distance = 3.4028234663852886e38f;
-    else
-        distance = length(subtract(input.point, advance(input.origin, direction, projection)));
+    // fix73: with real per-pellet rays the seed damage is the pellet sum;
+    // the legacy averaged sample still scales by the bullet pellet count.
+    const bool per_pellet = input.complete && input.complete->valid;
+    const auto ray_direction = [&input](const RageSpreadSample& sample) {
+        RageVector direction;
+        for (std::size_t i = 0; i != 3; ++i)
+            direction[i] = (sample.first * input.basis.first[i] + input.basis.center[i]) +
+                           sample.second * input.basis.second[i];
+        const auto inverse = 1.0f / (length(direction) + 0x1p-23f);
+        for (auto& value : direction)
+            value *= inverse;
+        return direction;
+    };
+    const auto ray_distance = [&input, &query](const RageVector& direction) {
+        const auto delta = subtract(input.point, input.origin);
+        const auto projection =
+            (delta[1] * direction[1] + delta[0] * direction[0]) + delta[2] * direction[2];
+        if (projection < 0.0f || projection > query.range + 40.0f)
+            return 3.4028234663852886e38f;
+        return length(subtract(input.point, advance(input.origin, direction, projection)));
+    };
     std::uint32_t successes = 0;
-    if (60.0f > distance) {
-        if (!input.safe) {
+    if (!input.safe) {
+        std::uint32_t total = 0;
+        bool damaged = false;
+        for (const auto& sample : rays) {
+            const auto direction = ray_direction(sample);
+            if (!(60.0f > ray_distance(direction)))
+                continue;
             auto filter = input.direction_filter;
             filter.preferred_entity = input.target;
             filter.mask = filter.exit_mask = 0x4600400bU;
@@ -213,20 +227,32 @@ void evaluate_final_hitchance_sample(BallisticEngine& engine, const FinalHitchan
                                           *input.live_bindings, engine, input, direction, query)
                                     : trace_target_direction(engine, input.source, input.origin,
                                                              direction, filter, query);
-            const auto total = std::uint32_t(damage) * query.reserved;
-            if (damage > 0 && std::bit_cast<std::int32_t>(total) >= input.minimum_damage)
-                successes = 1;
-        } else {
-            const RageRay ray{input.origin,
-                              {direction[0] * query.range, direction[1] * query.range,
-                               direction[2] * query.range}};
-            for (const auto& hitboxes : input.hypotheses) {
-                bool hit = false;
+            if (damage > 0) {
+                damaged = true;
+                total += std::uint32_t(damage);
+            }
+        }
+        if (damaged && std::bit_cast<std::int32_t>(per_pellet ? total : total * query.reserved) >=
+                           input.minimum_damage)
+            successes = 1;
+    } else {
+        RageVector projected_direction{};
+        for (const auto& hitboxes : input.hypotheses) {
+            bool hit = false;
+            for (const auto& sample : rays) {
+                const auto direction = ray_direction(sample);
+                if (!(60.0f > ray_distance(direction)))
+                    continue;
+                bool ray_hit = false;
                 if (input.hitgroup == 1) {
+                    const RageRay ray{input.origin,
+                                      {direction[0] * query.range, direction[1] * query.range,
+                                       direction[2] * query.range}};
                     RageTrace trace;
+                    trace.fraction = 1.0f;
                     if (input.box_clipper.clip(input.box_clipper.context, ray, hitboxes.front(),
                                                trace) >= 0) {
-                        hit = true;
+                        ray_hit = true;
                         const auto head_fraction = trace.fraction;
                         for (const auto& hitbox : hitboxes) {
                             if (!(hitbox.capsule.radius > 0.0f) ||
@@ -236,7 +262,7 @@ void evaluate_final_hitchance_sample(BallisticEngine& engine, const FinalHitchan
                             if (input.box_clipper.clip(input.box_clipper.context, ray, hitbox,
                                                        trace) >= 0 &&
                                 trace.fraction < head_fraction) {
-                                hit = false;
+                                ray_hit = false;
                                 break;
                             }
                         }
@@ -247,37 +273,41 @@ void evaluate_final_hitchance_sample(BallisticEngine& engine, const FinalHitchan
                     for (const auto& hitbox : hitboxes) {
                         if (!(hitbox.capsule.radius > 0.0f) ||
                             !(input.minimum_hitgroup_multiplier <=
-                              rage_detail::hitgroup_multipliers[std::uint32_t(hitbox.hitgroup) &
-                                                                15U]))
+                              rage_detail::hitgroup_multipliers[std::uint32_t(hitbox.hitgroup) & 15U]))
                             continue;
                         if (hitbox.capsule.radius >=
-                            rage_segment_distance({hitbox.capsule.first, hitbox.capsule.second},
-                                                  shot)) {
-                            hit = true;
+                            rage_segment_distance({hitbox.capsule.first, hitbox.capsule.second}, shot)) {
+                            ray_hit = true;
                             break;
                         }
                     }
                 }
-                if (hit)
-                    ++successes;
+                if (ray_hit) {
+                    hit = true;
+                    projected_direction = direction;
+                    break;
+                }
             }
-            if (successes) {
-                auto filter = input.projected_filter;
-                filter.mask = filter.exit_mask = 0x600400bU;
-                filter.minimum_damage = 1.0f;
-                const auto projected =
-                    (input.point_delta[1] * direction[1] + input.point_delta[0] * direction[0]) +
-                    input.point_delta[2] * direction[2];
-                const auto point = advance(input.origin, direction, projected);
-                const auto damage = input.live_bindings
-                                        ? final_target_detail::trace_projected(
-                                              *input.live_bindings, engine, input, point, query)
-                                        : trace_ballistic_bullet(engine, input.source, input.origin,
-                                                                 point, filter, query);
-                const auto scaled = _mm_cvttss_si32(_mm_set_ss(input.base_damage * query.damage));
-                if (damage <= 0 || scaled < input.minimum_damage)
-                    successes = 0;
-            }
+            if (hit)
+                ++successes;
+        }
+        if (successes) {
+            auto filter = input.projected_filter;
+            filter.mask = filter.exit_mask = 0x600400bU;
+            filter.minimum_damage = 1.0f;
+            const auto projected =
+                (input.point_delta[1] * projected_direction[1] +
+                 input.point_delta[0] * projected_direction[0]) +
+                input.point_delta[2] * projected_direction[2];
+            const auto point = advance(input.origin, projected_direction, projected);
+            const auto damage = input.live_bindings
+                                    ? final_target_detail::trace_projected(
+                                          *input.live_bindings, engine, input, point, query)
+                                    : trace_ballistic_bullet(engine, input.source, input.origin,
+                                                             point, filter, query);
+            const auto scaled = _mm_cvttss_si32(_mm_set_ss(input.base_damage * query.damage));
+            if (damage <= 0 || scaled < input.minimum_damage)
+                successes = 0;
         }
     }
     const auto increment = successes | ((input.safe ? 3U : 1U) << 16);
@@ -286,7 +316,6 @@ void evaluate_final_hitchance_sample(BallisticEngine& engine, const FinalHitchan
     if (failures - std::int32_t(packed & 0xffffU) > failure_budget)
         votes.stopped.exchange(1, std::memory_order_relaxed);
 }
-
 RageHitchance final_hitchance_fraction(const FinalHitchanceVotes& votes,
                                        std::int32_t failure_budget) noexcept {
     const auto packed = votes.packed.load(std::memory_order_relaxed);
@@ -302,12 +331,19 @@ RageHitchance final_hitchance_fraction(const FinalHitchanceVotes& votes,
 
 RageHitchance evaluate_final_hitchance_inline(BallisticEngine& engine,
                                               const FinalHitchanceSample& input,
-                                              std::span<const RageSpreadSample, 128> samples,
+                                              std::span<const RageSpreadSample, 256> samples,
                                               const FinalHitchancePlan& plan) {
     FinalHitchanceVotes votes;
+    const bool per_pellet = input.complete && input.complete->valid && input.complete->pellets > 1;
+    const auto seed_rays = [&input, &samples, &plan, per_pellet](std::size_t i) {
+        const auto seed = i * plan.sample_stride;
+        return per_pellet
+                   ? std::span<const RageSpreadSample>(input.complete->rays[seed].data(),
+                                                       input.complete->pellets)
+                   : std::span<const RageSpreadSample>(&samples[seed], 1);
+    };
     for (std::size_t i = 0; i != plan.samples; ++i)
-        evaluate_final_hitchance_sample(engine, input, samples[i * plan.sample_stride],
-                                        plan.failure_budget, votes);
+        evaluate_final_hitchance_sample(engine, input, seed_rays(i), plan.failure_budget, votes);
     return final_hitchance_fraction(votes, plan.failure_budget);
 }
 
@@ -315,7 +351,7 @@ namespace {
 struct FinalWork {
     BallisticEngine* engine;
     const FinalHitchanceSample* input;
-    RageSpreadSample sample;
+    std::span<const RageSpreadSample> rays;
     std::int32_t budget;
     FinalHitchanceVotes* votes;
 };
@@ -332,21 +368,29 @@ void __fastcall final_sample_job(void* raw) {
 void final_sample_job(void* raw) {
 #endif
     const auto& work = *static_cast<FinalJobItem*>(raw)->work;
-    evaluate_final_hitchance_sample(*work.engine, *work.input, work.sample, work.budget,
+    evaluate_final_hitchance_sample(*work.engine, *work.input, work.rays, work.budget,
                                     *work.votes);
 }
 }
 
 RageHitchance evaluate_final_hitchance_parallel(BallisticEngine& engine,
                                                 const FinalHitchanceSample& input,
-                                                std::span<const RageSpreadSample, 128> samples,
+                                                std::span<const RageSpreadSample, 256> samples,
                                                 const FinalHitchancePlan& plan,
                                                 engine::JobDispatcher& jobs) {
     FinalHitchanceVotes votes;
-    std::array<FinalWork, 64> work;
-    std::array<FinalJobItem, 64> items;
+    std::array<FinalWork, 256> work;
+    std::array<FinalJobItem, 256> items;
+    const bool per_pellet = input.complete && input.complete->valid && input.complete->pellets > 1;
+    const auto seed_rays = [&input, &samples, &plan, per_pellet](std::size_t i) {
+        const auto seed = i * plan.sample_stride;
+        return per_pellet
+                   ? std::span<const RageSpreadSample>(input.complete->rays[seed].data(),
+                                                       input.complete->pellets)
+                   : std::span<const RageSpreadSample>(&samples[seed], 1);
+    };
     for (std::size_t i = 0; i != plan.samples; ++i) {
-        work[i] = {&engine, &input, samples[i * plan.sample_stride], plan.failure_budget, &votes};
+        work[i] = {&engine, &input, seed_rays(i), plan.failure_budget, &votes};
         items[i].work = &work[i];
     }
     auto task = jobs.create_eight(final_sample_job);
@@ -505,9 +549,13 @@ bool evaluate_target_hitchance_impl(FinalHitchanceContext& context,
     }
     const auto hitgroup = producer ? read<std::int32_t>(producer->selected_descriptor, 4)
                                    : candidate.primary.hitgroup;
-    if (producer)
-        context.samples = (context.context_flags & 8U) ? producer->state.spread.compensated
-                                                       : producer->state.spread.primary;
+    if (producer) {
+        const bool compensated = (context.context_flags & 8U) != 0;
+        context.samples = compensated ? producer->state.spread.compensated
+                                      : producer->state.spread.primary;
+        context.complete = compensated ? &producer->state.spread.complete_compensated
+                                       : &producer->state.spread.complete_primary;
+    }
     FinalHitchanceSample input{context.weapon,
                                context.weapon_item_offset,
                                context.allow_penetration,
@@ -526,7 +574,8 @@ bool evaluate_target_hitchance_impl(FinalHitchanceContext& context,
                                context.box_clipper,
                                context.direction_filter,
                                context.projected_filter,
-                               producer ? &producer->bindings : nullptr};
+                               producer ? &producer->bindings : nullptr,
+                               context.complete};
     RageHitchance result = context.settings_menu.multithreading
         ? evaluate_final_hitchance_parallel(context.ballistics, input, context.samples, plan,
                                             *context.jobs)

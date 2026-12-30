@@ -58,7 +58,7 @@ ScanContext refresh_scanner(const ScanContext& seed, PreambleState& state,
                             const client::CommandFrame& frame,
                             const TargetPreparationBindings& preparation,
                             const lagcomp::EntityPreparationContext& entity,
-                            const std::array<RageSpreadSample, 32>& samples) {
+                            const std::array<RageSpreadSample, 256>& samples) {
     return {seed.ballistics,
             preparation.targeting,
             seed.source,
@@ -83,7 +83,8 @@ ScanContext refresh_scanner(const ScanContext& seed, PreambleState& state,
             seed.update_attachments,
             seed.teammate_convars,
             seed.trace_filter_vtable,
-            seed.trace_entities};
+            seed.trace_entities,
+            &state.spread.complete_compensated};
 }
 ScanContext refresh_projected_scanner(const ScanContext& seed, const client::CommandFrame& frame,
                                       const lagcomp::EntityPreparationContext& preparation) {
@@ -111,7 +112,8 @@ ScanContext refresh_projected_scanner(const ScanContext& seed, const client::Com
             seed.update_attachments,
             seed.teammate_convars,
             seed.trace_filter_vtable,
-            seed.trace_entities};
+            seed.trace_entities,
+            seed.complete};
 }
 BodyAimProbeContext refresh_projected_body(const BodyAimProbeContext& seed,
                                            const ScanContext& scanner,
@@ -126,7 +128,7 @@ BodyAimProbeContext refresh_projected_body(const BodyAimProbeContext& seed,
 }
 AcquisitionBranchFrameBindings::AcquisitionBranchFrameBindings(
     PreambleState& state, const client::CommandFrame& frame, float clock, std::int32_t handle,
-    std::uint32_t scheduler_flags, const std::array<RageSpreadSample, 32>& samples,
+    std::uint32_t scheduler_flags, const std::array<RageSpreadSample, 256>& samples,
     const TargetPreparationBindings& preparation_seed, const BodyAimProbeContext& body_seed,
     const TargetPredictionBindings& prediction_seed, const RecordCandidateBindings& candidates_seed,
     const AcquisitionRecordBindings& records_seed, const players::State& adjustments,

@@ -6,14 +6,6 @@
 namespace skeet::rage {
 namespace {
 constexpr float full_turn = 6.283185482025146484375f;
-constexpr std::array<std::uint8_t, 128> cache_seeds{
-    2,   3,   4,   10,  13,  15,  27,  29, 37, 38,  41,  46,  47,  49,  50,  52,  56,  57,  58,
-    62,  66,  68,  70,  72,  76,  83,  87, 97, 108, 109, 110, 111, 113, 121, 122, 125, 135, 1,
-    5,   6,   8,   17,  25,  26,  28,  31, 32, 36,  39,  44,  51,  61,  67,  71,  74,  77,  78,
-    79,  80,  81,  84,  89,  90,  91,  92, 96, 98,  101, 102, 104, 107, 114, 115, 119, 9,   11,
-    16,  19,  20,  22,  30,  48,  54,  59, 60, 65,  69,  73,  75,  82,  85,  86,  88,  94,  99,
-    103, 105, 112, 116, 117, 118, 124, 0,  7,  12,  14,  18,  21,  23,  24,  33,  34,  35,  40,
-    42,  43,  45,  53,  55,  63,  64,  93, 95, 100, 106, 120, 133, 137};
 float limit_inaccuracy(float value) noexcept {
     return _mm_cvtss_f32(_mm_min_ss(_mm_set_ss(1.0f), _mm_set_ss(value)));
 }
@@ -109,23 +101,21 @@ bool prepare_spread_cache(SpreadCache& cache, const SpreadParameters& parameters
     // 433C1B49 forces one pellet outside the class-4 shotgun cache branch.
     if (parameters.weapon_type != 4 || parameters.pellet_count <= 1)
         compensated.pellet_count = 1;
-    for (unsigned i = 0; i < 128; ++i) {
-        cache.primary[i] =
-            generate_spread_sample(parameters, cache_seeds[i], tables, random, pattern, trig);
+    // fix73: all 256 engine seeds (was: 128 legacy seeds, 32 consumed).
+    for (unsigned i = 0; i < 256; ++i) {
+        cache.primary[i] = generate_spread_sample(parameters, i, tables, random, pattern, trig);
         cache.compensated[i] =
-            generate_spread_sample(compensated, cache_seeds[i], tables, random, pattern, trig);
+            generate_spread_sample(compensated, i, tables, random, pattern, trig);
     }
+    prepare_complete_spread(cache.complete_primary, parameters, tables, random, pattern, trig);
+    prepare_complete_spread(cache.complete_compensated, compensated, tables, random, pattern,
+                            trig);
     cache.generation = generation;
     return true;
 }
-std::array<RageSpreadSample, 32> hitchance_spread_samples(const SpreadCache& cache) noexcept {
-    std::array<RageSpreadSample, 32> result;
-    for (unsigned i = 0; i < 32; ++i)
-        result[i] = cache.compensated[i * 4];
-    return result;
-}
-std::uint32_t cached_spread_seed(std::uint32_t index) noexcept {
-    return cache_seeds[index];
+const std::array<RageSpreadSample, 256>& hitchance_spread_samples(
+    const SpreadCache& cache) noexcept {
+    return cache.compensated;
 }
 bool prepare_complete_spread(CompleteSpread& result, const SpreadParameters& parameters,
                               const SpreadTables& tables, const SpreadRandom& random,

@@ -79,17 +79,21 @@ RageSpreadSample generate_spread_sample(const SpreadParameters&, std::uint32_t s
                                         const SpreadTables&, const SpreadRandom&,
                                         const ShotgunPattern&, const RageTrigonometry&);
 
-struct SpreadCache {
-    std::array<RageSpreadSample, 128> primary;
-    std::array<RageSpreadSample, 128> compensated;
-    std::uint32_t generation;
-};
 // One complete engine seed outcome. Pellets remain separate rays.
 struct CompleteSpread {
     static constexpr unsigned seed_count = 256, maximum_pellets = 16;
     std::array<std::array<RageSpreadSample, maximum_pellets>, seed_count> rays{};
     unsigned pellets = 0;
     bool valid = false;
+};
+struct SpreadCache {
+    std::array<RageSpreadSample, 256> primary;
+    std::array<RageSpreadSample, 256> compensated;
+    // fix73: real per-pellet rays for all 256 seeds. Shotgun hitchance counts
+    // a seed when any pellet ray hits (the averaged legacy sample is wrong).
+    CompleteSpread complete_primary;
+    CompleteSpread complete_compensated;
+    std::uint32_t generation = 0;
 };
 bool prepare_complete_spread(CompleteSpread&, const SpreadParameters&, const SpreadTables&,
                               const SpreadRandom&, const ShotgunPattern&, const RageTrigonometry&);
@@ -99,7 +103,7 @@ bool prepare_complete_spread(CompleteSpread&, const SpreadParameters&, const Spr
 bool prepare_spread_cache(SpreadCache&, const SpreadParameters&, float combined_spread,
                           std::uint32_t generation, bool enabled, const SpreadTables&,
                           const SpreadRandom&, const ShotgunPattern&, const RageTrigonometry&);
-// The 32-sample consumer at 433600FE advances 0x20 bytes through the 8-byte cache.
-std::array<RageSpreadSample, 32> hitchance_spread_samples(const SpreadCache&) noexcept;
-std::uint32_t cached_spread_seed(std::uint32_t index) noexcept;
+// fix73: originally the 32-sample consumer at 433600FE advanced 0x20 bytes
+// through the 8-byte cache; hitchance now consumes all 256 seeds directly.
+const std::array<RageSpreadSample, 256>& hitchance_spread_samples(const SpreadCache&) noexcept;
 } // namespace skeet::rage

@@ -246,6 +246,7 @@ bool evaluate_final_target(client::CommandFrame& frame, PreambleState& state,
         .projected_filter = {},
         .teammate_filter = {},
         .samples = state.spread.primary,
+        .complete = &state.spread.complete_primary,
         .settings_menu = bindings.settings_menu,
         .jobs = bindings.jobs,
     };

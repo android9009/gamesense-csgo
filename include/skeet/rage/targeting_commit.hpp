@@ -16,6 +16,7 @@ struct SettingsMenuValues;
 }
 
 namespace skeet::rage {
+struct CompleteSpread;
 struct FinalTargetContextBindings;
 namespace final_target_detail {
 struct Producer;
@@ -67,22 +68,23 @@ struct FinalHitchanceSample {
     // The full command owner supplies concrete engine bindings. A worker then
     // constructs its own native filter; the prebound API supplies filter views.
     const FinalTargetContextBindings* live_bindings = nullptr;
+    const CompleteSpread* complete = nullptr; //fix73: per-pellet rays for this vote set
 };
 // Complete433DF8A0 sample worker. Every evaluated sample constructs its weapon
 // query through the genuine virtual getters, then runs concrete ballistics.
 // Safe samples contribute zero to three votes; regular samples zero or one.
 void evaluate_final_hitchance_sample(BallisticEngine&, const FinalHitchanceSample&,
-                                     RageSpreadSample, std::int32_t failure_budget,
+                                     std::span<const RageSpreadSample>, std::int32_t failure_budget,
                                      FinalHitchanceVotes&);
 // 4341C7ED..4341C852: validates the shared counters and publishes the fraction.
 // The boundary budget comparison is >=, while worker cancellation uses >.
 RageHitchance final_hitchance_fraction(const FinalHitchanceVotes&,
                                        std::int32_t failure_budget) noexcept;
 RageHitchance evaluate_final_hitchance_inline(BallisticEngine&, const FinalHitchanceSample&,
-                                              std::span<const RageSpreadSample, 128>,
+                                              std::span<const RageSpreadSample, 256>,
                                               const FinalHitchancePlan&);
 RageHitchance evaluate_final_hitchance_parallel(BallisticEngine&, const FinalHitchanceSample&,
-                                                std::span<const RageSpreadSample, 128>,
+                                                std::span<const RageSpreadSample, 256>,
                                                 const FinalHitchancePlan&, engine::JobDispatcher&);
 struct FinalHitchanceFailure {
     std::uint32_t context_flags;
@@ -130,7 +132,8 @@ struct FinalHitchanceContext {
     BallisticFilter direction_filter;
     BallisticFilter projected_filter;
     BallisticFilter teammate_filter;
-    std::span<const RageSpreadSample, 128> samples;
+    std::span<const RageSpreadSample, 256> samples;
+    const CompleteSpread* complete = nullptr; //fix73: per-pellet rays (selected branch)
     // Read at the native inline/threadpool branch, after model/record work.
     // The menu object aliases the actual byte; contexts never cache its value.
     const ui::SettingsMenuValues& settings_menu;

@@ -80,7 +80,7 @@ void refine(const ScanContext& context, const ScanPolicy& policy, std::int32_t h
         (point.flags & 1U)
             ? evaluate_scan_safe_hitchance(
                   {context.origin, basis, bullet.range, point.hitgroup, minimum, geometry.views()},
-                  context.samples, context.box_clipper)
+                  context.samples, context.complete, context.box_clipper)
             : normal_chance(context, entity_index, geometry, basis, bullet.range, point.hitgroup,
                             minimum);
     point.chance = chance.fraction;
