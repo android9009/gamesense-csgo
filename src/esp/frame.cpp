@@ -10,88 +10,6 @@
 #pragma STDC FENV_ACCESS ON
 
 namespace skeet::esp {
-namespace {
-// Screen-space precipitation. The client drives its own snowfall through
-// CSnowFallManager particle systems; replicating that entity/particle
-// plumbing for a menu toggle is disproportionate, so the weather toggle
-// draws its own streaks/flakes in the HUD pass instead.
-struct WeatherState {
-    struct Drop { float x{}, y{}, speed{}, length{}; };
-    struct Flake { float x{}, y{}, speed{}, phase{}, size{}; };
-    std::array<Drop, 220> rain{};
-    std::array<Flake, 170> snow{};
-    bool seeded = false;
-    float last_time = -1.0f;
-};
-thread_local WeatherState weather_state;
-std::uint32_t weather_random(std::uint32_t& state) noexcept {
-    state = state * 1664525u + 1013904223u;
-    return state >> 8;
-}
-float weather_unit(std::uint32_t& state) noexcept {
-    return float(weather_random(state) & 0xFFFFu) / 65535.0f;
-}
-void draw_weather(ui::RenderQueue& queue, const WorldEspConfig& config, float now) {
-    auto& state = weather_state;
-    const auto screen = queue.screen();
-    const float width = float(screen.x), height = float(screen.y);
-    if (width <= 0.0f || height <= 0.0f)
-        return;
-    if (!state.seeded) {
-        std::uint32_t seed = 0x9E3779B9u;
-        for (auto& drop : state.rain) {
-            drop.x = weather_unit(seed) * width;
-            drop.y = weather_unit(seed) * height;
-            drop.speed = 680.0f + weather_unit(seed) * 420.0f;
-            drop.length = 10.0f + weather_unit(seed) * 9.0f;
-        }
-        for (auto& flake : state.snow) {
-            flake.x = weather_unit(seed) * width;
-            flake.y = weather_unit(seed) * height;
-            flake.speed = 32.0f + weather_unit(seed) * 58.0f;
-            flake.phase = weather_unit(seed) * 6.2831853f;
-            flake.size = (weather_random(seed) & 1u) ? 2.0f : 3.0f;
-        }
-        state.seeded = true;
-    }
-    float dt = 0.016f;
-    if (state.last_time >= 0.0f && now >= state.last_time) {
-        const auto elapsed = now - state.last_time;
-        dt = elapsed > 0.05f ? 0.05f : elapsed;
-    }
-    state.last_time = now;
-    std::uint32_t seed = 0x51F15EEDu ^ std::uint32_t(now * 1000.0f);
-    if (config.weather_type.value == 1) {
-        for (auto& flake : state.snow) {
-            flake.y += flake.speed * dt;
-            flake.x += std::sin(now * 0.9f + flake.phase) * 14.0f * dt;
-            if (flake.y > height + 4.0f) {
-                flake.y = -4.0f;
-                flake.x = weather_unit(seed) * width;
-            }
-            if (flake.x < -6.0f) flake.x = width + 4.0f;
-            if (flake.x > width + 6.0f) flake.x = -4.0f;
-            const auto sway = std::sin(now * 1.7f + flake.phase * 2.0f) * 8.0f;
-            const auto size = int(flake.size);
-            queue.rectangle({int(flake.x + sway), int(flake.y), size, size, 0xCCE8EEF4u});
-        }
-    } else {
-        const float slant = 0.16f + std::sin(now * 0.23f) * 0.05f;
-        for (auto& drop : state.rain) {
-            drop.y += drop.speed * dt;
-            drop.x -= drop.speed * slant * dt;
-            if (drop.y > height + 24.0f) {
-                drop.y = -24.0f;
-                drop.x = weather_unit(seed) * (width + 160.0f);
-            }
-            if (drop.x < -30.0f) drop.x = width + 20.0f;
-            if (drop.x > width + 30.0f) drop.x = -20.0f;
-            queue.line({int(drop.x), int(drop.y), int(drop.x + drop.length * slant),
-                        int(drop.y - drop.length), 0x66A8C4DEu});
-        }
-    }
-}
-} // namespace
 
 void draw_esp_frame(ui::RenderQueue& queue, EspFrameOwner& owner, std::int32_t& cursor,
                     const EspFrameContext& c) {
@@ -117,8 +35,7 @@ void draw_esp_frame(ui::RenderQueue& queue, EspFrameOwner& owner, std::int32_t& 
     auto* initial_view = effective_view_player(c.players);
     if (!initial_view)
         return;
-    if (c.world_config.weather.value)
-        draw_weather(queue, c.world_config, c.players.absolute_frame_time());
+    c.entities.weather(c, *initial_view);
     WorldEntityScan collected, dropped_grenades;
     std::array<WorldEntity, 65> dropped_entities;
     const auto highest = c.entities.highest_entity_index();

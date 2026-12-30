@@ -707,6 +707,7 @@ target_sources(skeet_core PRIVATE
   src/esp/player_engine_runtime.cpp
   src/esp/world_engine.cpp
   src/esp/world_engine_bomb.cpp
+  src/esp/world_engine_weather.cpp
   src/esp/world_engine_grenade.cpp
   src/esp/world_engine_hostage.cpp
   src/esp/world_engine_offsets.cpp

@@ -1,0 +1,136 @@
+#include "skeet/esp/world_engine.hpp"
+#include "skeet/engine/interface_call.hpp"
+#include "skeet/engine/debug_log.hpp"
+#include "skeet/script/cvar_api.hpp"
+#include "world_engine_detail.hpp"
+#include <windows.h>
+
+#pragma STDC FENV_ACCESS ON
+
+namespace skeet::esp {
+using namespace world_detail;
+namespace {
+// Engine weather, the same mechanism the World Editor remaper Lua uses:
+// a locally created C_ParticleSystem (client class 138) whose type field
+// selects Rain / Rain 2 / Particle Ash / Particle Rain / Particle Snow
+// engine rain, bounded to the local player's world box, with the
+// r_rainradius / r_rainwidth / r_RainParticleDensity cvars controlling
+// spread. This replaced the old screen-space streak overlay, which drew
+// in HUD space instead of in the world.
+constexpr std::int32_t kWeatherTypes[] = {0, 1, 5, 6, 7}; // combo index -> engine type
+constexpr std::int32_t kWeatherClassId = 138;
+constexpr std::int32_t kWeatherEntIndex = 2047;
+
+struct ClientClassNode {
+    void* create_fn;          // +0x00
+    void* create_event;       // +0x04
+    const char* network_name; // +0x08
+    void* recv_table;         // +0x0C
+    ClientClassNode* next;    // +0x10
+    std::int32_t class_id;    // +0x14
+};
+using CreateClassFn = void* (__cdecl*)(std::int32_t, std::int32_t);
+} // namespace
+
+WorldEntityEngine::~WorldEntityEngine() {
+    stop_weather();
+}
+
+void WorldEntityEngine::stop_weather() {
+    if (weather_object_) {
+        engine::invoke<void>(weather_object_, 1);
+        weather_object_ = nullptr;
+    }
+    weather_local_ = nullptr;
+    weather_type_ = -1;
+}
+
+void WorldEntityEngine::create_weather_entity() {
+    auto* node = static_cast<ClientClassNode*>(bindings_.client_classes);
+    while (node && node->class_id != kWeatherClassId)
+        node = node->next;
+    if (!node || !node->create_fn) {
+        static bool logged = false;
+        if (!logged) {
+            logged = true;
+            engine::debug_log_line("esp: cp weather class %d not found", kWeatherClassId);
+        }
+        return;
+    }
+    weather_object_ = reinterpret_cast<CreateClassFn>(node->create_fn)(kWeatherEntIndex, 0);
+}
+
+void WorldEntityEngine::ensure_weather_cvars() {
+    if (!weather_cvar_system_) {
+        auto* module = GetModuleHandleA("vstdlib.dll");
+        if (!module) return;
+        using Factory = void* (__cdecl*)(const char*, int*);
+        auto factory = reinterpret_cast<Factory>(GetProcAddress(module, "CreateInterface"));
+        if (factory)
+            weather_cvar_system_ = factory("VEngineCvar007", nullptr);
+    }
+    if (!weather_cvar_system_) return;
+    if (!weather_radius_cvar_)
+        weather_radius_cvar_ = script::find_cvar(weather_cvar_system_, "r_rainradius");
+    if (!weather_width_cvar_)
+        weather_width_cvar_ = script::find_cvar(weather_cvar_system_, "r_rainwidth");
+    if (!weather_density_cvar_)
+        weather_density_cvar_ = script::find_cvar(weather_cvar_system_, "r_RainParticleDensity");
+}
+
+void WorldEntityEngine::weather(const EspFrameContext& frame, RuntimePlayer& view) {
+    const auto& config = frame.world_config;
+    if (!config.weather.value) {
+        stop_weather();
+        return;
+    }
+    auto* local = view.engine_entity;
+    if (!local) {
+        stop_weather();
+        return;
+    }
+    // A new map recreates client entities; never touch the stale object.
+    if (weather_object_ && weather_local_ != local)
+        stop_weather();
+    ensure_weather_cvars();
+    if (weather_radius_cvar_)
+        engine::invoke<void>(weather_radius_cvar_, 16, config.weather_radius.value);
+    if (weather_width_cvar_)
+        engine::invoke<void>(weather_width_cvar_, 15, float(config.weather_width.value) * 0.01f);
+    if (weather_density_cvar_)
+        engine::invoke<void>(weather_density_cvar_, 15,
+                             float(config.weather_density.value) * 0.01f);
+    if (!weather_object_) {
+        create_weather_entity();
+        if (!weather_object_) return;
+        weather_local_ = local;
+    }
+    const auto* origin = engine::invoke<const Vector3*>(local, 10);
+    if (!origin) return;
+    const auto type_index = config.weather_type.value;
+    const auto type = (type_index >= 0 && type_index < int(std::size(kWeatherTypes)))
+                          ? kWeatherTypes[type_index]
+                          : 0;
+    // The remaper addresses fields through (object - 8).
+    auto* base = static_cast<std::byte*>(weather_object_) - 8;
+    const Vector3 mins{origin->x - 16.0f, origin->y - 16.0f, origin->z};
+    const Vector3 maxs{origin->x + 16.0f, origin->y + 16.0f, origin->z + 72.0f};
+    if (type != weather_type_) {
+        engine::invoke<void>(weather_object_, 6, 0);
+        engine::invoke<void>(weather_object_, 4, 0);
+        const std::int32_t flag = 1;
+        std::memcpy(base + 600, &flag, sizeof flag);
+        std::memcpy(base + 2560, &type, sizeof type);
+        std::memcpy(base + 808, &mins, sizeof mins);
+        std::memcpy(base + 820, &maxs, sizeof maxs);
+        engine::invoke<void>(weather_object_, 7, 0);
+        engine::invoke<void>(weather_object_, 5, 0);
+        weather_type_ = type;
+    } else {
+        // Volume follows the local player; the engine reads the bounds
+        // every frame when rendering the rain.
+        std::memcpy(base + 808, &mins, sizeof mins);
+        std::memcpy(base + 820, &maxs, sizeof maxs);
+    }
+}
+} // namespace skeet::esp

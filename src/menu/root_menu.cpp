@@ -421,6 +421,9 @@ struct RootVisualsTab final : Tab {
     std::int32_t weather_type = 0;
     std::vector<std::unique_ptr<Widget>> world_preview_controls;
     ComboBox* weather_choice = nullptr;
+    Slider* weather_radius_slider = nullptr;
+    Slider* weather_width_slider = nullptr;
+    Slider* weather_density_slider = nullptr;
     BooleanConfig* weather_enable_config = nullptr;
     std::vector<std::unique_ptr<EffectMaterialControls>> effect_materials;
     std::vector<std::unique_ptr<CheckboxColorPair>> color_pairs;
@@ -474,18 +477,37 @@ struct RootVisualsTab final : Tab {
                                                    menu_detail::value<BooleanConfig>(b.configuration, 0x72F7760Fu), b.identities);
         weather->callbacks.push_back({this, [](void* context, Widget&) {
             auto& self = *static_cast<RootVisualsTab*>(context);
-            self.weather_choice->set_visible(self.selector.selected == 4 && self.weather_enable_config &&
-                                             self.weather_enable_config->value);
+            const bool visible = self.selector.selected == 4 && self.weather_enable_config &&
+                                 self.weather_enable_config->value;
+            self.weather_choice->set_visible(visible);
+            if (self.weather_radius_slider) self.weather_radius_slider->set_visible(visible);
+            if (self.weather_width_slider) self.weather_width_slider->set_visible(visible);
+            if (self.weather_density_slider) self.weather_density_slider->set_visible(visible);
         }});
         models.category().elements.insert(models.category().elements.begin() + 2, weather.get());
         world_preview_controls.push_back(std::move(weather));
         auto choice = std::make_unique<ComboBox>(&models.category(), u"",
                                                  menu_detail::value<IntegerConfig>(b.configuration, 0x72F77610u),
                                                  false, b.identities);
-        choice->set_options({{u"Rain", 0}, {u"Snow", 1}});
+        choice->set_options({{u"Rain", 0}, {u"Rain 2", 1}, {u"Particle Ash", 2}, {u"Particle Rain", 3}, {u"Particle Snow", 4}});
         weather_choice = choice.get();
         models.category().elements.insert(models.category().elements.begin() + 3, choice.get());
         world_preview_controls.push_back(std::move(choice));
+        auto weather_radius = std::make_unique<Slider>(&models.category(), u"Weather radius", 0, 1500,
+            menu_detail::value<IntegerConfig>(b.configuration, 0x72F77A03u), true, 0, 1.0f, b.identities);
+        weather_radius_slider = weather_radius.get();
+        models.category().elements.insert(models.category().elements.begin() + 4, weather_radius.get());
+        world_preview_controls.push_back(std::move(weather_radius));
+        auto weather_width = std::make_unique<Slider>(&models.category(), u"Weather width", 0, 100,
+            menu_detail::value<IntegerConfig>(b.configuration, 0x72F77A04u), true, 0, 1.0f, b.identities);
+        weather_width_slider = weather_width.get();
+        models.category().elements.insert(models.category().elements.begin() + 5, weather_width.get());
+        world_preview_controls.push_back(std::move(weather_width));
+        auto weather_density = std::make_unique<Slider>(&models.category(), u"Weather density", 10, 200,
+            menu_detail::value<IntegerConfig>(b.configuration, 0x72F77A05u), true, 0, 1.0f, b.identities);
+        weather_density_slider = weather_density.get();
+        models.category().elements.insert(models.category().elements.begin() + 6, weather_density.get());
+        world_preview_controls.push_back(std::move(weather_density));
         // A real full-screen post-processing tint, separate from the Removals
         // post-processing disable switch. Keep it directly below Night mode
         // and its color; the generic checkbox/picker pairing below supplies
@@ -733,8 +755,13 @@ struct RootVisualsTab final : Tab {
         auto* night_color = effects.find(0x2A0B0DF3);
         night_color->set_visible(world && night_mode->state);
         post_processing_enabled->set_visible(world);
-        for (auto& control : world_preview_controls)
-            control->set_visible(world && (control.get() != weather_choice || (weather_enable_config && weather_enable_config->value)));
+        for (auto& control : world_preview_controls) {
+            const bool weather_gated = control.get() == weather_choice ||
+                                       control.get() == weather_radius_slider ||
+                                       control.get() == weather_width_slider ||
+                                       control.get() == weather_density_slider;
+            control->set_visible(world && (!weather_gated || (weather_enable_config && weather_enable_config->value)));
+        }
         removals->sync();
         for (auto& material : effect_materials) material->sync();
         for (auto& pair : color_pairs) pair->sync();

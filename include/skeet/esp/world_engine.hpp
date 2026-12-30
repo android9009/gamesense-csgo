@@ -55,6 +55,7 @@ struct WorldEngineBindings {
     const Vector3& view_origin; //43479CCC..43479CD4, read at each range use
     const std::uint8_t& suspended; //43468E58
     WorldEngineOffsets offsets;
+    void* const& client_classes; //43467470, ClientClass list head
 };
 
 // This is the actual world side of43408EC9. by_index returns an untouched raw
@@ -63,6 +64,7 @@ struct WorldEngineBindings {
 class WorldEntityEngine {
 public:
     explicit WorldEntityEngine(WorldEngineBindings bindings) : bindings_(bindings) {}
+    ~WorldEntityEngine();
     void* by_index(std::int32_t) const;
     bool dormant(void*) const;
     std::uint32_t client_class_index(void*) const;
@@ -87,9 +89,20 @@ public:
     const WorldEngineBindings& bindings() const noexcept {
         return bindings_;
     }
+    void weather(const EspFrameContext&, RuntimePlayer&);
 
 private:
     WorldEngineBindings bindings_;
+    void* weather_object_ = nullptr; // local C_ParticleSystem (client class 138)
+    void* weather_local_ = nullptr;  // local player the rain volume was built for
+    std::int32_t weather_type_ = -1;
+    void* weather_cvar_system_ = nullptr;
+    void* weather_radius_cvar_ = nullptr;
+    void* weather_width_cvar_ = nullptr;
+    void* weather_density_cvar_ = nullptr;
+    void stop_weather();
+    void create_weather_entity();
+    void ensure_weather_cvars();
     void hostage(ui::RenderQueue&, const EspFrameContext&, RuntimePlayer&, void*);
     std::optional<Rectangle> bomb_box(ui::RenderQueue&, const EspFrameContext&, void*);
     void dropped_bomb(ui::RenderQueue&, EspFrameOwner&, std::int32_t&, const EspFrameContext&, void*);
