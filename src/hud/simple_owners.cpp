@@ -141,7 +141,7 @@ void draw_extra_windows(ui::RenderQueue& q, const SimpleHudOwnersContext& c) {
     const auto& w=window_settings;
     if (c.watermark.value && !c.suspended) {
         const unsigned options=w.watermark_options ? std::uint32_t(*w.watermark_options) : 0;
-        const std::uint32_t accent=w.watermark_color ? *w.watermark_color : 0xff2bca9fu;
+        constexpr std::uint32_t accent=0xff2bca9fu; // fixed (color picker removed)
         constexpr std::uint32_t k_white=0xDCFFFFFFu, k_bg=0x5A050505u;
         constexpr std::uint32_t k_warning=0xFF3DD5FFu, k_danger=0xFF5050FFu;
         struct WmAnim { float value=1, from=1, target=1; std::chrono::steady_clock::time_point started{}; };
@@ -363,7 +363,7 @@ void draw_extra_windows(ui::RenderQueue& q, const SimpleHudOwnersContext& c) {
             const float visible_width=reveal_age>=reveal_time?text_width:sine_in_out(reveal_age,entry.reveal_from,text_width,reveal_time);
             const float alpha_frac=age<=lifetime?1.f:sine_in_out(age-lifetime,1.f,0.f,fade_time);
             const auto alpha=std::uint32_t(std::floor(alpha_frac*255.f));
-            const std::uint32_t tint_rgb=entry.kind==NotificationKind::miss?(w.miss_color?*w.miss_color&0x00FFFFFFu:0x005050FFu):entry.kind==NotificationKind::hit?(w.hit_color?*w.hit_color&0x00FFFFFFu:0x002BCA9Fu):(w.purchase_color?*w.purchase_color&0x00FFFFFFu:0x002BCA9Fu);
+            constexpr std::uint32_t tint_rgb=0x002BCA9Fu; // hit & purchase share the fixed accent
             const int width=int(std::ceil(text_width))+32;
             const int x=10, y=10+offset_y, height=20;
             const int text_h=ui::measure_text(q,utf16("0"),0).y;

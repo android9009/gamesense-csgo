@@ -114,22 +114,8 @@ void notify_miss(ShotFeedbackState& state, ShotFeedbackRuntime& runtime,
     const auto event = shot.script_shot();
     rage::log_shot_result(runtime.spread_log_settings, runtime.normal_log, shot, false, reason);
     rage::log_jitter_result(runtime.players, runtime.normal_log, shot, false, reason);
-    if (hud::window_settings.logs && *hud::window_settings.logs && hud::window_settings.misses && *hud::window_settings.misses) {
-        constexpr const char* reasons[]{"unconfirmed", "spread or obstruction", "prediction", "death", "target state changed", "unconfirmed"};
-        constexpr const char* hitgroups[]{"generic", "head", "chest", "stomach", "left arm", "right arm", "left leg", "right leg", "neck", "?", "gear"};
-        const char* const group_name = event.hitgroup >= 0 && event.hitgroup < 11 ? hitgroups[event.hitgroup] : "?";
-        const float hc_raw = event.hit_chance;
-        const int hc = int((hc_raw <= 1.f ? hc_raw * 100.f : hc_raw) + 0.5f);
-        std::string name = runtime.engine.player_name(shot.target());
-        if (name.empty())
-            name = "player " + std::to_string(shot.target());
-        const int history = std::max(0, shot.shot_tick() - event.tick);
-        hud::add_notification(hud::NotificationKind::miss,
-            {{"Missed "}, {name, true}, {" in the "},
-             {group_name, true}, {" due to "}, {reasons[reason < 6 ? reason : 0], true}, {" (wanted: "},
-             {std::to_string(hc), true}, {"% hitchance, "},
-             {std::to_string(history), true}, {"t history)"}});
-    }
+    // No HUD miss lines: the Logs window is hit logs only (console/spread
+    // logs and the aim_miss script dispatch above/below are unaffected).
     script::dispatch_aim_miss(state.scripts, event, reason);
     push_notice(state, {ShotFeedbackNoticeKind::miss, event, reason, 0, 0, 0});
 }
