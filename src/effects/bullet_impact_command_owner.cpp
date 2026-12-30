@@ -83,7 +83,11 @@ void process_bullet_impacts(EffectsCommandOwner& owner, const client::CommandFra
     // The classification consumes the live item definition, not frame+D8.
     if (!esp::ammunition_weapon(read<std::uint16_t>(weapon, bindings.weapon_definition)))
         return;
-    if (!(frame.flags & 0x100000u) && (!(frame.flags & 0x400u) || !(command.movement.buttons & 1u)))
+    // fix75: same shot detection as rage's shot_path, including secondary
+    // fire (Revolver), so the tracer records exactly the shots that fired.
+    if (!(frame.flags & 0x100000u) && (!(frame.flags & 0x400u) || !(command.movement.buttons & 1u)) &&
+        !((frame.flags & 2u) && (command.movement.buttons & 0x800u) &&
+          (frame.weapon_id_d8 == 64 || frame.weapon_kind_124 == 0)))
         return;
 
     auto angles = command.angles;
@@ -128,8 +132,11 @@ void process_bullet_impacts(EffectsCommandOwner& owner, const client::CommandFra
                                  BallisticEntity(reinterpret_cast<std::uintptr_t>(player)),
                                  frame.origin_dc, direction, filter, query);
     if (tracers_on && std::bit_cast<std::int32_t>(query.point_count) > 0) {
-        const auto& end = query.points[std::size_t(query.point_count) - 1];
-        hud::bullet_tracer_state.record(frame.origin_dc, end);
+        // fix75: end at the first surface the bullet met - the enemy body on
+        // a direct hit (entity clipping already stops the trace there) -
+        // instead of the last penetration point, which drew the line through
+        // the target into the wall behind him.
+        hud::bullet_tracer_state.record(frame.origin_dc, query.points[0]);
     }
     if (!impacts_on)
         return;
