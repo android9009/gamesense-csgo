@@ -350,7 +350,7 @@ void draw_extra_windows(ui::RenderQueue& q, const SimpleHudOwnersContext& c) {
     if (w.logs && *w.logs && !c.suspended) {
         const auto now=std::chrono::steady_clock::now();
         constexpr float lifetime=7.f, fade_time=0.15f, reveal_time=0.18f;
-        int offset_y=0;
+        int offset_y=0, purchase_offset_y=0;
         for (std::size_t idx=notifications.size(); idx>0; --idx) {
             auto& entry=notifications[idx-1];
             const float age=std::chrono::duration<float>(now-entry.time).count();
@@ -365,7 +365,9 @@ void draw_extra_windows(ui::RenderQueue& q, const SimpleHudOwnersContext& c) {
             const auto alpha=std::uint32_t(std::floor(alpha_frac*255.f));
             constexpr std::uint32_t tint_rgb=0x002BCA9Fu; // hit & purchase share the fixed accent
             const int width=int(std::ceil(text_width))+32;
-            const int x=10, y=10+offset_y, height=20;
+            const int height=20;
+            const int x=10;
+            const int y=entry.kind==NotificationKind::purchase ? size.y-10-height-purchase_offset_y : 10+offset_y;
             const int text_h=ui::measure_text(q,utf16("0"),0).y;
             const int text_y=y+int(float(height-text_h)*0.4f);
             draw_faded_background(q,x,y,width,height,0x5A050505u);
@@ -376,7 +378,8 @@ void draw_extra_windows(ui::RenderQueue& q, const SimpleHudOwnersContext& c) {
                 q.text(int(cx),text_y,color,0,remaining<float(pw)?int(remaining):0,texts[pi]);
                 cx+=float(pw); remaining-=float(pw);
             }
-            offset_y+=height+6;
+            if (entry.kind==NotificationKind::purchase) purchase_offset_y+=height+6;
+            else offset_y+=height+6;
         }
     }
 }

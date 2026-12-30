@@ -154,7 +154,7 @@ void notify_hit(ShotFeedbackState& state, ShotFeedbackRuntime& runtime,
         std::string plain;
         for (const auto& part : entry.parts)
             plain += part.text;
-        runtime.normal_log.write(plain);
+        runtime.normal_log.console_format("%s", plain.c_str()); // console only, no HUD ring duplicate
     }
     script::dispatch_aim_hit(state.scripts, event, target, group, damage);
     push_notice(state, {ShotFeedbackNoticeKind::hit, event, 0, target, group, damage});
