@@ -2,7 +2,10 @@
 #include "skeet/network/tick_shift_phase1.hpp"
 #include "skeet/network/tick_shift_phase7.hpp"
 #include "skeet/engine/interface_call.hpp"
+#include "skeet/esp/entity_overlay.hpp"
+#include "skeet/rage/targeting_commit.hpp"
 #include <bit>
+#include <cmath>
 #include <cstring>
 
 namespace skeet::network {
@@ -17,6 +20,76 @@ std::int32_t add(std::int32_t first, std::int32_t second) noexcept {
 }
 void* frame_weapon(const client::CommandFrame& frame) noexcept {
     return reinterpret_cast<void*>(std::uintptr_t(frame.weapon_address));
+}
+// fix64 defensive-peek prediction, port of the Lua "Fix defensive in peek":
+// predict every living enemy 16 ticks ahead (origin + velocity * 16 ticks),
+// temporarily move the enemy origin there (like Lua set_prop m_vecOrigin),
+// and autowall-trace from the predicted local eye to the predicted head
+// (origin + view offset). Any damageable head means the peek is about to
+// happen, so the caller forces defensive for this command.
+struct PeekTraceFilter {
+    void* const* vtable;
+    std::array<std::uint32_t, 5> fields_04{};
+    std::uint32_t mask = 0x4600400Bu, exit_mask = 0x4600400Bu;
+    float minimum_damage = 1.0f;
+    BallisticFilter binding() noexcept {
+        return {this, 0, mask, exit_mask, minimum_damage, BallisticFilterKind::supplied};
+    }
+};
+template <class T> void store(void* object, std::ptrdiff_t offset, const T& value) noexcept {
+    std::memcpy(static_cast<std::byte*>(object) + offset, &value, sizeof value);
+}
+bool enemy_peek_damageable(const TickShiftCommandOwner& owner, const client::CommandFrame& frame,
+                           void* player, void* weapon) {
+    const auto& bindings = owner.bindings;
+    if (!weapon || !bindings.entity_list || !bindings.trace_filter_vtable)
+        return false;
+    if (!esp::ammunition_weapon(field<std::uint16_t>(weapon, bindings.firing.offsets.weapon_definition)))
+        return false;
+    const auto interval = *bindings.tick_interval;
+    if (!(interval > 0.0f))
+        return false;
+    const auto horizon = interval * 16.0f; // Lua ticks_to_time(): tickinterval * 16
+    const auto& offsets = bindings.offsets;
+    const auto local_team = field<std::int32_t>(player, bindings.firing.offsets.team);
+    std::array<float, 3> predicted_eye;
+    for (std::size_t axis = 0; axis != 3; ++axis)
+        predicted_eye[axis] = frame.origin_dc[axis] + frame.velocity_150[axis] * horizon;
+    auto query = rage::prepare_target_bullet(weapon, bindings.firing.offsets.weapon_definition, true);
+    PeekTraceFilter filter{bindings.trace_filter_vtable};
+    const auto source = BallisticEntity(reinterpret_cast<std::uintptr_t>(player));
+    for (std::int32_t index = 1; index <= 64; ++index) {
+        auto* enemy = engine::invoke<void*>(bindings.entity_list, 3, index);
+        if (!enemy || enemy == player)
+            continue;
+        if (field<std::uint8_t>(enemy, offsets.player_block_9d920e35))
+            continue;
+        if (field<std::int32_t>(enemy, offsets.player_health_9bb80163) <= 0)
+            continue;
+        if (field<std::int32_t>(enemy, bindings.firing.offsets.team) == local_team)
+            continue;
+        const auto origin = field<std::array<float, 3>>(enemy, offsets.origin_146c);
+        const auto velocity = field<std::array<float, 3>>(enemy, offsets.velocity_1278);
+        const auto view = field<std::array<float, 3>>(enemy, offsets.view_offset_14f8);
+        std::array<float, 3> predicted_origin, predicted_head, delta;
+        for (std::size_t axis = 0; axis != 3; ++axis) {
+            predicted_origin[axis] = origin[axis] + velocity[axis] * horizon;
+            predicted_head[axis] = predicted_origin[axis] + view[axis];
+            delta[axis] = predicted_head[axis] - predicted_eye[axis];
+        }
+        const auto length2 = delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2];
+        if (!(length2 > 1.0f))
+            continue;
+        const auto inverse = 1.0f / std::sqrt(length2);
+        const RageVector direction{delta[0] * inverse, delta[1] * inverse, delta[2] * inverse};
+        store(enemy, offsets.origin_146c, predicted_origin);
+        const auto damage = rage::trace_target_direction(bindings.ballistics, source, predicted_eye,
+                                                         direction, filter.binding(), query);
+        store(enemy, offsets.origin_146c, origin);
+        if (damage > 0)
+            return true;
+    }
+    return false;
 }
 TickShiftRuntimeSettings current_settings(const TickShiftCommandOwner& owner) {
     const auto& base = owner.settings;
@@ -167,6 +240,17 @@ void tick_shift_owner_phase4(TickShiftCommandOwner& owner, client::CommandFrame&
 void tick_shift_owner_phase5(TickShiftCommandOwner& owner, client::CommandFrame& frame, void* player,
                           client::Command& command, std::uint8_t& send_packet) {
     refresh_timing(owner);
+    // fix64: Lua setup_command writes cmd.force_defensive every tick while
+    // double tap is active; here that is scheduler flag 0x80000, consumed by
+    // process_tick_shift_runtime below. Clear it first (Lua else-branch),
+    // then set it when an enemy peek is predicted damageable.
+    const auto& tick_shift_settings = owner.controls.settings;
+    if (tick_shift_settings.defensive_peek_fix.value && tick_shift_settings.double_tap.value &&
+        hotkey_active(tick_shift_settings.double_tap_key.value.binding, owner.controls.keys)) {
+        owner.command_flags &= ~0x80000u;
+        if (player && enemy_peek_damageable(owner, frame, player, frame_weapon(frame)))
+            owner.command_flags |= 0x80000u;
+    }
     const auto settings = current_settings(owner);
     process_tick_shift_runtime(owner.runtime, frame, player, frame_weapon(frame), command, send_packet,
                             settings, owner.bindings, owner.command_flags);

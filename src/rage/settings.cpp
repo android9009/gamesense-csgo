@@ -59,6 +59,8 @@ void initialize_tick_shift_settings(ConfigRegistries& r, TickShiftSettings& c) n
     initialize_boolean_config(d, c.double_tap, 0x0889939F);
     initialize_hotkey_config(r, c.double_tap_key, 0x67C9986D, 0x1B, HotkeyMode::hold);
     initialize_integer_config(d, c.double_tap_mode, 0x31E2D7DD, 0);
+    initialize_boolean_config(d, c.defensive_peek_fix, 0x72F77B30);
+    c.defensive_peek_fix.value = 1; // fix64: peek fix on by default (Lua checkbox port)
 }
 void initialize_shot_log_settings(ConfigRegistries& r, ShotLogSettings& c) noexcept {
     initialize_boolean_config(r.descriptors, c.spread_misses, 0xE82BE8DD);

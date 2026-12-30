@@ -5,6 +5,7 @@
 #include "skeet/prediction/history.hpp"
 #include "skeet/prediction/observer_receiver.hpp"
 #include "skeet/weapon/fire_state.hpp"
+#include "skeet/rage/ballistics.hpp"
 #include <cstring>
 
 namespace skeet::rage {
@@ -74,6 +75,8 @@ struct TickShiftRuntimeOffsets {
     std::ptrdiff_t rule_bf567619, rule_dda99ab5, rule_b7ea8fda;
     std::ptrdiff_t player_block_9d920e35, player_health_9bb80163, tick_base_3d10b94c;
     std::ptrdiff_t weapon_byte_e1df7e9b, weapon_time_3b93667b, weapon_byte_e865a877;
+    // fix64 defensive-peek prediction (m_vecOrigin / m_vecVelocity / m_vecViewOffset[0]).
+    std::ptrdiff_t origin_146c, velocity_1278, view_offset_14f8;
 };
 struct TickShiftRuntimeBindings {
     void* const& engine_client; // 4346A514; actual IsInGame slot26
@@ -97,6 +100,10 @@ struct TickShiftRuntimeBindings {
     const TickShiftRechargeObserverRegistry& recharge_observers; //actual43475784/88/8C
     const std::uint32_t* const& history_stamp_4346a334;
     void* const& prediction; // actual engine prediction43469264; reset+C/+1C/+24
+    // fix64 defensive-peek trace inputs (canonical cells, same as effects impacts).
+    void* const& entity_list; // 4346A890
+    BallisticEngine& ballistics;
+    void* const* trace_filter_vtable; // genuine external43475B90, slots0..4
 };
 
 // Complete4336663F on its native valid-local-player/valid-command-buffer

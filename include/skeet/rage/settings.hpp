@@ -110,6 +110,8 @@ struct TickShiftSettings {
     BooleanConfig double_tap; // +0BC
     HotkeyConfig double_tap_key; // +0D0; Escape, hold
     IntegerConfig double_tap_mode; // +0F8; 0
+    // fix64: port of Lua "Fix defensive in peek" (RAGE > Other checkbox).
+    BooleanConfig defensive_peek_fix; // +10C; default on after registration
 };
 struct ShotLogSettings {
     BooleanConfig spread_misses; // owner 0x4347F708, +038; true

@@ -14,6 +14,7 @@ constexpr Requirement requirements[] = {
     {0x2B385DC7, ConfigType::integer}, {0x141C9037, ConfigType::boolean},
     {0xEC178029, ConfigType::hotkey},  {0x4F67FC33, ConfigType::integer},
     {0xC9FCBE4B, ConfigType::color},   {0x4CB8E4AA, ConfigType::integer},
+    {0x72F77B30, ConfigType::boolean},
 };
 }
 RageOtherMenu::RageOtherMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentities& identities)
@@ -38,6 +39,8 @@ RageOtherMenu::RageOtherMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentit
     checkbox(0x64715C40, u"Automatic penetration");
     checkbox(0x86BFE317, u"Silent aim");
     checkbox(0x63660060, u"Remove recoil");
+    // fix64: native port of the Lua checkbox of the same name.
+    checkbox(0x72F77B30, u"Fix defensive in peek");
     // Double tap is per weapon group now and lives in the Aimbot sheet with its
     // key, mode and value sliders; the global sheet keeps no copy of it.
     quick_peek_ = std::make_unique<QuickPeekMenu>(category_, settings, identities);
