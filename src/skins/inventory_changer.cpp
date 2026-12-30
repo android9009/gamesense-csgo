@@ -176,6 +176,10 @@ std::vector<FakeInventoryItem> plan_fake_inventory_items(const Settings& setting
         if (catalog && (ct ? settings.agent_ct.value : settings.agent_t.value) != 0) {
             const auto index = ct ? settings.agent_model_ct.value : settings.agent_model_t.value;
             if (index >= 0) {
+                static std::string agent_log;
+                inventory_log(agent_log, "cp agent-lookup team=%d index=%d catalog=%p vtable=%p",
+                              team, index, static_cast<const void*>(catalog),
+                              reinterpret_cast<const void*>(field<std::uintptr_t>(catalog, 0)));
                 for (const auto& choice : const_cast<Catalog&>(*catalog).agent_models(team)) {
                     if (choice.value == std::uint32_t(index) && choice.item_id > 0 &&
                         choice.item_id <= 65535) {
@@ -525,7 +529,14 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
     // Plan before touching any game inventory API: the frame tick runs this
     // every 15 frames, and with nothing selected and nothing tracked there is
     // no reason to call FindSOCache/CreateBaseTypeCache/GetItemSchema at all.
+    static std::string checkpoint_log;
+    inventory_log(checkpoint_log, "cp plan-begin catalog=%p", static_cast<const void*>(catalog));
     const auto plan = plan_fake_inventory_items(settings, overrides, catalog);
+    inventory_log(checkpoint_log, "cp plan-done n=%zu", plan.size());
+    for (const auto& spec : plan)
+        inventory_log(checkpoint_log, "cp plan-item def=%u paint=%d team=%d agent=%d id=%llx",
+                      unsigned(spec.definition), spec.paintkit, spec.team, spec.agent ? 1 : 0,
+                      static_cast<unsigned long long>(spec.item_id));
     // Reconcile on every tick: the fake items are a mirror of the current
     // selections, so anything the plan no longer contains (re-picked or
     // disabled skins) leaves the inventory again instead of accumulating
@@ -537,6 +548,8 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
     }
     void* const cache = base_type_cache(inventory);
     const auto removed = prune_stale(inventory, cache, plan);
+    inventory_log(checkpoint_log, "cp prune-done removed=%zu tracked=%zu", removed,
+                  created_.size());
     enabled_ = !plan.empty() || !created_.empty();
     if (plan.empty()) {
         inventory_log(last_log_, "sync plan=0 present=0 added=0 failed=0 removed=%zu tracked=%zu",
@@ -566,6 +579,9 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
     for (const auto& spec : plan) {
         if (void* const existing = bindings_->get_inventory_item_by_id(inventory, spec.item_id)) {
             created_.try_emplace(spec.item_id, nullptr);
+            inventory_log(checkpoint_log, "cp slot-present def=%u team=%d slot=%d view=%p",
+                          unsigned(spec.definition), spec.team,
+                          loadout_slot_for(existing, spec.team), existing);
             if (equip_in_loadout(inventory, existing, spec.item_id, spec.team, spec.agent))
                 ++equipped;
             ++present;
@@ -616,9 +632,11 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
             continue;
         }
         created_[spec.item_id] = item;
-        if (equip_in_loadout(inventory,
-                             bindings_->get_inventory_item_by_id(inventory, spec.item_id),
-                             spec.item_id, spec.team, spec.agent))
+        void* const view = bindings_->get_inventory_item_by_id(inventory, spec.item_id);
+        inventory_log(checkpoint_log, "cp slot-added def=%u team=%d slot=%d view=%p",
+                      unsigned(spec.definition), spec.team,
+                      view ? loadout_slot_for(view, spec.team) : -2, view);
+        if (equip_in_loadout(inventory, view, spec.item_id, spec.team, spec.agent))
             ++equipped;
         ++added;
     }
