@@ -141,8 +141,10 @@ void draw_esp_frame(ui::RenderQueue& queue, EspFrameOwner& owner, std::int32_t& 
                                 owner.class_handlers[class_index] != EntityOverlayHandler::none;
         if (registered) {
             const auto handler = owner.class_handlers[class_index];
-            if (handler == EntityOverlayHandler::hostage || handler == EntityOverlayHandler::planted_bomb)
-                c.world_config.item_models.add(handler == EntityOverlayHandler::planted_bomb,
+            if (handler == EntityOverlayHandler::hostage ||
+                handler == EntityOverlayHandler::planted_bomb ||
+                handler == EntityOverlayHandler::dropped_bomb)
+                c.world_config.item_models.add(handler != EntityOverlayHandler::hostage,
                                               reinterpret_cast<std::uintptr_t>(entity) + 4u);
             if (handler == EntityOverlayHandler::grenade_projectile)
                 c.world_config.item_models.add_grenade(reinterpret_cast<std::uintptr_t>(entity) + 4u);

@@ -816,87 +816,128 @@ void ModelRenderRuntime::draw_model(void* studio, const ModelDrawArguments& args
         }
     }
     const auto saved = save_state(studio);
+    // World-item chams (grenades, planted/dropped C4, hostages, dropped
+    // weapons). Kinds come from the ESP scan's renderable cache first; the
+    // model-name fallback covers anything the scan did not register. Kind
+    // indices match the material table built in the constructor:
+    // 0 = grenade (12/13), 1 = bomb (14/15), 2 = hostage (16/17),
+    // 3 = dropped weapon (7/11, the generic weapons groups).
+    // Chams follow their own toggles plus the item hotkey only; the
+    // world-ESP enable is a separate feature.
+    auto apply_world_item = [&](int kind) -> bool {
+        const auto& visible = kind == 0 ? settings.grenade_visible
+                            : kind == 1 ? settings.bomb_visible
+                            : kind == 2 ? settings.hostage_visible
+                                        : settings.weapons;
+        const auto& behind = kind == 0 ? settings.grenade_behind_wall
+                           : kind == 1 ? settings.bomb_behind_wall
+                           : kind == 2 ? settings.hostage_behind_wall
+                                       : settings.weapon_behind_wall;
+        const auto& key = kind == 0 ? world_items->grenade_key
+                        : kind == 1 ? world_items->bomb_key
+                        : kind == 2 ? world_items->hostage_key
+                                    : world_items->dropped_weapon_key;
+        if (!hotkey_active(key.value.binding, item_keys))
+            return false;
+        if (!visible.enabled.value && !behind.enabled.value)
+            return false;
+        const auto visible_index = kind == 0 ? 12u : kind == 1 ? 14u : kind == 2 ? 16u : 7u;
+        const auto behind_index = kind == 0 ? 13u : kind == 1 ? 15u : kind == 2 ? 17u : 11u;
+        if (behind.enabled.value) {
+            if (auto* material = prepare_material(&materials[behind_index])) {
+                invoke<void>(material, 29, std::int32_t(0x8000), true);
+                invoke<void>(material, 29, std::int32_t(0x4000), true);
+                override_material(studio, material);
+                modulate(studio, behind.primary_color.value);
+                limit_alpha(studio, behind.primary_color.value);
+                original_draw(studio, args);
+                override_material(studio, nullptr);
+                invoke<void>(material, 29, std::int32_t(0x8000), false);
+                invoke<void>(material, 29, std::int32_t(0x4000), false);
+                restore_state(studio, saved);
+            }
+        }
+        if (visible.enabled.value) {
+            if (auto* material = prepare_material(&materials[visible_index]))
+                override_material(studio, material);
+            modulate(studio, visible.primary_color.value);
+            limit_alpha(studio, visible.primary_color.value);
+        }
+        original_draw(studio, args);
+        restore_state(studio, saved);
+        return true;
+    };
+    auto item_kind_from_name = [&](const char* name, bool include_weapons) -> int {
+        if (!name)
+            return -1;
+        if (std::strstr(name, "hostage") != nullptr)
+            return 2;
+        if (std::strstr(name, "planted_c4") != nullptr || std::strstr(name, "eq_c4") != nullptr ||
+            std::strstr(name, "w_ied") != nullptr || std::strstr(name, "w_c4") != nullptr)
+            return 1;
+        if (std::strstr(name, "w_eq_smokegrenade") != nullptr ||
+            std::strstr(name, "w_eq_frag") != nullptr || std::strstr(name, "w_eq_flashbang") != nullptr ||
+            std::strstr(name, "w_eq_molotov") != nullptr || std::strstr(name, "w_eq_incgrenade") != nullptr ||
+            std::strstr(name, "w_eq_decoy") != nullptr)
+            return 0;
+        if (include_weapons &&
+            (std::strstr(name, "w_pist_") != nullptr || std::strstr(name, "w_rif_") != nullptr ||
+             std::strstr(name, "w_snip_") != nullptr || std::strstr(name, "w_shot_") != nullptr ||
+             std::strstr(name, "w_smg_") != nullptr || std::strstr(name, "w_mach_") != nullptr ||
+             std::strstr(name, "w_knife") != nullptr))
+            return 3;
+        return -1;
+    };
+    if (!frame.suppress_effects && world_items) {
+        // Fatality/Airflow logic: world items are chammed by entity/model
+        // identity on every engine pass (opaque, translucent-submodel
+        // 0x804, no-lighting 0x201, depth/SSAO alike), with no s260/flags
+        // pass filter. Debug-28 showed dropped world models never arrive
+        // on the plain pass the native gate accepts: w_eq_molotov_dropped
+        // only on (s260=0, flags=0x804), w_snip_ssg08_dropped only on
+        // (2,0x201)/(3,0). The engine's forced-material override type
+        // system ignores normal materials during depth passes, so applying
+        // on all passes is safe; the native gate below still guards the
+        // player/viewmodel/held-weapon paths. Held (non-dropped) weapons
+        // are excluded here so their owner/teammate logic in draw_weapon
+        // keeps priority; the in-gate fallback below handles them.
+        const auto renderable_id =
+            reinterpret_cast<std::uintptr_t>(read<void*>(args.info, 0x18));
+        int item_kind = -1;
+        if (world_items->item_models.contains_grenade(renderable_id))
+            item_kind = 0;
+        else if (world_items->item_models.contains(false, renderable_id))
+            item_kind = 2;
+        else if (world_items->item_models.contains(true, renderable_id))
+            item_kind = 1;
+        const auto* early_name = world_model_name(args.info);
+        if (item_kind < 0)
+            item_kind = item_kind_from_name(early_name, false);
+        if (item_kind < 0 && early_name && std::strstr(early_name, "_dropped") != nullptr)
+            item_kind = 3;
+        if (item_kind >= 0 && apply_world_item(item_kind)) {
+            static int item_logs = 0;
+            if (item_logs++ < 60)
+                engine::debug_log_line("model_render: cp itemchams kind=%d name=%s", item_kind,
+                                       early_name ? early_name : "(cache)");
+            return;
+        }
+    }
     if (!frame.suppress_effects && read<std::int32_t>(studio, 0x260) != 2 &&
         !(args.flags & 0x204)) {
-        // World-item chams (grenades, planted/dropped C4, hostages). Kinds
-        // come from the ESP scan's renderable cache first; the model-name
-        // fallback below covers anything the scan did not register. Kind
-        // indices match the material table built in the constructor:
-        // 0 = grenade (12/13), 1 = bomb (14/15), 2 = hostage (16/17).
-        // Chams follow their own toggles plus the item hotkey only; the
-        // world-ESP enable is a separate feature.
-        auto apply_world_item = [&](int kind) -> bool {
-            const auto& visible = kind == 0 ? settings.grenade_visible
-                                : kind == 1 ? settings.bomb_visible
-                                            : settings.hostage_visible;
-            const auto& behind = kind == 0 ? settings.grenade_behind_wall
-                               : kind == 1 ? settings.bomb_behind_wall
-                                           : settings.hostage_behind_wall;
-            const auto& key = kind == 0 ? world_items->grenade_key
-                            : kind == 1 ? world_items->bomb_key
-                                        : world_items->hostage_key;
-            if (!hotkey_active(key.value.binding, item_keys))
-                return false;
-            if (!visible.enabled.value && !behind.enabled.value)
-                return false;
-            const auto visible_index = kind == 0 ? 12u : kind == 1 ? 14u : 16u;
-            const auto behind_index = kind == 0 ? 13u : kind == 1 ? 15u : 17u;
-            if (behind.enabled.value) {
-                if (auto* material = prepare_material(&materials[behind_index])) {
-                    invoke<void>(material, 29, std::int32_t(0x8000), true);
-                    invoke<void>(material, 29, std::int32_t(0x4000), true);
-                    override_material(studio, material);
-                    modulate(studio, behind.primary_color.value);
-                    limit_alpha(studio, behind.primary_color.value);
-                    original_draw(studio, args);
-                    override_material(studio, nullptr);
-                    invoke<void>(material, 29, std::int32_t(0x8000), false);
-                    invoke<void>(material, 29, std::int32_t(0x4000), false);
-                    restore_state(studio, saved);
-                }
-            }
-            if (visible.enabled.value) {
-                if (auto* material = prepare_material(&materials[visible_index]))
-                    override_material(studio, material);
-                modulate(studio, visible.primary_color.value);
-                limit_alpha(studio, visible.primary_color.value);
-            }
-            original_draw(studio, args);
-            restore_state(studio, saved);
-            return true;
-        };
-        if (world_items) {
-            const auto renderable = reinterpret_cast<std::uintptr_t>(read<void*>(args.info, 0x18));
-            const bool grenade = world_items->item_models.contains_grenade(renderable);
-            const bool hostage = !grenade && world_items->item_models.contains(false, renderable);
-            const bool bomb = !grenade && !hostage && world_items->item_models.contains(true, renderable);
-            if ((grenade && apply_world_item(0)) || (hostage && apply_world_item(2)) ||
-                (bomb && apply_world_item(1)))
-                return;
-        }
         const auto category = classify(args.info, frame.classification);
         if (draw_viewmodel(studio, args, category, frame.camera_thirdperson) ||
             draw_weapon(studio, args, category, frame.entities, frame.camera_thirdperson))
             return;
         if (category == RenderedModel::other && world_items) {
-            // Thrown grenades, planted C4 and hostages classify as "other"
-            // (their renderables match no weapon/player table): identify
-            // them by model name so their chams work even when the ESP
-            // scan cache missed the entity this frame.
+            // Thrown grenades, planted/dropped C4, hostages and dropped
+            // weapons classify as "other" (their renderables match no
+            // weapon/player table): identify them by model name so their
+            // chams work even when the ESP scan cache missed the entity
+            // this frame. Held-weapon world models that land here (drawn
+            // by previews/attachments) use the generic weapons groups.
             if (const auto* name = world_model_name(args.info)) {
-                int kind = -1;
-                if (std::strstr(name, "hostage") != nullptr)
-                    kind = 2;
-                else if (std::strstr(name, "planted_c4") != nullptr ||
-                         std::strstr(name, "w_c4") != nullptr)
-                    kind = 1;
-                else if (std::strstr(name, "w_eq_smokegrenade") != nullptr ||
-                         std::strstr(name, "w_eq_frag") != nullptr ||
-                         std::strstr(name, "w_eq_flashbang") != nullptr ||
-                         std::strstr(name, "w_eq_molotov") != nullptr ||
-                         std::strstr(name, "w_eq_incgrenade") != nullptr ||
-                         std::strstr(name, "w_eq_decoy") != nullptr)
-                    kind = 0;
+                const int kind = item_kind_from_name(name, true);
                 if (kind >= 0 && apply_world_item(kind)) {
                     static int fallback_logs = 0;
                     if (fallback_logs++ < 60)

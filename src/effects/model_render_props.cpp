@@ -1,5 +1,6 @@
 #include "skeet/effects/model_render.hpp"
 #include "skeet/engine/interface_call.hpp"
+#include "skeet/engine/debug_log.hpp"
 #include <cstring>
 
 namespace skeet::effects {
@@ -72,17 +73,37 @@ void ModelRenderRuntime::draw_prop_batches_60(void* renderer, std::uintptr_t arg
                                               void* ragdoll_renderable_vtable,
                                               const esp::EffectsSettings& effects,
                                               bool suppressed) {
+    const bool hostage_chams = !suppressed && world_items && settings.hostage_visible.enabled.value &&
+                               hotkey_active(world_items->hostage_key.value.binding, item_keys);
+    const bool prop_tint = settings.props.value || effects.brightness.value == 2;
     if (!(flags & 0x200) && !suppressed && batches && stride == 0x60 &&
-        (settings.props.value || effects.brightness.value == 2)) {
+        (prop_tint || hostage_chams)) {
         const auto color =
             settings.props.value ? prop_color(settings.props_color.value) : night_color;
+        const auto hostage_color = prop_color(settings.hostage_visible.primary_color.value);
         for (std::int32_t batch = 0; batch < count; ++batch) {
             auto* record = static_cast<std::byte*>(batches[batch].vertices);
             if (!record)
                 continue;
             for (std::int32_t n = 0; n < batches[batch].count; ++n, record += 0x60) {
+                void* renderable = read<void*>(record, 0x48);
+                // Debug-28: the hostage model never appears on the studio
+                // slot-29 hook; brush/prop batch records are the remaining
+                // engine path that carries it. Tint hostage records with
+                // the hostage cham color (vertex multiply, like props).
+                if (hostage_chams && renderable &&
+                    world_items->item_models.contains(
+                        false, reinterpret_cast<std::uintptr_t>(renderable))) {
+                    multiply(record, hostage_color);
+                    static int hostage_logs = 0;
+                    if (hostage_logs++ < 10)
+                        engine::debug_log_line("model_render: cp hostageprop renderable=%p",
+                                               renderable);
+                    continue;
+                }
+                if (!prop_tint)
+                    continue;
                 if (!settings.props.value) {
-                    void* renderable = read<void*>(record, 0x48);
                     if (renderable && read<void*>(renderable, 0) == ragdoll_renderable_vtable)
                         continue;
                 }
