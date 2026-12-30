@@ -115,6 +115,8 @@ struct EffectsInstance {
         world.previous_wall_alpha = 1.0f;
         world.previous_prop_transparency = world.previous_prop_transparency_2 = 100;
         world.previous_night_rgb = 0;
+        world.previous_sky_rgb = 0;
+        world.previous_sky_enabled = false;
         callbacks.state.sky_name = "sky_csgo_night02";
         callbacks.state.saved_sky_name = nullptr;
         bindings.lifecycle.state.allocation_760 = nullptr;

@@ -408,6 +408,8 @@ struct RootVisualsTab final : Tab {
     WorldItemPreview grenade_items;
     std::unique_ptr<RemovalSelector> removals;
     std::unique_ptr<NightModeCheckbox> night_mode;
+    std::unique_ptr<Checkbox> sky_color_checkbox;
+    std::unique_ptr<ColorPicker> sky_color_picker;
     std::vector<std::unique_ptr<Widget>> teammate_controls;
     std::array<std::uint8_t, 8> preview_values{};
     std::vector<std::unique_ptr<Checkbox>> preview_controls;
@@ -463,6 +465,13 @@ struct RootVisualsTab final : Tab {
         night_color->parent = &models.category();
         models.category().elements.insert(models.category().elements.begin(), night_color);
         models.category().elements.insert(models.category().elements.begin(), night_mode.get());
+        auto* sky_enabled = menu_detail::value<BooleanConfig>(b.configuration, 0xB35CADD4u);
+        auto* sky_color = menu_detail::value<ColorConfig>(b.configuration, 0xE8455D2Au);
+        sky_color_checkbox = std::make_unique<Checkbox>(&models.category(), u"Sky color", sky_enabled, b.identities);
+        sky_color_picker = std::make_unique<ColorPicker>(&models.category(), sky_color, b.identities);
+        sky_color_picker->set_visible(false);
+        models.category().elements.insert(models.category().elements.begin() + 2, sky_color_checkbox.get());
+        models.category().elements.insert(models.category().elements.begin() + 3, sky_color_picker.get());
         removals = std::make_unique<RemovalSelector>(effects.category(), b.identities, effects);
         effects.category().elements.insert(effects.category().elements.begin(), removals.get());
         using namespace skeet::esp;
@@ -694,6 +703,8 @@ struct RootVisualsTab final : Tab {
         night_mode->set_visible(world);
         auto* night_color = effects.find(0x2A0B0DF3);
         night_color->set_visible(world && night_mode->state);
+        sky_color_checkbox->set_visible(world);
+        sky_color_picker->set_visible(world && sky_color_checkbox->value && *sky_color_checkbox->value);
         for (auto& control : world_preview_controls)
             control->set_visible(world);
         removals->sync();

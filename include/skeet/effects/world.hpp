@@ -20,6 +20,9 @@ struct WorldMaterialChange {
     bool fullbright = false;
     bool night = false;
     std::array<float, 3> color{};
+    bool sky = false;
+    bool sky_enabled = false;
+    std::array<float, 3> sky_color{};
 };
 // Complete 0x433D63B7, including excluded groups and the nine owned materials.
 void apply_world_material(void* material, const WorldMaterialChange& change,
@@ -98,6 +101,8 @@ public:
     WorldConvarOverride
         cascaded_shadows; //constructor+6F4, cl_csm_shadows; no current render override
     std::array<WorldConvarOverride, 4> sky; // +0x700/+0x70C/+0x718/+0x724
+    std::uint32_t previous_sky_rgb = 0;
+    bool previous_sky_enabled = false;
 
     void update(); // complete 0x433B9D00
     void

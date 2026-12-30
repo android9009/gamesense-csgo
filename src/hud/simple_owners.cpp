@@ -239,8 +239,8 @@ void draw_extra_indicators(ui::RenderQueue& queue, void* local, std::int32_t& cu
             (b.packed>>2)/32>=input.words.size()) return false;
         return hotkey_active(b,input);
     };
-    const auto high=window_settings.indicator_color ? *window_settings.indicator_color : 0xff3cc896u;
-    const auto low=window_settings.indicator_low_color ? *window_settings.indicator_low_color : 0xff0000ffu;
+    const auto high=0xff3cc896u;
+    const auto low=0xff0000ffu;
     const auto mask=std::uint32_t(context.feature_indicators.value);
     if ((mask&1024u) && enabled(0x96C0EF29u) && integer(0x4D6D88C6u)!=0) {
         const auto fraction=std::clamp(sample.desync/57.f,0.f,1.f);
@@ -251,10 +251,43 @@ void draw_extra_indicators(ui::RenderQueue& queue, void* local, std::int32_t& cu
         const auto limit=std::clamp(integer(0xF17FEF11u),1,15);
         const auto fraction=std::clamp(float(sample.choked[0])/float(limit),0.f,1.f);
         char text[80]{};
-        if (mask&8192u) std::snprintf(text,sizeof text,"FL");
-        else std::snprintf(text,sizeof text,"FL %d - %d - %d - %d - %d",sample.choked[0],sample.choked[1],sample.choked[2],sample.choked[3],sample.choked[4]);
+        std::snprintf(text,sizeof text,"FL %d - %d - %d - %d - %d",sample.choked[0],sample.choked[1],sample.choked[2],sample.choked[3],sample.choked[4]);
         esp::draw_indicator(context.scripts,queue,cursor,text,indicator_gradient(low,high,fraction),
-                            context.indicator_layout,-1,(mask&8192u) ? fraction : -1.f);
+                            context.indicator_layout,-1,-1.f);
+    }
+    if (mask&32768u) {
+        const auto* interval_ptr=context.ping_channel.feature.interval_per_tick;
+        const float interval=interval_ptr && std::isfinite(*interval_ptr) && *interval_ptr>0.001f && *interval_ptr<1.f ? *interval_ptr : 0.015625f;
+        const auto origin=field<std::array<float,3>>(local,offset(0x43468d30u,0x43468ed4u,0x2a671b42u));
+        const auto simtime=field<float>(local,offset(0x43469198u,0x4346A538u,0xD5FD2E2Cu));
+        if (std::isfinite(simtime) && std::isfinite(origin[0]) && std::isfinite(origin[1]) && std::isfinite(origin[2])) {
+            if (sample.lc_simtime_valid) {
+                const float delta_ticks=(simtime-sample.lc_simtime)/interval;
+                if (delta_ticks<0.f || (delta_ticks>0.f && delta_ticks<=64.f)) {
+                    const float dx=origin[0]-sample.lc_origin[0], dy=origin[1]-sample.lc_origin[1], dz=origin[2]-sample.lc_origin[2];
+                    sample.lc_teleport=dx*dx+dy*dy+dz*dz>64.f*64.f;
+                }
+            }
+            sample.lc_origin=origin;
+            sample.lc_simtime=simtime;
+            sample.lc_simtime_valid=true;
+        }
+        const auto tickbase=field<std::int32_t>(local,offset(0x43468BC4u,0x434693D8u,0x3D10B94Cu));
+        if (std::abs(tickbase-sample.lc_max_tickbase)>64) sample.lc_max_tickbase=0;
+        if (tickbase>sample.lc_max_tickbase) sample.lc_max_tickbase=tickbase;
+        else if (tickbase<sample.lc_max_tickbase)
+            sample.lc_defensive=std::min(14,std::max(0,sample.lc_max_tickbase-tickbase-1))>0;
+        const auto velocity=field<std::array<float,3>>(local,offset(0x4346A8E4u,0x434688CCu,0x36375C23u));
+        const auto flags=field<std::uint32_t>(local,offset(0x43468C24u,0x434688D0u,0xE2FBE695u));
+        float speed_sqr=0.f;
+        if (std::isfinite(velocity[0]) && std::isfinite(velocity[1]) && std::isfinite(velocity[2]))
+            speed_sqr=velocity[0]*velocity[0]+velocity[1]*velocity[1]+velocity[2]*velocity[2];
+        const bool on_ground=(flags&1u)!=0;
+        const bool breaking=sample.lc_teleport||sample.lc_defensive;
+        const bool can_break=speed_sqr>280.f*280.f && (!on_ground || !enabled(0x8494FC0Du));
+        if (breaking || can_break)
+            esp::draw_indicator(context.scripts,queue,cursor,"LC",breaking ? 0xFF15C27Bu : 0xFF0000FFu,
+                                context.indicator_layout,-1,-1.f);
     }
 }
 void SIMPLE_HUD draw_ping(void*, ui::RenderQueue* queue, void* local, std::int32_t* cursor) {

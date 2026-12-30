@@ -1,5 +1,6 @@
 #include "skeet/effects/world.hpp"
 #include "skeet/engine/interface_call.hpp"
+#include "skeet/engine/debug_log.hpp"
 #include "skeet/engine/hooks.hpp"
 #include "skeet/engine/native_data_image.hpp"
 #include <bit>
@@ -32,6 +33,7 @@ void* convar_parent(void* variable) {
     }
 }
 const esp::EffectsSettings* flash_settings = nullptr;
+int sky_tinted_materials = 0;
 bool suppress_flash(const esp::EffectsSettings& settings, void* argument) {
     if (settings.remove_flash.value && argument && (read<std::uint8_t>(argument, 0x10) & 1)) {
         void* name = read<void*>(argument, 8);
@@ -113,7 +115,8 @@ std::uint8_t classify_world_material(void* material, std::uint32_t group, bool d
 
 void apply_world_material(void* material, const WorldMaterialChange& change,
                           const std::array<void*, 9>& excluded) {
-    const auto group = hash_name(invoke<const char*>(material, 1));
+    const char* name = invoke<const char*>(material, 1);
+    const auto group = hash_name(name);
     if (group == 0x5CE5C520u || group == 0x74C16AE4u || group == 0x7E3CE5C1u ||
         group == 0xA1BEA871u || group == 0xF0813BA7u)
         return;
@@ -121,6 +124,14 @@ void apply_world_material(void* material, const WorldMaterialChange& change,
         if (owned == material)
             return;
     void* actual = invoke<void*>(material, 99);
+    if (change.sky && name && std::strstr(name, "sky")) {
+        if (change.sky_enabled)
+            invoke<void>(actual, 28, change.sky_color[0], change.sky_color[1], change.sky_color[2]);
+        else
+            invoke<void>(actual, 28, 1.0f, 1.0f, 1.0f);
+        ++sky_tinted_materials;
+        return;
+    }
     const auto flags = classify_world_material(actual, group, change.dust2);
     if (!flags)
         return;
@@ -179,6 +190,10 @@ void WorldRuntime::update() {
         changes |= brightness == 2 ? 4 : 8;
     if (brightness == 2 && previous_night_rgb != (settings.night_color.value & 0xFFFFFFu))
         changes |= 4;
+    const auto sky_rgb = settings.sky_color.value & 0xFFFFFFu;
+    const bool sky_enabled = settings.sky_color_enabled.value != 0;
+    if (sky_enabled != previous_sky_enabled || (sky_enabled && sky_rgb != previous_sky_rgb))
+        changes |= 0x40;
     if (!changes)
         return;
     WorldMaterialChange change;
@@ -187,6 +202,13 @@ void WorldRuntime::update() {
     change.wall_alpha = wall_alpha;
     change.fullbright = (change.refresh && brightness == 1) || (changes & 1);
     change.night = (change.refresh && brightness == 2) || (changes & 4);
+    change.sky = (changes & 0x40) != 0;
+    change.sky_enabled = sky_enabled;
+    if (change.sky)
+        for (unsigned i = 0; i != 3; ++i)
+            change.sky_color[i] =
+                float(std::uint8_t(sky_rgb >> (i * 8))) * 0.003921568859368563f;
+    sky_tinted_materials = 0;
     if (change.fullbright) {
         const char* level = invoke<const char*>(interfaces.engine, 53);
         change.dust2 = level && (hash_name(level) ^ 0x92CA5DF1u) == 0x1D7A7522u;
@@ -205,6 +227,9 @@ void WorldRuntime::update() {
         handle = invoke<std::uint16_t>(interfaces.material_system, 87, handle);
     }
     invoke<void>(interfaces.material_system, 119, context);
+    if (change.sky && sky_enabled && !previous_sky_enabled)
+        engine::debug_log_line("sky color applied materials=%d rgb=%06x", sky_tinted_materials,
+                               sky_rgb);
     if (changes & 0xC) {
         const auto limit = read<std::int32_t>(interfaces.entity_list, 0x24);
         for (std::int32_t index = *interfaces.max_clients + 1; index < limit; ++index) {
@@ -226,6 +251,8 @@ void WorldRuntime::update() {
         previous_wall_alpha = 1.0f;
     if (changes & 4)
         previous_night_rgb = settings.night_color.value & 0xFFFFFFu;
+    previous_sky_rgb = sky_rgb;
+    previous_sky_enabled = sky_enabled;
     material_flags = (material_flags & 0xF8) | (settings.brightness.value == 1) |
                      (settings.brightness.value == 2 ? 2 : 0) |
                      (settings.wall_transparency.value == 100 ? 0 : 4);

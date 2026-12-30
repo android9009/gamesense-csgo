@@ -28,6 +28,8 @@ struct EffectsSettings {
     BooleanConfig harmless_molotovs;
     ColorConfig harmless_molotov_color;
     IntegerConfig molotov_percent;
+    BooleanConfig sky_color_enabled;
+    ColorConfig sky_color;
 };
 void initialize_effects_settings(ConfigRegistries& registries, EffectsSettings& settings) noexcept;
 
