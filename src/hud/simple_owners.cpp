@@ -4,6 +4,7 @@
 #include "skeet/hud/extra_indicators.hpp"
 #include "skeet/text_metrics.hpp"
 #include "skeet/engine/interface_call.hpp"
+#include "skeet/engine/debug_log.hpp"
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -82,6 +83,16 @@ template <class T> T field(const void* object, std::ptrdiff_t offset) {
 std::uint32_t offset(std::uint32_t pointer, std::uint32_t key, std::uint32_t mask) {
     const auto& globals = process_context->offsets.globals;
     return *globals.pointers.at(pointer) ^ globals.keys.at(key) ^ mask;
+}
+// find()-based variant: a wrong/missing operand must never throw out of a
+// HUD draw (the K/D crash: swapped pointer/key operands made .at() throw).
+std::uint32_t resolve_offset(std::uint32_t pointer, std::uint32_t key, std::uint32_t mask) noexcept {
+    const auto& globals = process_context->offsets.globals;
+    const auto p = globals.pointers.find(pointer);
+    const auto k = globals.keys.find(key);
+    if (p == globals.pointers.end() || k == globals.keys.end() || !p->second)
+        return 0;
+    return *p->second ^ k->second ^ mask;
 }
 void* allocate(std::size_t size) { //complete43387448, exact native size
     const auto memory = process_context->lifecycle.memory;
@@ -277,11 +288,21 @@ void draw_extra_windows(ui::RenderQueue& q, const SimpleHudOwnersContext& c) {
                 if (label_visible>0.5) push("SPEED",k_white,true,1,progress>=0.99f?0:label_visible+2);
             }
         }
-        if ((options&128) && connected && c.player_resource) {
+        if ((options&128) && connected && c.player_resource &&
+            reinterpret_cast<std::uintptr_t>(c.player_resource)>0x10000u &&
+            (reinterpret_cast<std::uintptr_t>(c.player_resource)&3u)==0) {
             const auto local_index=engine?engine::invoke<int>(engine,12):0;
-            const auto kills_off=offset(0x43468DF4u,0x43467168u,0x6D5B1E34u);
-            const auto deaths_off=offset(0x43467DB8u,0x4346A6A0u,0x0896CC62u);
-            if (local_index>=1&&local_index<64&&kills_off<0x10000u&&deaths_off<0x10000u) {
+            // Netvar table rows are (key, pointer, mask); offset() takes
+            // (pointer, key, mask) like the velocity triple.
+            const auto kills_off=resolve_offset(0x43467168u,0x43468DF4u,0x6D5B1E34u);
+            const auto deaths_off=resolve_offset(0x4346A6A0u,0x43467DB8u,0x0896CC62u);
+            if (kills_off==0||deaths_off==0||kills_off>=0x10000u||deaths_off>=0x10000u) {
+                static bool kd_offset_warned=false;
+                if (!kd_offset_warned) {
+                    kd_offset_warned=true;
+                    engine::debug_log_line("watermark kd: unresolved player-resource offsets kills=0x%X deaths=0x%X",kills_off,deaths_off);
+                }
+            } else if (local_index>=1&&local_index<64) {
                 const int kills=field<std::int32_t>(c.player_resource,std::ptrdiff_t(kills_off)+std::ptrdiff_t(local_index*4));
                 const int deaths=field<std::int32_t>(c.player_resource,std::ptrdiff_t(deaths_off)+std::ptrdiff_t(local_index*4));
                 if (kills>=0&&kills<1000&&deaths>=0&&deaths<1000) {
