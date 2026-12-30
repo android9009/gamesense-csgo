@@ -267,12 +267,54 @@ void* NativeInventoryChanger::base_type_cache(void* inventory) {
     }
     return cache;
 }
+void* NativeInventoryChanger::validated_soc_data(void* view) {
+    if (!bindings_ || !bindings_->get_soc_data || !bindings_->text_begin ||
+        !plausible_pointer(view))
+        return nullptr;
+    // Game code must never be entered with a pointer taken from the view
+    // vector without validation (debug-9 crashed exactly there on a
+    // garbage tail entry). The view vtable is the validation: only real
+    // C_EconItemView objects (vtable at client+0xCBA120) may be passed to
+    // the game's GetSOCData. Its fast path trusts the cached soc-data
+    // field at view+0x210, which our created views may not carry; the
+    // slow path then resolves the econ item through the cache by ID --
+    // which is what the direct field read in the token scan missed.
+    const auto expect_vt =
+        reinterpret_cast<std::uintptr_t>(bindings_->text_begin) - 0x1000 + 0xCBA120;
+    if (field<std::uintptr_t>(view, 0) != expect_vt)
+        return nullptr;
+    return bindings_->get_soc_data(view);
+}
 bool NativeInventoryChanger::remove_one(void* inventory, void* cache, std::uint64_t item_id,
                                         void* created) {
     void* const view = bindings_->get_inventory_item_by_id(inventory, item_id);
+    // The object we created is the authoritative cache entry: we handed
+    // exactly that pointer to AddObject. GetSOCData on the view is only a
+    // fallback for leftovers from a previous injection (created unknown).
+    // Panorama enumerates the type cache, so removing the wrong pointer
+    // (or none, when the soc-data lookup came back null and overwrote a
+    // valid created pointer) left the shared object visible as a stale
+    // duplicate even though the sync log counted the removal.
     void* econ_item = created;
-    if (view && bindings_->get_soc_data)
-        econ_item = bindings_->get_soc_data(view);
+    void* socdata_item = nullptr;
+    if (view && bindings_->get_soc_data) {
+        socdata_item = bindings_->get_soc_data(view);
+        if (!econ_item)
+            econ_item = socdata_item;
+    }
+    {
+        static std::string remove_diag_seen;
+        char key[32]{};
+        std::snprintf(key, sizeof key, "%llx;", static_cast<unsigned long long>(item_id));
+        if (remove_diag_seen.find(key) == std::string::npos) {
+            remove_diag_seen += key;
+            engine::debug_log_line(
+                "inventory changer: cp removediag id=%llx created=%p socdata=%p raw210=%p "
+                "view=%p cache=%p",
+                static_cast<unsigned long long>(item_id), created, socdata_item,
+                view ? field<void*>(view, kViewSocData) : nullptr, view, cache);
+        }
+    }
     if (view)
         unequip_in_loadout(inventory, view, item_id);
     if (view) {
@@ -293,6 +335,8 @@ bool NativeInventoryChanger::remove_one(void* inventory, void* cache, std::uint6
     }
     if (cache && econ_item) {
         engine::invoke<void*>(cache, 3, econ_item); // RemoveObject
+        if (socdata_item && socdata_item != econ_item && plausible_pointer(socdata_item))
+            engine::invoke<void*>(cache, 3, socdata_item);
         return true;
     }
     return false;
@@ -312,11 +356,13 @@ std::size_t NativeInventoryChanger::prune_stale(void* inventory, void* cache,
     // Fakes left behind by a previous injection survive in the game inventory
     // while created_ starts empty on (re)inject; sweep the view vector once
     // per inventory for our 0xE000-marked IDs the plan does not contain.
-    // The sweep reads the SO-data field directly instead of calling the
-    // game's GetSOCData: game code must never be entered with a pointer
-    // taken from the vector without validation (debug-9 crashed exactly
-    // there on a garbage tail entry). Within a session created_ tracking
-    // covers everything, so one pass per inventory is enough.
+    // The sweep resolves each view's econ item through the vtable-
+    // validated GetSOCData wrapper: game code must never be entered with
+    // a pointer taken from the vector without validation (debug-9 crashed
+    // exactly there on a garbage tail entry), and the raw soc-data field
+    // at +0x210 is not populated on every view. Within a session
+    // created_ tracking covers everything, so one pass per inventory is
+    // enough.
     if (!swept_) {
         swept_ = true;
         auto** const elements = field<void**>(inventory, kInventoryViewVector);
@@ -326,7 +372,7 @@ std::size_t NativeInventoryChanger::prune_stale(void* inventory, void* cache,
                 void* const view = elements[i];
                 if (!plausible_pointer(view))
                     continue;
-                void* const econ_item = field<void*>(view, kViewSocData);
+                void* const econ_item = validated_soc_data(view);
                 if (!plausible_pointer(econ_item))
                     continue;
                 const auto id = field<std::uint64_t>(econ_item, kItemId);
@@ -366,9 +412,9 @@ std::int32_t NativeInventoryChanger::loadout_slot_for(void* view, std::int32_t t
     // weapons usable on that side (and genuinely for side-restricted ones
     // like FAMAS on T). Dump the raw array once per (definition, team) so
     // the log shows whether the other team's entry exists to fall back to.
-    void* const econ = field<void*>(view, kViewSocData);
-    const auto defindex =
-        plausible_pointer(econ) ? field<std::uint16_t>(econ, kDefinition) : std::uint16_t(0);
+    // The view's own definition-index field (what GetItemDefinition
+    // reads at +0x1EA); the econ-side field is not reliably reachable.
+    const auto defindex = field<std::uint16_t>(view, 0x1EA);
     static std::string slot_diag_seen;
     char key[64]{};
     std::snprintf(key, sizeof key, "%p:%d;", definition, team);
@@ -672,7 +718,7 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
                 ++diag_views;
                 if (expect_vt && field<std::uintptr_t>(view, 0) == expect_vt)
                     ++diag_vt;
-                void* const econ = field<void*>(view, kViewSocData);
+                void* const econ = validated_soc_data(view);
                 if (!plausible_pointer(econ))
                     continue;
                 ++diag_econs;

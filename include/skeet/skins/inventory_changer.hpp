@@ -75,6 +75,8 @@ private:
     bool equip_in_loadout(void* inventory, void* view, std::uint64_t item_id, std::int32_t team,
                           bool agent = false);
     void unequip_in_loadout(void* inventory, void* view, std::uint64_t item_id);
+    // Game GetSOCData, callable only on a vtable-validated view.
+    void* validated_soc_data(void* view);
     std::size_t remove_tracked(void* inventory);
     // One-shot reconnaissance used while the creator signature is
     // unresolved: locates the CEconItem vtable through a real inventory
