@@ -1,12 +1,15 @@
 #include "skeet/events/server_impacts.hpp"
 #include "skeet/engine/interface_call.hpp"
+#include "skeet/hud/bullet_tracers.hpp"
 #include <array>
 #include <immintrin.h>
 
 namespace skeet::events {
 void process_server_impact(ServerImpactRuntime& runtime, GameEventReader& event,
                            EventPlayerIndices& players) {
-    if (!runtime.settings.bullet_impacts.value || runtime.bindings.suspended)
+    const bool impacts_on = runtime.settings.bullet_impacts.value != 0;
+    const bool tracers_on = runtime.settings.bullet_tracers.value != 0;
+    if ((!impacts_on && !tracers_on) || runtime.bindings.suspended)
         return;
     FieldValue user, coordinate;
     if (event.read(0x8361150E, FieldType::integer, user))
@@ -21,6 +24,12 @@ void process_server_impact(ServerImpactRuntime& runtime, GameEventReader& event,
     }
     const auto index = players.player_for_user_id(user.integer);
     if (index != players.local_player_index())
+        return;
+    // Bullet tracers redux (Lua port): a local bullet_impact records an
+    // eye->impact segment that lives for two seconds.
+    if (tracers_on && hud::bullet_tracer_state.eye_valid)
+        hud::bullet_tracer_state.record(hud::bullet_tracer_state.last_eye, position);
+    if (!impacts_on)
         return;
     const std::array<float, 3> minimum{-1.0f, -1.0f, -1.0f};
     const std::array<float, 3> maximum{1.0f, 1.0f, 1.0f}, rotation{};

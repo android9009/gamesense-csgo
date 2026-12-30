@@ -220,7 +220,10 @@ void EFFECT_FAST frame_entry(void* object, std::uint8_t refresh) { //433C8C2A
         return;
     auto* owner =
         static_cast<FrameEndpoint*>(static_cast<engine::FrameUpdateEndpoint*>(object))->owner;
-    owner->set_impact_listener(owner->bindings.command.world.settings.bullet_impacts.value);
+    const auto& effect_settings = owner->bindings.command.world.settings;
+    // The bullet_impact listener also feeds bullet tracer recording.
+    owner->set_impact_listener(static_cast<std::uint8_t>(effect_settings.bullet_impacts.value |
+                                                         effect_settings.bullet_tracers.value));
 }
 #undef EFFECT_MEMBER
 #undef EFFECT_FAST

@@ -1,10 +1,10 @@
 #include "skeet/esp/packet_tracers.hpp"
 
 namespace skeet::esp {
-// fix53: bullet tracers moved to the Lua redux model (local eye->impact lines
-// recorded by effects/bullet_impact_command_owner.cpp and painted by
-// hud/bullet_tracers.cpp from the effects HUD entry). This packet endpoint
-// now only feeds the dormant radar, which shared the same decoded packet.
+// fix53: enemy bullet beams removed. fix57: bullet tracers redux records
+// local-only eye->impact lines from server bullet_impact events
+// (events/server_impacts.cpp, painted by hud/bullet_tracers.cpp). This
+// packet endpoint now only feeds the dormant radar.
 void process_esp_packet(const void* packet, PacketTracerState&, SoundOverlay&,
                         const SoundOverlayContext& sound, const EffectsSettings&,
                         const PacketTracerBindings& bindings) {

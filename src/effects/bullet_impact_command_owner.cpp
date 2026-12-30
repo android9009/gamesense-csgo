@@ -64,11 +64,14 @@ static_assert(offsetof(ImpactTraceFilter, mask) == 0x18);
 
 void process_bullet_impacts(EffectsCommandOwner& owner, const client::CommandFrame& frame,
                             void* player, const client::Command& command) {
+    // fix57: bullet tracers redux records from server bullet_impact events
+    // (local player only, events/server_impacts.cpp); this command phase
+    // only keeps the latest local eye position for that recording.
+    hud::bullet_tracer_state.note_eye(frame.origin_dc);
     auto& settings = owner.world.settings;
     const auto& bindings = owner.bindings;
     const bool impacts_on = settings.bullet_impacts.value != 0;
-    const bool tracers_on = settings.bullet_tracers.value != 0;
-    if ((!impacts_on && !tracers_on) || owner.world.suspended)
+    if (!impacts_on || owner.world.suspended)
         return;
     auto* weapon = reinterpret_cast<void*>(std::uintptr_t(frame.weapon_address));
     if (!weapon || !frame.weapon_data_address || game_rule_override(bindings))
@@ -122,10 +125,6 @@ void process_bullet_impacts(EffectsCommandOwner& owner, const client::CommandFra
                                  frame.origin_dc, direction, filter, query);
     for (std::int32_t i = 0; i < std::bit_cast<std::int32_t>(query.point_count); ++i) {
         const auto& point = query.points[std::size_t(i)];
-        if (tracers_on)
-            hud::bullet_tracer_state.record(frame.origin_dc, {point[0], point[1], point[2]});
-        if (!impacts_on)
-            continue;
         const RageVector minimum{-1.0f, -1.0f, -1.0f}, maximum{1.0f, 1.0f, 1.0f}, rotation{};
         const auto duration =
             _mm_cvtss_f32(_mm_cvtepi32_ps(_mm_cvtsi32_si128(settings.impact_duration.value)));
