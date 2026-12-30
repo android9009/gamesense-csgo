@@ -498,17 +498,13 @@ bool evaluate_target_hitchance_impl(FinalHitchanceContext& context,
         producer ? final_target_detail::select_studio_hitbox(context, *producer, candidate, record)
                  : (candidate.primary.flags & 1U) && (record.header.flags & 0x80U) &&
                        context.local_hitboxes[std::size_t(candidate.primary.hitbox)].radius > 0.0f;
-    // fix74: at the smallest achievable spread the evaluated chance is the
-    // best this point can ever get, so fire even at reduced hitchance.
-    const float current_inaccuracy =
-        producer ? producer->frame.inaccuracy_c4 : context.inaccuracy;
-    const float floor_inaccuracy =
-        producer ? producer->frame.adjusted_spread_160 - producer->frame.spread_d0
-                 : context.inaccuracy_floor;
-    const bool spread_at_floor = floor_inaccuracy > 0.0f &&
-                                 current_inaccuracy <= floor_inaccuracy * 1.1f + 0.0001f;
-    const float effective_minimum_chance =
-        spread_at_floor ? minimum_chance * 0.5f : minimum_chance;
+    // fix82: minimum hit chance is a hard floor. fix74 halved it whenever
+    // the spread sat at its floor (i.e. almost every standing shot), which
+    // silently turned a 73% minimum into 36.5% and produced sub-minimum
+    // shots at 54-67%. The user-facing minimum is never reduced here; the
+    // override value (already folded into minimum_chance by the preamble)
+    // remains the only way to lower it.
+    const float effective_minimum_chance = minimum_chance;
     const auto plan = plan_final_hitchance(
         safe, effective_minimum_chance, context.context_flags, candidate.entity_index,
         producer ? producer->state.previous_targets : context.previous_targets);
