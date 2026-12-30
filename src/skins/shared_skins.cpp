@@ -213,6 +213,7 @@ struct SteamIdentity {
 static_assert(sizeof(SteamIdentity) == 136);
 constexpr std::uint64_t kSteamBase = 76561197960265728ULL; // public individual desktop
 constexpr int kChannel = 42;
+constexpr std::uint32_t kFakeAid = 0xFE57B001u; // simulated test peer
 constexpr int kSendFlags = 8 + 32; // reliable | auto-restart broken session
 
 SteamIdentity identity_for(std::uint32_t aid) {
@@ -428,6 +429,31 @@ void SharedSkinsRuntime::rebuild_roster() {
         if (i == local_index_)
             local_aid_ = aid;
     }
+    // Test mode: the first bot on the server becomes a simulated peer.
+    if (settings_.shared_skins_test.value) {
+        int bot = 0;
+        for (int i = 1; i <= 64; ++i) {
+            if (i == local_index_)
+                continue;
+            if (std::to_integer<unsigned char>(base[off_.resource_connected + i]) == 1 &&
+                readf<std::uint32_t>(base, off_.resource_account + i * 4) == 0) {
+                bot = i;
+                break;
+            }
+        }
+        if (!bot) {
+            warn_once(warned_test_nobot_, "test", "no bot found; add bots in offline practice");
+            if (test_bot_ent_) {
+                forget_player(test_bot_ent_);
+                test_bot_ent_ = 0;
+            }
+        } else {
+            if (test_bot_ent_ && test_bot_ent_ != bot)
+                forget_player(test_bot_ent_);
+            test_bot_ent_ = bot;
+            roster_[kFakeAid] = bot;
+        }
+    }
 }
 
 std::vector<std::string> SharedSkinsRuntime::build_payloads(void* local) {
@@ -508,6 +534,60 @@ std::vector<std::string> SharedSkinsRuntime::build_payloads(void* local) {
     return list;
 }
 
+std::vector<std::string> SharedSkinsRuntime::build_fake_payloads(int bot_ent) {
+    std::vector<std::string> out;
+    void* bot = ent_ptr(bot_ent);
+    if (!bot)
+        return out;
+    std::uint16_t def = 7;
+    if (void* weapon = handle_ptr(readf<std::uint32_t>(bot, off_.active_weapon))) {
+        const auto held = readf<std::uint16_t>(weapon, off_.definition);
+        if (held)
+            def = held;
+    }
+    out.push_back(encode_skin(507, 415, 0, 0.01f, 1337, false)); // karambit
+    out.push_back(encode_skin(def, 449, 661, 0.15f, 777, false));
+    out.push_back(encode_skin(5034, 1006, 0, 0.05f, -1, false)); // specialist gloves
+    if (fake_agent_idx_ < 0) {
+        fake_agent_idx_ = 0;
+        if (void* local = local_player_ptr()) {
+            const auto own = std::uint16_t(readf<std::int16_t>(local, off_.model_index));
+            if (is_agent_model(own))
+                fake_agent_idx_ = own;
+        }
+        if (!fake_agent_idx_) {
+            static constexpr const char* candidates[] = {
+                "models/player/custom_player/legacy/ctm_st6_varianta.mdl",
+                "models/player/custom_player/legacy/ctm_swat_varianta.mdl",
+                "models/player/custom_player/legacy/tm_phoenix_varianta.mdl",
+                "models/player/custom_player/legacy/tm_jumpsuit_varianta.mdl",
+            };
+            for (const char* path : candidates) {
+                const int idx = model_index_of(path);
+                if (idx > 0 && is_agent_model(idx)) {
+                    fake_agent_idx_ = idx;
+                    break;
+                }
+            }
+        }
+    }
+    if (fake_agent_idx_ > 0)
+        out.push_back({char(kMagicAgent), char(fake_agent_idx_ & 0xFF),
+                       char((fake_agent_idx_ >> 8) & 0xFF)});
+    const auto tag_packet = [](std::uint16_t key) {
+        std::string packet;
+        packet.push_back(char(kMagicName));
+        packet.push_back(char(key & 0xFF));
+        packet.push_back(char((key >> 8) & 0xFF));
+        packet += "TESTBOT";
+        return packet;
+    };
+    out.push_back(tag_packet(0));
+    if (!is_knife_def(def))
+        out.push_back(tag_packet(def));
+    return out;
+}
+
 bool SharedSkinsRuntime::steam_init() {
     if (msgs_)
         return true;
@@ -549,7 +629,10 @@ void SharedSkinsRuntime::manage_sessions(double now) {
         std::array<std::byte, 512> status{};
         const int state = engine::invoke<std::int32_t>(msgs_, 5, &identity, info.data(),
                                                        status.data());
+        const bool was_up = peer.up;
         peer.up = state == 3; // k_ESteamNetworkingConnectionState_Connected
+        if (peer.up && !was_up)
+            engine::debug_log_line("[shared-skins] peer %u connected", aid);
         if (peer.up) {
             peer.open = true;
             peer.fails = 0;
@@ -678,6 +761,11 @@ void SharedSkinsRuntime::on_packet(std::uint32_t aid, const std::string& data) {
     if (owner == roster_.end())
         return;
     const int ent = owner->second;
+    if (!logged_peers_.count(aid)) {
+        logged_peers_.insert(aid);
+        engine::debug_log_line("[shared-skins] first packet from %u (%u bytes)", aid,
+                               unsigned(data.size()));
+    }
     const double now_seconds = now();
     const auto room = [](auto& table, auto key) {
         return table.count(key) != 0 || table.size() < 16;
@@ -1269,6 +1357,10 @@ void SharedSkinsRuntime::tick(void* local_player) {
             last_send_ = now_seconds;
             last_key_ = key;
             queue_ = payloads;
+        }
+        if (settings_.shared_skins_test.value && test_bot_ent_) {
+            for (const auto& packet : build_fake_payloads(test_bot_ent_))
+                on_packet(kFakeAid, packet);
         }
     }
     if (now_seconds - last_accept_ > 1) {

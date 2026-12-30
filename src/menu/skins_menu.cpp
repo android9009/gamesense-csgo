@@ -23,6 +23,7 @@ constexpr Requirement required[] = {
     {0x9AB5333C, ConfigType::boolean}, {0xB6218FEC, ConfigType::integer_array},
     {skins::inventory_changer_hash, ConfigType::boolean},
     {0x5AA3ED5Cu, ConfigType::boolean},
+    {0x7E570001u, ConfigType::boolean},
 };
 }
 SkinsMenu::SkinsMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentities& identities,
@@ -100,6 +101,7 @@ SkinsMenu::SkinsMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentities& ide
                                 boolean(skins::inventory_changer_hash), identities);
     inventory_->callbacks.push_back({this, inventory_changed});
     shared_skins_ = &add<Checkbox>(models_, 0x5AA3ED5C, u"Shared skins", boolean(0x5AA3ED5C), identities);
+    shared_skins_test_ = &add<Checkbox>(models_, 0x7E570001, u"Shared skins test", boolean(0x7E570001), identities);
     weapon_ = std::make_unique<Category>(&tab, u"Weapon skin", GridPosition{12, 12, 0, 24}, 14,
                                          false, identities);
     tab.categories.push_back(weapon_.get());

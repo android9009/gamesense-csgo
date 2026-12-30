@@ -36,6 +36,7 @@ void Settings::initialize(ConfigRegistries& registries) {
     initialize_boolean_config(r, filter_by_weapon, 0x9AB5333C);
     initialize_boolean_config(r, inventory_changer, inventory_changer_hash);
     initialize_boolean_config(r, shared_skins, 0x5AA3ED5Cu);
+    initialize_boolean_config(r, shared_skins_test, 0x7E570001u);
     shared_skins.value = 1; // on by default, like the Lua script
     weapons.hash = 0xB6218FEC;
     weapons.type = ConfigType::integer_array;

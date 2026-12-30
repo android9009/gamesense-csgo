@@ -115,6 +115,10 @@ private:
     std::map<int, double> glove_made_;
     std::vector<std::pair<int, void*>> doomed_;
     std::map<std::uint32_t, Peer> peers_;
+    std::unordered_set<std::uint32_t> logged_peers_;
+    int test_bot_ent_ = 0;
+    int fake_agent_idx_ = -1;
+    bool warned_test_nobot_ = false;
     std::unordered_set<int> agent_ok_cache_;
 
     std::vector<std::string> queue_;
@@ -142,6 +146,7 @@ private:
 
     void rebuild_roster();
     std::vector<std::string> build_payloads(void* local);
+    std::vector<std::string> build_fake_payloads(int bot_ent);
     void manage_sessions(double now);
     bool steam_init();
     void read_messages(bool process);
