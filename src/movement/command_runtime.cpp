@@ -52,7 +52,10 @@ void process(MovementCommandOwner& owner, void* player, void* weapon, client::Co
                                 player_bindings.fields.water_state_ac7f2913, sizeof water);
         const bool airborne = !(movement_command_player_flags(player, bindings) & on_ground) &&
                               water < 2 && !(feedback.original_buttons & speed_button);
-        if (airborne && should_stop_in_air(direction, feedback.original_buttons)) {
+        // Stop on shift reaches the stop branch even though speed otherwise
+        // gates the whole air block off (airborne excludes speed).
+        if ((airborne || (direction & stop_on_shift_air_strafe_bit)) &&
+            should_stop_in_air(direction, feedback.original_buttons)) {
             apply_air_stop(command.movement, movement_command_velocity(player, bindings),
                            angles.yaw, owner.side_magnitude);
         } else if (use_legit_air_strafe(direction)) {

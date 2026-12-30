@@ -314,8 +314,10 @@ void synthesize_release_command(MovementReleaseRuntime& runtime, void* player, v
             if (runtime.force_duck_mode == 1 && !(command.movement.buttons & back_button))
                 command.movement.buttons |= duck_button;
         }
-        if (runtime.config.air_strafe.value && !(feedback.original_buttons & speed_button)) {
-            const auto direction = std::uint32_t(runtime.config.air_strafe_direction.value);
+        const auto direction = std::uint32_t(runtime.config.air_strafe_direction.value);
+        if (runtime.config.air_strafe.value &&
+            (!(feedback.original_buttons & speed_button) ||
+             (direction & stop_on_shift_air_strafe_bit))) {
             if (!(simulation.player_flags & on_ground) &&
                 should_stop_in_air(direction, feedback.original_buttons)) {
                 apply_air_stop(command.movement, simulation.velocity, command.angles[1],

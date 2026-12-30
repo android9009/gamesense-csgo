@@ -8,6 +8,7 @@ namespace skeet {
 // Stored in the existing direction bitmask so old presets default to off.
 inline constexpr std::uint32_t legit_air_strafe_bit = 4u;
 inline constexpr std::uint32_t stop_air_strafe_bit = 8u;
+inline constexpr std::uint32_t stop_on_shift_air_strafe_bit = 16u;
 inline constexpr std::uint32_t air_strafe_direction_bits = 3u;
 inline constexpr std::uint32_t wasd_buttons =
     forward_button | back_button | move_left_button | move_right_button;
@@ -36,7 +37,11 @@ inline bool use_legit_air_strafe(std::uint32_t direction) noexcept {
     return (direction & legit_air_strafe_bit) && !active_rage;
 }
 inline bool should_stop_in_air(std::uint32_t direction, std::uint32_t buttons) noexcept {
-    return (direction & stop_air_strafe_bit) && !(buttons & wasd_buttons);
+    if ((direction & stop_air_strafe_bit) && !(buttons & wasd_buttons))
+        return true;
+    // Stop on shift: holding speed stops in the air instead of the caller
+    // gates disabling the strafer entirely while speed is held.
+    return (direction & stop_on_shift_air_strafe_bit) && (buttons & speed_button);
 }
 
 inline void apply_air_stop(UserCommand& command, MovementVector velocity, float yaw,
