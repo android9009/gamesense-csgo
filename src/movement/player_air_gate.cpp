@@ -73,8 +73,10 @@ PlayerAirGateResult process_player_air_gate(const PlayerAirGateSettings& setting
     if (settings.bunny_hop_enabled)
         suppress_airborne_jump(true, player_flags, bindings.bunny_hop_guard, command);
 
-    if (!(scheduler_flags & 8u) || !(*bindings.speed_policy_flags & 0x80u) ||
-        !(frame.feedback->original_buttons & speed_button) || !weapon ||
+    // fix79: jump scout no longer requires holding shift (the speed button /
+    // slow-motion walk). The air brake now engages whenever the Jump scout
+    // option is on, a stop is published and the scout can fire.
+    if (!(scheduler_flags & 8u) || !(*bindings.speed_policy_flags & 0x80u) || !weapon ||
         field<std::uint16_t>(weapon, fields.weapon_definition_5c9f0fbb) != 40u ||
         field<std::uint8_t>(weapon, fields.weapon_blocked_b8969256) != 0u)
         return result;
