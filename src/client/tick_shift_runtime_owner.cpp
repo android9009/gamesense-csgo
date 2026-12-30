@@ -133,7 +133,7 @@ struct TickShiftRuntimeOwner::Data {
                {offset(s, 0x43468378u), offset(s, 0x4346836Cu), offset(s, 0x43468BF4u),
                 offset(s, 0x43468E78u), offset(s, 0x4346A438u), offset(s, 0x434693D8u),
                 offset(s, 0x434670ECu), offset(s, 0x43467AA4u), offset(s, 0x43467A6Cu),
-                offset(s, 0x43468BCCu), offset(s, 0x434688CCu), offset(s, 0x43468C00u)},
+                offset(s, 0x434670CCu), offset(s, 0x4346A8E4u), offset(s, 0x43468A34u)},
                s.data().native_cell<std::array<std::uint32_t, 3>>(0x43474580u),
                {s.data().native_cell<void*>(0x4346A894u), 0xF0},
                {s.data().native_cell<void*>(0x4346A894u), 0xF4},
