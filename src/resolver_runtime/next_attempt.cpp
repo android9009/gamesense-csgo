@@ -25,6 +25,7 @@ std::uint8_t choose_next_attempt(const AttemptOwner& owner, const AttemptShot& s
     const auto mode = shot.record.header.resolver_index;
     const auto previous = shot.record.header.resolver_mode;
     std::uint8_t increment = static_cast<std::uint8_t>((~shot.shot_flags) & 1U);
+    bool geometry_skipped = false; // fix86
     if (mode == 0) {
         auto* target = engine.lookup_handle(engine.context, shot.target_handle);
         if (target != nullptr && target->animation_adjustment != nullptr) {
@@ -55,18 +56,21 @@ std::uint8_t choose_next_attempt(const AttemptOwner& owner, const AttemptShot& s
                 const auto attempt = static_cast<std::uint8_t>(previous + increment);
                 const auto index = order[attempt % 3];
                 if (intersects_hypothesis(ray, target->hitboxes,
-                                          shot.record.alternatives[index].matrices, engine.clipper))
+                                          shot.record.alternatives[index].matrices, engine.clipper)) {
                     ++increment;
+                    geometry_skipped = true;
+                }
             }
         }
     } else if (mode == 3 && previous % 3 == 1 &&
                std::fabs(current_time - owner.previous_selection_time) > 10.0f)
         increment = 2;
-    // Дефенсив-АА переставляет сторону ровно на тике нашего выстрела: если
-    // запись помечена фликом и выстрел не попал, идём не в центр, а сразу на
-    // противоположную сторону.
-    if (increment != 0 && shot.record.header.flick != 0)
-        increment = 2;
+    // Дефенсив-АА/джиттер переставляют сторону ровно на тике выстрела:
+    // если запись помечена фликом и выстрел не попал, идём сразу на
+    // противоположную сторону (1<->2), а не в центр. Геометрический пропуск
+    // гипотезы не откатываем.
+    if (increment != 0 && shot.record.header.flick != 0 && !geometry_skipped)
+        increment = mode < 3 && previous % 3 == 1 ? 1 : 2;
     return static_cast<std::uint8_t>(previous + increment);
 }
 
@@ -83,6 +87,7 @@ std::uint8_t choose_next_attempt(const AttemptOwner& owner, const AttemptShot& s
     const auto mode = shot.record.header.resolver_index;
     const auto previous = shot.record.header.resolver_mode;
     auto increment = static_cast<std::uint8_t>((~shot.shot_flags) & 1u);
+    bool geometry_skipped = false; // fix86
     if (mode == 0) {
         auto* target = engine::invoke<void*>(source.entity_list, 3, shot.target_handle);
         if (target)
@@ -128,8 +133,10 @@ std::uint8_t choose_next_attempt(const AttemptOwner& owner, const AttemptShot& s
                             descriptors[i] = first + i * 0x44;
                         if (intersects_hypothesis(ray, descriptors,
                                                   shot.record.alternatives[index].matrices,
-                                                  source.clipper))
+                                                  source.clipper)) {
                             ++increment;
+                            geometry_skipped = true;
+                        }
                     }
                 }
             }
@@ -137,8 +144,8 @@ std::uint8_t choose_next_attempt(const AttemptOwner& owner, const AttemptShot& s
     } else if (mode == 3 && previous % 3 == 1 &&
                std::fabs(*source.current_time - owner.previous_selection_time) > 10.0f)
         increment = 2;
-    if (increment != 0 && shot.record.header.flick != 0)
-        increment = 2;
+    if (increment != 0 && shot.record.header.flick != 0 && !geometry_skipped)
+        increment = mode < 3 && previous % 3 == 1 ? 1 : 2;
     return static_cast<std::uint8_t>(previous + increment);
 }
 std::uint8_t choose_next_attempt(const AttemptOwner& owner, const AttemptShot& shot,

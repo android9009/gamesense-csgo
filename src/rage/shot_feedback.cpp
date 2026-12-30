@@ -191,6 +191,10 @@ void confirm_target_hit(client::PlayerState& target, ShotFeedbackRecord& record)
     const auto mode = record.state.record.header.resolver_index;
     const auto attempt = record.state.record.header.resolver_mode;
     target_field(target, attempt_offset(mode, attempt), 0.0f);
+    if (mode < target.miss_streak.size()) {
+        target.miss_streak[mode] = 0;
+        target.miss_streak_attempt[mode] = -1;
+    }
     target.native.resolver_slots[mode].attempt = attempt;
     target_field(target, 0xa4, std::uint8_t(target_field<std::uint8_t>(target, 0xa4) + 1U));
     target_field(target, 0x1a0, 0.0f);
@@ -454,9 +458,23 @@ void classify_shot_ray_body(ShotFeedbackState& state, ShotFeedbackRecord& record
         const resolver_runtime::AttemptShot attempt_shot{
             record.state.record, shot.flags(), shot.shot_flags(), std::uint32_t(shot.target()),
             real(record.words[29])};
-        const auto next = resolver_runtime::choose_next_attempt(
+        auto next = resolver_runtime::choose_next_attempt(
             {target_field<float>(target, 0x88), target_field<float>(target, 0x1a0)}, attempt_shot,
             values.now(), values.enabled(state), origin, direction, runtime.attempt_engine);
+        // fix86: второй подряд подтверждённый промах по одной боковой
+        // попытке (1/2) - сразу противоположная сторона, без центра.
+        if (mode < target.miss_streak.size()) {
+            auto& streak = target.miss_streak[mode];
+            auto& streak_attempt = target.miss_streak_attempt[mode];
+            if (streak_attempt == std::int8_t(attempt))
+                ++streak;
+            else {
+                streak = 1;
+                streak_attempt = std::int8_t(attempt);
+            }
+            if (streak >= 2 && (attempt == 1 || attempt == 2))
+                next = std::uint8_t(3u - attempt);
+        }
         target.native.resolver_slots[mode].attempt = next;
         if (next != attempt)
             target.native.resolver_status = 0;

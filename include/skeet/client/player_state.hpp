@@ -110,6 +110,9 @@ struct PlayerState {
                                    : lagcomp::AnimationRebuildUsage{};
     }
     resolver_runtime::JitterTracking jitter;
+    // fix86: consecutive confirmed misses per resolver mode/attempt.
+    std::array<std::uint8_t, 4> miss_streak{};
+    std::array<std::int8_t, 4> miss_streak_attempt{-1, -1, -1, -1};
     lagcomp::DefensiveGuard defensive_guard;
     resolver_runtime::EnvironmentOwner environment() const noexcept;
     void environment(const resolver_runtime::EnvironmentOwner&) noexcept;

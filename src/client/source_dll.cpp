@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix85 (resolver and lag records now build for every enemy; rage scan still only scans the picked target)");
+    skeet::engine::debug_log_line("build: inventory-fix86 (jitter/backtrack misses: flick flips side directly instead of center, no record interpolation across yaw flips, second straight side miss flips to the opposite side)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;
