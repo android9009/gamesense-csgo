@@ -1,7 +1,10 @@
 #pragma once
 #include "frame.hpp"
 #include "skeet/hud/composite_runtime.hpp"
+#include <array>
 #include <chrono>
+#include <cstddef>
+#include <vector>
 
 namespace skeet::esp {
 // Constructor43482632 registers its secondary interface at owner+8 through
@@ -27,5 +30,19 @@ private:
     // are paid back on the next rebuild (see EspFrameTiming).
     std::chrono::steady_clock::time_point last_build_{};
     EspFrameTiming pending_{};
+    // Command bytes emitted by the last ESP rebuild, replayed into the
+    // queue on frames where the 75 Hz cap skips the rebuild. The queue
+    // header stores absolute end offsets, so replay re-bases them by the
+    // captured start delta. Queue scalar state is snapshotted alongside to
+    // reproduce the build's side effects on later handlers.
+    struct QueueState {
+        float alpha = 1.0f, depth = 0.5f;
+        bool desaturate = false, bounds_reset = false;
+        std::array<std::int32_t, 4> bounds{};
+    };
+    std::vector<std::byte> segment_{};
+    std::size_t segment_start_ = 0;
+    bool has_segment_ = false;
+    QueueState segment_state_{};
 };
 } // namespace skeet::esp
