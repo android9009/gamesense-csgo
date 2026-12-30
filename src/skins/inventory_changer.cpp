@@ -30,6 +30,9 @@ constexpr std::ptrdiff_t kPackedFields = 0x26;
 // CPlayerInventory's inventory-items CUtlVector (legacy inventory-changer
 // recipe); its element count sits at vector+4 like every 32-bit CUtlVector.
 constexpr std::ptrdiff_t kInventoryViewVector = 0x2C;
+// C_EconItemView's SO-data pointer: what the game's GetSOCData returns
+// (fast path reads exactly this field).
+constexpr std::ptrdiff_t kViewSocData = 0x210;
 // Econ attribute definition indices (items_game.txt): 6 set item texture
 // prefab (paint kit), 7 paint seed, 8 wear, 80 kill eater (StatTrak count).
 constexpr std::int32_t kPaintAttribute = 6;
@@ -45,6 +48,15 @@ template <class T> T field(const void* object, std::ptrdiff_t offset) {
 }
 template <class T> void assign(void* object, std::ptrdiff_t offset, T value) {
     std::memcpy(static_cast<std::byte*>(object) + offset, &value, sizeof(value));
+}
+// Cheap sanity gate for pointers read out of the game-owned view vector:
+// real views/SO objects are allocator-aligned heap pointers far above the
+// null page. Anything else found there (uninitialized capacity tail, a torn
+// read while the game reallocates the vector on its own thread) must never
+// be dereferenced.
+bool plausible_pointer(const void* pointer) noexcept {
+    const auto value = reinterpret_cast<std::uintptr_t>(pointer);
+    return value >= 0x10000 && (value & 3u) == 0;
 }
 // State-change diagnostic: identical consecutive lines are emitted once, so
 // a per-tick sync stays quiet until something actually changes.
@@ -214,18 +226,24 @@ std::size_t NativeInventoryChanger::prune_stale(void* inventory, void* cache,
         if (!in_plan(entry.first))
             stale.push_back(entry.first);
     // Fakes left behind by a previous injection survive in the game inventory
-    // while created_ starts empty on (re)inject; sweep the view vector for
-    // our 0xE000-marked IDs the plan does not contain and collect those too.
-    if (bindings_->get_soc_data) {
+    // while created_ starts empty on (re)inject; sweep the view vector once
+    // per inventory for our 0xE000-marked IDs the plan does not contain.
+    // The sweep reads the SO-data field directly instead of calling the
+    // game's GetSOCData: game code must never be entered with a pointer
+    // taken from the vector without validation (debug-9 crashed exactly
+    // there on a garbage tail entry). Within a session created_ tracking
+    // covers everything, so one pass per inventory is enough.
+    if (!swept_) {
+        swept_ = true;
         auto** const elements = field<void**>(inventory, kInventoryViewVector);
         const auto count = field<std::int32_t>(inventory, kInventoryViewVector + 4);
-        if (elements && count > 0 && count < 8192) {
+        if (plausible_pointer(elements) && count > 0 && count < 8192) {
             for (std::int32_t i = 0; i < count; ++i) {
                 void* const view = elements[i];
-                if (!view)
+                if (!plausible_pointer(view))
                     continue;
-                void* const econ_item = bindings_->get_soc_data(view);
-                if (!econ_item)
+                void* const econ_item = field<void*>(view, kViewSocData);
+                if (!plausible_pointer(econ_item))
                     continue;
                 const auto id = field<std::uint64_t>(econ_item, kItemId);
                 if ((id & 0xE000000000000000ULL) != 0xE000000000000000ULL || in_plan(id))
@@ -255,6 +273,7 @@ std::size_t NativeInventoryChanger::remove_tracked(void* inventory) {
                 ++removed;
     }
     created_.clear();
+    swept_ = false;
     cached_cache_ = nullptr;
     cached_inventory_ = nullptr;
     cached_steam_id_ = 0;
@@ -274,7 +293,7 @@ void NativeInventoryChanger::diagnose_create_candidate() {
         return;
     void* view = nullptr;
     for (std::int32_t i = 0; i < count; ++i) {
-        if (elements[i]) {
+        if (plausible_pointer(elements[i])) {
             view = elements[i];
             break;
         }
@@ -415,6 +434,7 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
     const auto steam_id = field<std::uint64_t>(inventory, 0x08);
     if (inventory != tracked_inventory_ || steam_id != tracked_steam_id_) {
         created_.clear(); // GC cache was rebuilt; tracked pointers are stale
+        swept_ = false;
         cached_cache_ = nullptr;
         cached_inventory_ = nullptr;
         cached_steam_id_ = 0;

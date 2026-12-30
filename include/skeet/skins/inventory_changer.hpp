@@ -81,5 +81,6 @@ private:
     std::uint64_t cached_steam_id_ = 0;
     bool enabled_ = false;
     bool create_diag_done_ = false;
+    bool swept_ = false; // view-vector zombie sweep done for this inventory
 };
 } // namespace skeet::skins
