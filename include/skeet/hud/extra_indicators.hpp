@@ -12,6 +12,7 @@ struct ExtraIndicatorState {
     int pending_choke = 0;
     std::int32_t last_command = -1;
     float desync = 0;
+    int dt_limit = 0; // tick-shift mode-1 limit; defensive DT flushes when available >= this
     bool valid = false;
     void reset() noexcept { *this = {}; last_command=-1; }
     void record(std::int32_t command, int choke, std::uint32_t buttons, float pose) noexcept {

@@ -1,4 +1,5 @@
 #include "skeet/network/packet_control.hpp"
+#include "skeet/hud/extra_indicators.hpp"
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -270,6 +271,8 @@ void select_tick_shift_mode(TickShiftState& state, std::int32_t budget,
         return;
     state.minimum = std::max(1, state.fake_lag_limit);
     state.limit = std::clamp(sub(sub(budget, state.fake_lag_limit), 1), 1, 15);
+    if (state.mode == 1)
+        hud::extra_indicator_state.dt_limit = state.limit;
     if (state.mode == 2)
         state.flags &= ~1U;
 }

@@ -424,7 +424,7 @@ void draw_extra_indicators(ui::RenderQueue& queue, void* local, std::int32_t& cu
     const bool fake_lag_on=enabled(0xF9BBEC7Bu) && active(0x27D21BD4u);
     const bool dt_defensive=enabled(0x0889939Fu) && active(0x67C9986Du) && integer(0x31E2D7DDu)==1;
     if ((mask&2048u) && (fake_lag_on || dt_defensive)) {
-        const auto limit=std::clamp(dt_defensive && !fake_lag_on ? integer(0x2B56E048u) : integer(0xF17FEF11u),1,15);
+        const auto limit=dt_defensive && !fake_lag_on ? std::clamp(sample.dt_limit,1,15) : std::clamp(integer(0xF17FEF11u),1,15);
         const auto fraction=std::clamp(float(sample.choked[0])/float(limit),0.f,1.f);
         char text[80]{};
         std::snprintf(text,sizeof text,"FL %d - %d - %d - %d - %d",sample.choked[0],sample.choked[1],sample.choked[2],sample.choked[3],sample.choked[4]);

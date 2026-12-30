@@ -1,4 +1,5 @@
 #include "skeet/network/tick_shift_phase1.hpp"
+#include "skeet/hud/extra_indicators.hpp"
 #include "skeet/network/tick_shift_controls.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include "skeet/misc/grenade_owner.hpp"
@@ -63,6 +64,8 @@ void select_mode(TickShiftState& state, void* player, const TickShiftRuntimeSett
         return;
     state.minimum = (std::max)(1, tick_shift_fake_lag_setting(settings));
     state.limit = std::clamp(sub(sub(state.budget, tick_shift_fake_lag_setting(settings)), 1), 1, 15);
+    if (state.mode == 1)
+        hud::extra_indicator_state.dt_limit = state.limit;
     if (state.mode == 2)
         state.flags &= ~1U;
 }
