@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix76 (removals: Remove post-processing toggle added - mat_postprocess_enable override wired to menu/config/world)");
+    skeet::engine::debug_log_line("build: inventory-fix77 (hitchance: peak-chance firing - hold fire while final chance still rising tick over tick, up to 8 ticks, shoot at peak instead of first threshold crossing)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;
