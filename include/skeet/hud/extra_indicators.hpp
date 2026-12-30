@@ -5,9 +5,11 @@
 #include <cstdint>
 namespace skeet::hud {
 // Snapshots are captured once per accepted local command, not once per render
-// frame. The pose formula and five choke samples match the supplied Lua.
+// frame. The pose formula matches the supplied Lua; the FL history is sampled
+// once per completed choke cycle (see record()).
 struct ExtraIndicatorState {
     std::array<int,5> choked{};
+    int pending_choke = 0;
     std::int32_t last_command = -1;
     float desync = 0;
     bool valid = false;
@@ -21,8 +23,16 @@ struct ExtraIndicatorState {
     void record(std::int32_t command, int choke, std::uint32_t buttons, float pose) noexcept {
         if (command == last_command) return;
         last_command = command;
-        for (std::size_t i=choked.size()-1;i>0;--i) choked[i]=choked[i-1];
-        choked[0]=std::clamp(choke,0,64);
+        const int value=std::clamp(choke,0,64);
+        // The FL text does not chase the rising choke counter every tick.
+        // Hold the peak of the current cycle and commit it to the history
+        // only when the counter drops, i.e. the packet was actually sent:
+        // every ~limit ticks with fake lag, and ~0 with double tap.
+        if (value<pending_choke) {
+            for (std::size_t i=choked.size()-1;i>0;--i) choked[i]=choked[i-1];
+            choked[0]=pending_choke;
+            pending_choke=value;
+        } else if (value>pending_choke) pending_choke=value;
         valid=true;
         if (choke==0) {
             if (buttons & (1u<<5)) desync=0.f; // IN_USE
