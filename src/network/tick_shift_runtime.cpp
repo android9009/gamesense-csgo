@@ -270,6 +270,17 @@ void process_tick_shift_runtime(TickShiftRuntimeState& runtime, client::CommandF
                 if (fire.burst_ready || (fire.primary_ready && (command.movement.buttons & 1U)) ||
                     (fire.secondary_ready && (command.movement.buttons & 0x800U) &&
                      (frame.weapon_id_d8 == 64 || frame.weapon_kind_124 == 0))) {
+                    // fix78 (unsafe recharge): phase1 already converted this
+                    // command into a recharge dummy (tick 0x7F7FFFFF) before
+                    // rage committed the shot in process, so the attack sat
+                    // in a dead command and the shot never fired while double
+                    // tap recharged. Restore the real tick base saved by
+                    // phase4 and roll the dummy charge back: the shot goes
+                    // out as a normal single, recharge resumes next tick.
+                    if (state.available < state.limit && command.tick == 0x7F7FFFFF) {
+                        command.tick = std::bit_cast<std::int32_t>(frame.field_cc);
+                        state.available = sub(state.available, 1);
+                    }
                     if (!(frame.flags & 0x100000U) && frame.weapon_id_d8 != 31 &&
                         state.available >= state.limit) {
                         state.shot_command =
