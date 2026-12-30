@@ -411,8 +411,50 @@ bool FetchFreshSkeetDll(const Job& job, std::filesystem::path& outDll) {
         }
     }
 
-    const std::wstring downloadUrl =
-        CacheBusted(net::Widen(kSkeetDllUrl), L"t=" + std::to_wstring(GetTickCount64()));
+    // github.com/raw/<branch>/... redirects to raw.githubusercontent.com,
+    // whose CDN caches by branch URL for minutes and drops our ?t= nonce
+    // on the redirect: launching right after a publish used to download
+    // the PREVIOUS build (logs kept showing the old build tag). Resolve
+    // the branch HEAD commit through the API instead and download by
+    // immutable commit SHA, which the CDN serves fresh by construction.
+    std::wstring downloadUrl;
+    {
+        const std::string apiUrl =
+            "https://api.github.com/repos/android9009/gamesense-csgo/commits"
+            "?sha=arena%2F676971c5-gamesense-csgo&path=binaries%2Fskeet.dll&per_page=1&t=" +
+            std::to_string(GetTickCount64());
+        const net::TextResult head = net::GetText(net::Widen(apiUrl), 1024u * 1024u);
+        std::string commitSha;
+        if (head.ok) {
+            const std::size_t key = head.body.find("\"sha\"");
+            if (key != std::string::npos) {
+                const std::size_t colon = head.body.find(':', key + 5);
+                const std::size_t open = colon == std::string::npos
+                                             ? std::string::npos
+                                             : head.body.find('"', colon + 1);
+                if (open != std::string::npos && open + 41 <= head.body.size()) {
+                    commitSha = head.body.substr(open + 1, 40);
+                    for (const char c : commitSha) {
+                        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
+                            commitSha.clear();
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (!commitSha.empty()) {
+            downloadUrl = net::Widen("https://raw.githubusercontent.com/android9009/gamesense-csgo/" +
+                                     commitSha + "/binaries/skeet.dll");
+            Log("skeet: branch HEAD {} (dll by commit)", commitSha.substr(0, 12));
+        } else {
+            Log("skeet: could not resolve branch HEAD via the API ({}); "
+                "falling back to the branch raw URL",
+                head.ok ? std::string("no sha in response") : head.error);
+            downloadUrl = CacheBusted(net::Widen(kSkeetDllUrl),
+                                      L"t=" + std::to_wstring(GetTickCount64()));
+        }
+    }
     g_progress->received.store(0, std::memory_order_relaxed);
     g_progress->total.store(0, std::memory_order_relaxed);
     Log("Downloading the latest skeet.dll from {}", net::Narrow(downloadUrl));
