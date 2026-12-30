@@ -240,12 +240,13 @@ void tick_shift_owner_phase4(TickShiftCommandOwner& owner, client::CommandFrame&
 void tick_shift_owner_phase5(TickShiftCommandOwner& owner, client::CommandFrame& frame, void* player,
                           client::Command& command, std::uint8_t& send_packet) {
     refresh_timing(owner);
-    // fix64: Lua setup_command writes cmd.force_defensive every tick while
-    // double tap is active; here that is scheduler flag 0x80000, consumed by
-    // process_tick_shift_runtime below. Clear it first (Lua else-branch),
-    // then set it when an enemy peek is predicted damageable.
+    // fix64/fix72: the Lua setup_command writes cmd.force_defensive every
+    // tick while double tap is active; here that is scheduler flag 0x80000,
+    // consumed by process_tick_shift_runtime below. Clear it first (Lua
+    // else-branch), then set it when an enemy peek is predicted damageable.
+    // Always on now (the Lua checkbox and its config were removed in fix72).
     const auto& tick_shift_settings = owner.controls.settings;
-    if (tick_shift_settings.defensive_peek_fix.value && tick_shift_settings.double_tap.value &&
+    if (tick_shift_settings.double_tap.value &&
         hotkey_active(tick_shift_settings.double_tap_key.value.binding, owner.controls.keys)) {
         owner.command_flags &= ~0x80000u;
         if (player && enemy_peek_damageable(owner, frame, player, frame_weapon(frame)))
