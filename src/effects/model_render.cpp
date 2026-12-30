@@ -785,6 +785,25 @@ const char* world_model_name(const void* info) noexcept {
 
 void ModelRenderRuntime::draw_model(void* studio, const ModelDrawArguments& args,
                                     const ModelDrawFrame& frame) {
+    {
+        // Diagnostic (fix27): world draws cham nothing while panorama
+        // buy-menu previews do. Log each distinct gate triple once so the
+        // blocking condition (suppress byte / studio+0x260 / draw flags)
+        // becomes visible per render context in the debug log.
+        static std::array<std::array<std::uint32_t, 3>, 128> seen{};
+        static std::size_t seen_count = 0;
+        const std::array<std::uint32_t, 3> key{frame.suppress_effects ? 1u : 0u,
+                                               std::uint32_t(read<std::int32_t>(studio, 0x260)),
+                                               args.flags};
+        bool fresh = seen_count < seen.size();
+        for (std::size_t i = 0; fresh && i < seen_count; ++i)
+            fresh = seen[i] != key;
+        if (fresh) {
+            seen[seen_count++] = key;
+            engine::debug_log_line("model_render: cp gate sup=%d s260=%d flags=0x%x",
+                                   int(key[0]), int(key[1]), unsigned(args.flags));
+        }
+    }
     const auto saved = save_state(studio);
     if (!frame.suppress_effects && read<std::int32_t>(studio, 0x260) != 2 &&
         !(args.flags & 0x204)) {
@@ -860,13 +879,23 @@ void ModelRenderRuntime::draw_model(void* studio, const ModelDrawArguments& args
                 else if (std::strstr(name, "planted_c4") != nullptr ||
                          std::strstr(name, "w_c4") != nullptr)
                     kind = 1;
-                else if (std::strstr(name, "w_eq_") != nullptr)
+                else if (std::strstr(name, "w_eq_smokegrenade") != nullptr ||
+                         std::strstr(name, "w_eq_frag") != nullptr ||
+                         std::strstr(name, "w_eq_flashbang") != nullptr ||
+                         std::strstr(name, "w_eq_molotov") != nullptr ||
+                         std::strstr(name, "w_eq_incgrenade") != nullptr ||
+                         std::strstr(name, "w_eq_decoy") != nullptr)
                     kind = 0;
                 if (kind >= 0 && apply_world_item(kind)) {
                     static int fallback_logs = 0;
-                    if (fallback_logs++ < 5)
+                    if (fallback_logs++ < 60)
                         engine::debug_log_line("model_render: cp itemchams kind=%d name=%s", kind, name);
                     return;
+                }
+                if (kind < 0) {
+                    static int other_logs = 0;
+                    if (other_logs++ < 60)
+                        engine::debug_log_line("model_render: cp itemother name=%s", name);
                 }
             }
         }
