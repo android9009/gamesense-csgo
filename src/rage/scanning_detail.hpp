@@ -32,5 +32,5 @@ RageHitchance normal_chance(const ScanContext&, std::uint32_t entity_index, cons
                             const RageSpreadBasis&, float range, std::int32_t hitgroup,
                             float minimum_multiplier);
 void refine(const ScanContext&, const ScanPolicy&, std::int32_t health, void* player,
-            BallisticEntity target, const Geometry&, TargetPoint&);
+            BallisticEntity target, const Geometry&, TargetPoint&, BallisticClipSet&);
 }

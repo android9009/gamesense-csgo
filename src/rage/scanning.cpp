@@ -209,6 +209,7 @@ void scan_candidate(ScanContext& context, ScanRequest& request) {
     };
     std::array<TracedPoint, 64> traced{};
     std::size_t traced_count = 0;
+    BallisticClipSet clip_set;
     for (const auto& descriptor : points) {
         TargetPoint point{};
         point.hitbox = point.hitgroup = -1;
@@ -250,7 +251,7 @@ void scan_candidate(ScanContext& context, ScanRequest& request) {
                 }
                 if (!reused) {
                     trace_ballistic_bullet(context.ballistics, context.source, context.origin,
-                                           projected.position, filter, bullet);
+                                           projected.position, filter, bullet, &clip_set);
                     if (traced_count < traced.size())
                         traced[traced_count++] = {{cell[0], cell[1], cell[2]}, projected.hitbox,
                                                   bullet.damage, bullet.flags};
@@ -315,14 +316,14 @@ void scan_candidate(ScanContext& context, ScanRequest& request) {
     select_target_points(candidate, accepted, admission.priority_mask);
     if (candidate.primary.damage && (candidate.primary.flags & 2U)) {
         scan_detail::refine(context, policy, candidate.health, request.target_player, target,
-                            geometry, candidate.primary);
+                            geometry, candidate.primary, clip_set);
         if (candidate.flags & 8U) {
             if (candidate.alternate_first.flags & 2U)
                 scan_detail::refine(context, policy, candidate.health, request.target_player,
-                                    target, geometry, candidate.alternate_first);
+                                    target, geometry, candidate.alternate_first, clip_set);
             if ((candidate.flags & 0x10U) && (candidate.alternate_second.flags & 2U))
                 scan_detail::refine(context, policy, candidate.health, request.target_player,
-                                    target, geometry, candidate.alternate_second);
+                                    target, geometry, candidate.alternate_second, clip_set);
         }
     }
     if (!candidate.primary.damage)

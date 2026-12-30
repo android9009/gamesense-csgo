@@ -286,7 +286,8 @@ void clip_ballistic_entities(BallisticEngine& engine, const BallisticVector& sta
 
 std::int32_t trace_ballistic_bullet(BallisticEngine& engine, BallisticEntity source,
                                     const BallisticVector& start, const BallisticVector& target,
-                                    const BallisticFilter& filter, BallisticQuery& query) {
+                                    const BallisticFilter& filter, BallisticQuery& query,
+                                    BallisticClipSet* clip_set) {
     reset_ballistic_query(query);
     engine.bind_source(filter, source);
     engine.bind_last_hit(filter, 0);
@@ -305,7 +306,8 @@ std::int32_t trace_ballistic_bullet(BallisticEngine& engine, BallisticEntity sou
     const float endpoint_distance = distance - 0.1f;
     BallisticVector position = start;
     float travelled = 0.0f;
-    BallisticClipSet clip_set;
+    BallisticClipSet local_clip_set;
+    BallisticClipSet& active_clip_set = clip_set ? *clip_set : local_clip_set;
     for (;;) {
         const float remaining = query.range - travelled;
         const auto end = advance(position, direction, remaining);
@@ -315,8 +317,8 @@ std::int32_t trace_ballistic_bullet(BallisticEngine& engine, BallisticEntity sou
             const auto extended = advance(end, direction, 40.0f);
             const float fraction =
                 length(subtract(query.trace.end, position)) / length(subtract(position, extended));
-            clip_ballistic_entities(engine, clip_set, position, extended, 0.0f, fraction, filter,
-                                    query.trace);
+            clip_ballistic_entities(engine, active_clip_set, position, extended, 0.0f, fraction,
+                                    filter, query.trace);
         }
         if (length(subtract(query.trace.end, start)) >= endpoint_distance) {
             const float fraction =

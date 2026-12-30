@@ -6,7 +6,8 @@
 
 namespace skeet::rage::scan_detail {
 void refine(const ScanContext& context, const ScanPolicy& policy, std::int32_t health, void* player,
-            BallisticEntity target, const Geometry& geometry, TargetPoint& point) {
+            BallisticEntity target, const Geometry& geometry, TargetPoint& point,
+            BallisticClipSet& clip_set) {
     const auto original = point.position;
     const auto reference = point.reference_position;
     const auto damage = point.damage;
@@ -38,7 +39,7 @@ void refine(const ScanContext& context, const ScanPolicy& policy, std::int32_t h
                                                           0x600400bU, 1.0f);
                 const auto filter = native_filter.binding();
                 trace_ballistic_bullet(context.ballistics, context.source, context.origin,
-                                       hit.position, filter, bullet);
+                                       hit.position, filter, bullet, &clip_set);
                 if (_mm_cvttss_si32(_mm_set_ss(bullet.damage)) != 0) {
                     const auto trial = final_bullet_damage(
                         bullet.damage, bullet.armor_ratio,

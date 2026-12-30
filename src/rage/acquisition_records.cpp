@@ -122,9 +122,17 @@ void prepare_and_submit_target_records(PreambleState& state, PreambleResult& pre
         candidate.prefer_safe = scan.prefer_safe;
         candidate.weapon_priority_enabled = (slot.record.header.player_flags & 1U) != 0;
         candidate.target_state_flags = slot.record.header.flags;
+        const auto queued_before = storage.queued.count;
         submit_acquisition_scan(storage, state, bindings.scanner, player, ordinal,
                                 policy.evaluation_flags, bindings.settings_menu);
         ++state.evaluation_count;
+        // fix81: records are submitted freshest-first. When the scan ran
+        // inline (nothing queued) and already produced a lethal point, older
+        // records for this player cannot change the outcome - skip their
+        // full scans instead of re-tracing every point per record.
+        if (storage.queued.count == queued_before && candidate.health > 0 &&
+            candidate.primary.damage >= candidate.health)
+            break;
     }
 }
 } // namespace skeet::rage

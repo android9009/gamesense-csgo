@@ -168,7 +168,11 @@ void clip_ballistic_entities(BallisticEngine&, const BallisticVector& start,
 void clip_ballistic_entities(BallisticEngine&, BallisticClipSet&, const BallisticVector& start,
                              const BallisticVector& end, float minimum_distance,
                              float fraction_limit, const BallisticFilter&, BallisticTrace&);
+// fix81: callers tracing many points from one origin against the same
+// filter configuration (the scan loop) may pass a shared clip set so the
+// entity enumeration runs once per scan instead of once per point trace.
 std::int32_t trace_ballistic_bullet(BallisticEngine&, BallisticEntity source,
                                     const BallisticVector& start, const BallisticVector& target,
-                                    const BallisticFilter&, BallisticQuery&);
+                                    const BallisticFilter&, BallisticQuery&,
+                                    BallisticClipSet* clip_set = nullptr);
 } // namespace skeet
