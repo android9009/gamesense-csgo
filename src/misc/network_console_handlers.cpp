@@ -173,6 +173,13 @@ void ConsoleOutputHandler::initialize_vtable() noexcept {
 
 void draw_console_output(ui::RenderQueue& queue, const ConsoleOutputConfig& config,
                          ColoredLogRing& ring, float frame_time) {
+    // Draw console output is disabled: rendering console logs on screen
+    // duplicates the HUD hit/purchase lines in the top-left corner.
+    if (true) {
+        ring.count = 0;
+        ring.head = 0;
+        return;
+    }
     if (!config.enabled.value) {
         ring.count = 0;
         ring.head = 0;
