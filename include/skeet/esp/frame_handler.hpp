@@ -1,6 +1,7 @@
 #pragma once
 #include "frame.hpp"
 #include "skeet/hud/composite_runtime.hpp"
+#include <chrono>
 
 namespace skeet::esp {
 // Constructor43482632 registers its secondary interface at owner+8 through
@@ -21,5 +22,10 @@ private:
     inline static constexpr hud::HudFrameEntry entries_[1]{draw};
     EspFrameOwner& owner_;
     const EspFrameContext& context_;
+    // ESP rebuilds are capped at 75 Hz; EndScene redraws the last published
+    // frame in between. Skipped frames' deltas accumulate into pending_ and
+    // are paid back on the next rebuild (see EspFrameTiming).
+    std::chrono::steady_clock::time_point last_build_{};
+    EspFrameTiming pending_{};
 };
 } // namespace skeet::esp

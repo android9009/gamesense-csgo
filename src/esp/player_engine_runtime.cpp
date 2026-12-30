@@ -74,7 +74,8 @@ bool dormant_alive(const RuntimePlayer* player, EnginePlayers& source) {
 PreparedPlayer prepare_live_player(ui::RenderQueue& queue, PlayerRuntimeState& state,
                                    const PlayerEspConfig& config, const WorldEspConfig& world,
                                    EnginePlayers& source, RuntimePlayer* initial_view,
-                                   std::int32_t slot, bool activation, bool blocked) {
+                                   std::int32_t slot, bool activation, bool blocked,
+                                   float accumulated_frame_time) {
     PreparedPlayer output;
     auto reject_slot = [&] {
         state.geometry(std::uint32_t(slot)).alpha = 0.0f;
@@ -137,7 +138,7 @@ PreparedPlayer prepare_live_player(ui::RenderQueue& queue, PlayerRuntimeState& s
             return output;
         if (!source.retain_dormant_alpha()) {
             g.alpha = sse_min(
-                sse_max(g.alpha - source.frame_time() * (config.dormant.value ? 0.25f : 4.0f),
+                sse_max(g.alpha - (source.frame_time() + accumulated_frame_time) * (config.dormant.value ? 0.25f : 4.0f),
                         0.0f),
                 1.0f);
             if (g.alpha == 0.0f)
@@ -147,7 +148,7 @@ PreparedPlayer prepare_live_player(ui::RenderQueue& queue, PlayerRuntimeState& s
         alpha = sse_min(0.8f, g.alpha);
     } else {
         alpha = sse_min(
-            sse_max(g.alpha + source.frame_time() * std::bit_cast<float>(0x41555555u), 0.1f), 1.0f);
+            sse_max(g.alpha + (source.frame_time() + accumulated_frame_time) * std::bit_cast<float>(0x41555555u), 0.1f), 1.0f);
         g.alpha = alpha;
     }
     queue.set_alpha(alpha);

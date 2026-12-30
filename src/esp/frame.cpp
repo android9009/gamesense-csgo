@@ -12,9 +12,9 @@
 namespace skeet::esp {
 
 void draw_esp_frame(ui::RenderQueue& queue, EspFrameOwner& owner, std::int32_t& cursor,
-                    const EspFrameContext& c) {
+                    const EspFrameContext& c, EspFrameTiming accumulated) {
     begin_player_frame(owner.frame, c.player_config.activation.value.binding, c.keys,
-                       c.players.absolute_frame_time());
+                       c.players.absolute_frame_time() + accumulated.absolute_frame_time);
     owner.frame.activation = owner.frame.activation && c.player_config.enabled.value;
     const bool team_activation = c.teammate_config
         ? c.teammate_config->enabled.value && hotkey_active(c.teammate_config->activation.value.binding, c.keys)
@@ -126,7 +126,8 @@ void draw_esp_frame(ui::RenderQueue& queue, EspFrameOwner& owner, std::int32_t& 
         const auto& config = teammate && c.teammate_config ? *c.teammate_config : c.player_config;
         const auto prepared =
             prepare_live_player(queue, owner.players, config, c.world_config, c.players,
-                                initial_view, slot, teammate ? team_activation : bool(owner.frame.activation), blocked);
+                                initial_view, slot, teammate ? team_activation : bool(owner.frame.activation), blocked,
+                                accumulated.frame_time);
         if (prepared.stage == PreparedPlayerStage::observer_panel) {
             draw_live_observer(queue, owner.frame, c.players, initial_view, prepared);
         } else if (prepared.stage == PreparedPlayerStage::overlay) {

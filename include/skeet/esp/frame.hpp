@@ -71,10 +71,18 @@ struct EspFrameContext : EspFrameInputs {
     WorldEntityEngine& entities;
 };
 
+// Frame-time accumulated while ESP rebuilds are rate-capped (see
+// EspFrameHandler): the skipped frames' deltas are paid back on the next
+// rebuild so alpha fades and the bomb timer keep real-time speed.
+struct EspFrameTiming {
+    float absolute_frame_time = 0.0f;
+    float frame_time = 0.0f;
+};
+
 // Complete semantic 43408EC9 owner. World class handlers execute immediately
 // after each GetClientEntity visit. Player preparation, drawing and state
 // restoration remain in the same loop iteration, including observer panels.
 void draw_esp_frame(ui::RenderQueue&, EspFrameOwner&, std::int32_t& indicator_cursor,
-                    const EspFrameContext&);
+                    const EspFrameContext&, EspFrameTiming);
 
 } // namespace skeet::esp

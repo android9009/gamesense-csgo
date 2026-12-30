@@ -168,7 +168,7 @@ bool dormant_alive(const RuntimePlayer*, EnginePlayers&);
 void update_player_geometry(PlayerGeometry&, const RuntimePlayer&, EnginePlayers&, Vector3);
 PreparedPlayer prepare_live_player(ui::RenderQueue&, PlayerRuntimeState&, const PlayerEspConfig&,
                                    const WorldEspConfig&, EnginePlayers&, RuntimePlayer*,
-                                   std::int32_t, bool, bool);
+                                   std::int32_t, bool, bool, float);
 std::uint32_t player_overlay_flags(const RuntimePlayer&, const PlayerDrawContext&, EnginePlayers&);
 void draw_live_prepared_player(ui::RenderQueue&, const PlayerEspConfig&, const WorldEspConfig&,
                                const PreparedPlayer&, const PlayerDrawContext&, EnginePlayers&);
