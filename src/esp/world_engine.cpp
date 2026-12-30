@@ -66,7 +66,7 @@ void WorldEntityEngine::dispatch(ui::RenderQueue& queue, EspFrameOwner& owner, s
         break;
     case EntityOverlayHandler::dropped_bomb:
         if (hotkey_active(frame.world_config.bomb_key.value.binding, frame.keys))
-            dropped_bomb(queue, owner, frame, entity);
+            dropped_bomb(queue, owner, cursor, frame, entity);
         break;
     case EntityOverlayHandler::planted_bomb:
         if (hotkey_active(frame.world_config.bomb_key.value.binding, frame.keys))
@@ -107,11 +107,6 @@ void WorldEntityEngine::collect_dropped(WorldEntityScan& scan, WorldEntityScan& 
         if (field<std::int32_t>(entity, offsets.owner_handle) != -1)
             return;
         definition = field<std::uint16_t>(entity, offsets.definition);
-        {
-            static int defprobe_logs = 0;
-            if (defprobe_logs++ < 60)
-                engine::debug_log_line("esp: cp defprobe def=%u ent=%p", definition, entity);
-        }
         // Dropped-item chams are cache-only: carried items (belt/holster
         // attachments, held weapons, previews) share model names with
         // dropped ones, so name matching chammed a player's own belt
@@ -120,14 +115,6 @@ void WorldEntityEngine::collect_dropped(WorldEntityScan& scan, WorldEntityScan& 
         // dropped C4 through its registered bomb handler).
         if (!is_dropped_grenade(definition) && definition != 49)
             config.item_models.add_weapon(reinterpret_cast<std::uintptr_t>(entity) + 4u);
-        if (is_dropped_grenade(definition)) {
-            config.item_models.add_grenade(reinterpret_cast<std::uintptr_t>(entity) + 4u);
-            static int grenade_logs = 0;
-            if (grenade_logs++ < 30)
-                engine::debug_log_line("esp: cp grenreg def=%u ent=%p rend=%p", definition, entity,
-                                       reinterpret_cast<const void *>(
-                                           reinterpret_cast<std::uintptr_t>(entity) + 4u));
-        }
         if (ammunition_weapon(definition)) {
             const auto clip = field<std::int32_t>(entity, offsets.ammunition);
             if (clip < 0 ||
@@ -142,8 +129,6 @@ void WorldEntityEngine::collect_dropped(WorldEntityScan& scan, WorldEntityScan& 
         definition = 55;
     }
     const bool grenade = is_dropped_grenade(definition);
-    if (grenade)
-        config.item_models.add_grenade(reinterpret_cast<std::uintptr_t>(entity) + 4u);
     if (grenade ? !grenade_enabled : !options)
         return;
     Point screen;
@@ -160,16 +145,31 @@ void WorldEntityEngine::collect_dropped(WorldEntityScan& scan, WorldEntityScan& 
     value.definition = definition;
     selected = {&value, distance, screen};
 }
-void WorldEntityEngine::bomb_box(ui::RenderQueue& queue, const EspFrameContext& frame, void* entity) {
+std::optional<Rectangle> WorldEntityEngine::bomb_box(ui::RenderQueue& queue, const EspFrameContext& frame,
+                                                     void* entity) {
     const auto* minimum = engine::invoke<const Vector3*>(entity, 76);
     const auto* maximum = engine::invoke<const Vector3*>(entity, 77);
     const auto* origin = engine::invoke<const Vector3*>(entity, 10);
-    if (!minimum || !maximum || !origin) return;
+    if (!minimum || !maximum || !origin) return std::nullopt;
+    // Slots 76/77 bound the planted C4 in world space (bomb_site() centers
+    // them directly against world site origins), while weapon-class
+    // entities report origin-relative bounds. world_bounds_box() adds the
+    // origin it is given, so feeding it world bounds displaced the box by
+    // the whole origin vector (the broken C4 box, drawn far from its
+    // text). Pick whichever interpretation centers on the entity.
+    const Vector3 center_world{(minimum->x + maximum->x) * 0.5f, (minimum->y + maximum->y) * 0.5f,
+                               (minimum->z + maximum->z) * 0.5f};
+    const Vector3 center_local{origin->x + center_world.x, origin->y + center_world.y,
+                               origin->z + center_world.z};
+    const bool world_space = squared(center_world, *origin) <= squared(center_local, *origin);
     Rectangle box{};
-    if (world_bounds_box(frame.draw.projection, *origin, *minimum, *maximum, box))
-        draw_box(queue, box, frame.world_config.bomb_box_color.value);
+    if (!world_bounds_box(frame.draw.projection, world_space ? Vector3{0.0f, 0.0f, 0.0f} : *origin,
+                          *minimum, *maximum, box))
+        return std::nullopt;
+    draw_box(queue, box, frame.world_config.bomb_box_color.value);
+    return box;
 }
-void WorldEntityEngine::dropped_bomb(ui::RenderQueue& queue, EspFrameOwner& owner,
+void WorldEntityEngine::dropped_bomb(ui::RenderQueue& queue, EspFrameOwner& owner, std::int32_t& cursor,
                                      const EspFrameContext& frame, void* entity) {
     const auto& config = frame.world_config;
     {
@@ -179,26 +179,44 @@ void WorldEntityEngine::dropped_bomb(ui::RenderQueue& queue, EspFrameOwner& owne
                                    config.bomb.enabled.value ? 1 : 0, config.bomb_box.value ? 1 : 0,
                                    config.bomb_text.value ? 1 : 0, config.bomb_distance.value ? 1 : 0, entity);
     }
-    if (!config.bomb.enabled.value || !(config.bomb_box.value || config.bomb_text.value || config.bomb_distance.value))
+    if (!config.bomb.enabled.value ||
+        !(config.bomb_box.value || config.bomb_text.value || config.bomb_distance.value ||
+          config.bomb_indicator.value))
         return;
     if (bindings_.game_rules && *bindings_.game_rules &&
         !field<std::uint8_t>(*bindings_.game_rules, bindings_.offsets.rules_allow_bomb))
         return;
     if (field<std::int32_t>(entity, bindings_.offsets.dropped_bomb_state))
         return;
-    if (config.bomb_box.value) bomb_box(queue, frame, entity);
-    if (!(config.bomb_text.value || config.bomb_distance.value)) return;
-    Point screen;
-    if (!project_point(frame.draw.projection, field<Vector3>(entity, bindings_.offsets.origin),
-                       screen))
-        return;
-    if (config.bomb_text.value)
-        queue.text(screen.x, screen.y, config.bomb_text_color.value, 0x14, 0,
-                   owner.dropped_bomb_label);
-    if (config.bomb_distance.value)
-        distance(queue, {screen.x, detail::add(screen.y, config.bomb_text.value ? 10 : 0)},
-                 squared(bindings_.view_origin, field<Vector3>(entity, bindings_.offsets.origin)),
-                 config.bomb_distance_color.value);
+    // Same layout as the planted C4: name above the box, distance below
+    // it, never every line stacked on the origin point (the 0x14 glyphs
+    // overlapped each other there).
+    std::optional<Rectangle> rect;
+    if (config.bomb_box.value) rect = bomb_box(queue, frame, entity);
+    if (config.bomb_text.value || config.bomb_distance.value) {
+        const auto origin = field<Vector3>(entity, bindings_.offsets.origin);
+        Point screen{};
+        if (project_point(frame.draw.projection, origin, screen)) {
+            const auto center_x = rect ? detail::add(rect->x, rect->width / 2) : screen.x;
+            if (config.bomb_text.value)
+                queue.text(center_x, rect ? detail::sub(rect->y, 5) : screen.y,
+                           config.bomb_text_color.value, 0x14, 0, owner.dropped_bomb_label);
+            if (config.bomb_distance.value)
+                distance(queue,
+                         {center_x,
+                          rect ? detail::add(detail::add(rect->y, rect->height), 6)
+                               : detail::add(screen.y, config.bomb_text.value ? 14 : 0)},
+                         squared(bindings_.view_origin, origin), config.bomb_distance_color.value);
+        }
+    }
+    if (config.bomb_indicator.value) {
+        if (frame.draw.scripts)
+            draw_indicator(*frame.draw.scripts, queue, cursor, "C4", config.bomb_text_color.value,
+                           frame.indicator_layout, -1, -1.0f);
+        else
+            draw_indicator(queue, cursor, "C4", config.bomb_text_color.value, frame.indicator_layout,
+                           -1, -1.0f);
+    }
 }
 void WorldEntityEngine::defuse_kit(ui::RenderQueue& queue, const EspFrameOwner& owner,
                                    const EspFrameContext& frame, RuntimePlayer& view,

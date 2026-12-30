@@ -88,7 +88,15 @@ void WorldEntityEngine::hostage(ui::RenderQueue& queue, const EspFrameContext& f
     bottom = std::max(bottom, 0);
     if (left >= right || top >= bottom)
         return;
-    const auto width = detail::sub(right, left), height = detail::sub(bottom, top);
+    const auto width = detail::sub(right, left);
+    auto height = detail::sub(bottom, top);
+    // Slightly longer than the raw hitbox span: pad the box vertically so
+    // it brackets the whole hostage instead of ending at the outermost
+    // hitbox faces.
+    const auto pad_y = std::max(2, height / 12);
+    top = detail::sub(top, pad_y);
+    bottom = detail::add(bottom, pad_y);
+    height = detail::sub(bottom, top);
     const auto center = detail::add(left, width / 2);
     if (config.hostage_text.value)
         queue.text(center, detail::sub(top, 5), config.hostage_text_color.value, 0x14, 0,

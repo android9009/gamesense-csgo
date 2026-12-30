@@ -125,8 +125,7 @@ ModelRenderRuntime::ModelRenderRuntime(ModelMaterialInterfaces& i,
     materials[10].secondary = &s.teammate_ragdoll_secondary;
     materials[11].kind = &s.weapon_behind_wall.material;
     materials[11].secondary = &s.weapon_behind_wall.secondary_color;
-    const esp::ModelColorGroup* item_groups[] = {&s.grenade_visible, &s.grenade_behind_wall,
-                                                  &s.bomb_visible, &s.bomb_behind_wall,
+    const esp::ModelColorGroup* item_groups[] = {&s.bomb_visible, &s.bomb_behind_wall,
                                                   &s.hostage_visible, &s.hostage_behind_wall};
     for (std::size_t n = 0; n != std::size(item_groups); ++n) {
         materials[12 + n].kind = &item_groups[n]->material;
@@ -510,23 +509,28 @@ bool ModelRenderRuntime::draw_weapon(void* studio, const ModelDrawArguments& arg
     }();
     const bool grenade = esp::is_dropped_grenade(definition);
     const bool bomb = definition == 49;
-    // World weapon models (grenades, dropped C4, ...) share a renderable table
-    // with ordinary world weapons. Definition-specific entities must use the
-    // grenade/bomb passes instead of the generic weapon chams.
+    // World weapon models (dropped C4, ordinary dropped weapons) share a
+    // renderable table. Definition-specific entities must use the bomb
+    // pass instead of the generic weapon chams. Grenade chams were
+    // removed entirely: grenade world models draw normally here.
     if (category == RenderedModel::unowned_weapon ||
         (category == RenderedModel::world_weapon_model && (grenade || bomb))) {
+        if (grenade) {
+            original_draw(studio, args);
+            return true;
+        }
         if (!entity || !b.weapon_definition) return false;
         if (world_items) {
             // Model chams follow their own toggles (below) plus the item
             // hotkey; the world-ESP enable belongs to the ESP feature and
             // must not silently disable the chams.
-            const auto& key = grenade ? world_items->grenade_key : bomb ? world_items->bomb_key : world_items->dropped_weapon_key;
+            const auto& key = bomb ? world_items->bomb_key : world_items->dropped_weapon_key;
             if (!hotkey_active(key.value.binding, item_keys)) return false;
         }
-        const auto& visible = grenade ? settings.grenade_visible : bomb ? settings.bomb_visible : settings.weapons;
-        const auto& behind = grenade ? settings.grenade_behind_wall : bomb ? settings.bomb_behind_wall : settings.weapon_behind_wall;
-        const auto visible_index = grenade ? 12u : bomb ? 14u : 7u;
-        const auto behind_index = grenade ? 13u : bomb ? 15u : 11u;
+        const auto& visible = bomb ? settings.bomb_visible : settings.weapons;
+        const auto& behind = bomb ? settings.bomb_behind_wall : settings.weapon_behind_wall;
+        const auto visible_index = bomb ? 12u : 7u;
+        const auto behind_index = bomb ? 13u : 11u;
         const auto saved = save_state(studio);
         if (behind.enabled.value) {
             if (auto* material = prepare_material(&materials[behind_index])) {
@@ -829,29 +833,27 @@ void ModelRenderRuntime::draw_model(void* studio, const ModelDrawArguments& args
     // weapons). Kinds come from the ESP scan's renderable cache first; the
     // model-name fallback covers anything the scan did not register. Kind
     // indices match the material table built in the constructor:
-    // 0 = grenade (12/13), 1 = bomb (14/15), 2 = hostage (16/17),
+    // 1 = bomb (12/13), 2 = hostage (14/15),
     // 3 = dropped weapon (7/11, the generic weapons groups).
+    // (Kind 0 / grenade chams were removed entirely.)
     // Chams follow their own toggles plus the item hotkey only; the
     // world-ESP enable is a separate feature.
     auto apply_world_item = [&](int kind) -> bool {
-        const auto& visible = kind == 0 ? settings.grenade_visible
-                            : kind == 1 ? settings.bomb_visible
+        const auto& visible = kind == 1 ? settings.bomb_visible
                             : kind == 2 ? settings.hostage_visible
                                         : settings.weapons;
-        const auto& behind = kind == 0 ? settings.grenade_behind_wall
-                           : kind == 1 ? settings.bomb_behind_wall
+        const auto& behind = kind == 1 ? settings.bomb_behind_wall
                            : kind == 2 ? settings.hostage_behind_wall
                                        : settings.weapon_behind_wall;
-        const auto& key = kind == 0 ? world_items->grenade_key
-                        : kind == 1 ? world_items->bomb_key
+        const auto& key = kind == 1 ? world_items->bomb_key
                         : kind == 2 ? world_items->hostage_key
                                     : world_items->dropped_weapon_key;
         if (!hotkey_active(key.value.binding, item_keys))
             return false;
         if (!visible.enabled.value && !behind.enabled.value)
             return false;
-        const auto visible_index = kind == 0 ? 12u : kind == 1 ? 14u : kind == 2 ? 16u : 7u;
-        const auto behind_index = kind == 0 ? 13u : kind == 1 ? 15u : kind == 2 ? 17u : 11u;
+        const auto visible_index = kind == 1 ? 12u : kind == 2 ? 14u : 7u;
+        const auto behind_index = kind == 1 ? 13u : kind == 2 ? 15u : 11u;
         if (behind.enabled.value) {
             if (auto* material = prepare_material(&materials[behind_index])) {
                 invoke<void>(material, 29, std::int32_t(0x8000), true);
@@ -895,9 +897,7 @@ void ModelRenderRuntime::draw_model(void* studio, const ModelDrawArguments& args
         const auto renderable_id =
             reinterpret_cast<std::uintptr_t>(read<void*>(args.info, 0x18));
         int item_kind = -1;
-        if (world_items->item_models.contains_grenade(renderable_id))
-            item_kind = 0;
-        else if (world_items->item_models.contains(false, renderable_id))
+        if (world_items->item_models.contains(false, renderable_id))
             item_kind = 2;
         else if (world_items->item_models.contains(true, renderable_id))
             item_kind = 1;
@@ -911,17 +911,6 @@ void ModelRenderRuntime::draw_model(void* studio, const ModelDrawArguments& args
                                        cham_name ? cham_name : "(cache)");
             }
             return;
-        }
-        if (item_kind < 0) {
-            const auto* miss_name = world_model_name(args.info);
-            if (miss_name && std::strstr(miss_name, "w_eq_") != nullptr &&
-                std::strstr(miss_name, "_dropped") != nullptr) {
-                static int miss_logs = 0;
-                if (miss_logs++ < 30)
-                    engine::debug_log_line("model_render: cp grenmiss rend=%p name=%s",
-                                           reinterpret_cast<const void *>(renderable_id),
-                                           miss_name);
-            }
         }
     }
     if (!frame.suppress_effects && read<std::int32_t>(studio, 0x260) != 2 &&

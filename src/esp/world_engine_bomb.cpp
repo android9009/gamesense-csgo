@@ -82,23 +82,29 @@ void WorldEntityEngine::planted_bomb(ui::RenderQueue& queue, EspFrameOwner& owne
     // arming byte: a freshly planted C4 must remain visible while it is still
     // being armed. The countdown text at the bomb and the damage indicator
     // below are the only parts that need a live countdown.
-    if (frame.world_config.bomb_box.value) bomb_box(queue, frame, entity);
-    if (frame.world_config.bomb_text.value || frame.world_config.bomb_distance.value) {
-        const auto* origin = engine::invoke<const Vector3*>(entity, 10);
-        Point screen;
-        if (origin && project_point(frame.draw.projection, *origin, screen)) {
-            if (frame.world_config.bomb_text.value)
-                queue.text(screen.x, screen.y, frame.world_config.bomb_text_color.value, 0x14, 0,
-                           owner.dropped_bomb_label);
-            if (frame.world_config.bomb_distance.value)
-                distance(queue, {screen.x,
-                                  detail::add(screen.y, frame.world_config.bomb_text.value ? 10 : 0)},
-                         squared(bindings_.view_origin, *origin),
-                         frame.world_config.bomb_distance_color.value);
+    std::optional<Rectangle> rect;
+    if (frame.world_config.bomb_box.value)
+        rect = bomb_box(queue, frame, entity);
+    const auto* origin = engine::invoke<const Vector3*>(entity, 10);
+    Point screen{};
+    const bool have_screen = origin && project_point(frame.draw.projection, *origin, screen);
+    const auto center_x = rect ? detail::add(rect->x, rect->width / 2) : screen.x;
+    // Text stack anchored to the box (name above it, distance below it)
+    // instead of every line drawn on the origin point with 10px steps,
+    // which overlapped under the 0x14 glyphs.
+    auto stack_y = rect ? detail::add(detail::add(rect->y, rect->height), 6)
+                        : detail::add(screen.y, frame.world_config.bomb_text.value ? 14 : 0);
+    if (have_screen) {
+        if (frame.world_config.bomb_text.value)
+            queue.text(center_x, rect ? detail::sub(rect->y, 5) : screen.y,
+                       frame.world_config.bomb_text_color.value, 0x14, 0, owner.dropped_bomb_label);
+        if (frame.world_config.bomb_distance.value) {
+            distance(queue, {center_x, stack_y}, squared(bindings_.view_origin, *origin),
+                     frame.world_config.bomb_distance_color.value);
+            stack_y = detail::add(stack_y, 14);
         }
     }
     if (!field<std::uint8_t>(entity, offsets.bomb_ticking)) return;
-    if (!frame.world_config.bomb_timer.value) return;
     const auto now = bindings_.current_time;
     const auto detonation = field<float>(entity, offsets.bomb_detonation_time);
     const auto remaining = detonation - now;
@@ -110,6 +116,26 @@ void WorldEntityEngine::planted_bomb(ui::RenderQueue& queue, EspFrameOwner& owne
             draw_indicator(queue, cursor, text, color, frame.indicator_layout, texture, -1.0f);
     };
     if (remaining > 0.0f) {
+        char site = 'A';
+        auto* resource_slot = bindings_.queries.grenades().bindings().player_resource_slot;
+        if (resource_slot) {
+            auto* resource = field<void*>(resource_slot, 0);
+            if (resource) {
+                const auto site_origin = field<Vector3>(entity, offsets.bomb_origin);
+                const auto first = field<Vector3>(resource, offsets.bomb_site_first);
+                const auto second = field<Vector3>(resource, offsets.bomb_site_second);
+                if (squared(site_origin, first) > squared(site_origin, second))
+                    site = 'B';
+            }
+        }
+        char label[48]{};
+        const auto length =
+            std::snprintf(label, sizeof label, "%c - %.1fs", site, double(remaining));
+        // Optional left-stack bomb indicator, independent of the at-bomb
+        // timer text below (which the Timer toggle still gates).
+        if (length > 0 && frame.world_config.bomb_indicator.value)
+            indicator({label, std::size_t(length)}, frame.world_config.bomb_timer_color.value, -1);
+        if (!frame.world_config.bomb_timer.value) return;
         const auto defuse_end = field<float>(entity, offsets.bomb_defuse_end);
         if (defuse_end > 0.0f && field<std::int32_t>(entity, offsets.bomb_defuser_state) == 1) {
             const bool in_time = !(defuse_end > detonation);
@@ -123,36 +149,13 @@ void WorldEntityEngine::planted_bomb(ui::RenderQueue& queue, EspFrameOwner& owne
             queue.rectangle(
                 {1, detail::sub(detail::sub(foreground_height, height), 2), 18, height, color});
         }
-        char site = 'A';
-        auto* resource_slot = bindings_.queries.grenades().bindings().player_resource_slot;
-        if (resource_slot) {
-            auto* resource = field<void*>(resource_slot, 0);
-            if (resource) {
-                const auto origin = field<Vector3>(entity, offsets.bomb_origin);
-                const auto first = field<Vector3>(resource, offsets.bomb_site_first);
-                const auto second = field<Vector3>(resource, offsets.bomb_site_second);
-                if (squared(origin, first) > squared(origin, second))
-                    site = 'B';
-            }
-        }
-        char label[48]{};
-        const auto length =
-            std::snprintf(label, sizeof label, "%c - %.1fs", site, double(remaining));
-        if (length > 0) {
-            // Remaining time belongs to the bomb's own ESP (under its text),
-            // not the left indicator stack: that stack is owned by the
-            // Indicators feature, and the defuse/damage entries there stay.
-            const auto* origin = engine::invoke<const Vector3*>(entity, 10);
-            Point screen;
-            if (origin && project_point(frame.draw.projection, *origin, screen)) {
-                std::u16string text;
-                for (std::size_t i = 0; i < std::size_t(length); ++i)
-                    text.push_back(char16_t(label[i]));
-                const auto offset = (frame.world_config.bomb_text.value ? 10 : 0) +
-                                    (frame.world_config.bomb_distance.value ? 10 : 0) + 2;
-                queue.text(screen.x, detail::add(screen.y, offset),
-                           frame.world_config.bomb_timer_color.value, 0x14, 0, text);
-            }
+        if (length > 0 && (have_screen || rect)) {
+            // Remaining time belongs to the bomb's own ESP, under its
+            // box/text stack; the damage entry in the left stack stays.
+            std::u16string text;
+            for (std::size_t i = 0; i < std::size_t(length); ++i)
+                text.push_back(char16_t(label[i]));
+            queue.text(center_x, stack_y, frame.world_config.bomb_timer_color.value, 0x14, 0, text);
         }
     }
     if (!(remaining > -1.0f))

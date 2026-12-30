@@ -1,5 +1,6 @@
 #pragma once
 #include "frame.hpp"
+#include <optional>
 #include "skeet/engine/scene_queries.hpp"
 #include "skeet/engine/offset_storage.hpp"
 #include "skeet/engine/decoded_offset.hpp"
@@ -90,8 +91,8 @@ public:
 private:
     WorldEngineBindings bindings_;
     void hostage(ui::RenderQueue&, const EspFrameContext&, RuntimePlayer&, void*);
-    void bomb_box(ui::RenderQueue&, const EspFrameContext&, void*);
-    void dropped_bomb(ui::RenderQueue&, EspFrameOwner&, const EspFrameContext&, void*);
+    std::optional<Rectangle> bomb_box(ui::RenderQueue&, const EspFrameContext&, void*);
+    void dropped_bomb(ui::RenderQueue&, EspFrameOwner&, std::int32_t&, const EspFrameContext&, void*);
     void planted_bomb(ui::RenderQueue&, EspFrameOwner&, std::int32_t&, const EspFrameContext&,
                       RuntimePlayer&, void*);
     float bomb_damage(EspFrameOwner&, void* target);

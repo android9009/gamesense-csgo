@@ -153,8 +153,6 @@ void draw_esp_frame(ui::RenderQueue& queue, EspFrameOwner& owner, std::int32_t& 
                                            int(handler), entity,
                                            reinterpret_cast<const void*>(reinterpret_cast<std::uintptr_t>(entity) + 4u));
             }
-            if (handler == EntityOverlayHandler::grenade_projectile)
-                c.world_config.item_models.add_grenade(reinterpret_cast<std::uintptr_t>(entity) + 4u);
             c.entities.dispatch(queue, owner, cursor, c, *initial_view, entity, handler);
             continue;
         }

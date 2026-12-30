@@ -193,7 +193,7 @@ void ModelRenderRuntime::draw_prop_batches_60(void* renderer, std::uintptr_t arg
                 }
                 bool drew = false;
                 if (settings.hostage_behind_wall.enabled.value) {
-                    if (auto* material = prepare_material(&materials[17])) {
+                    if (auto* material = prepare_material(&materials[15])) {
                         engine::invoke<void>(material, 29, std::int32_t(0x8000), true);
                         engine::invoke<void>(material, 29, std::int32_t(0x4000), true);
                         engine::invoke<void>(renderer, 33, material, std::int32_t(0), std::int32_t(-1));
@@ -207,7 +207,7 @@ void ModelRenderRuntime::draw_prop_batches_60(void* renderer, std::uintptr_t arg
                     }
                 }
                 if (settings.hostage_visible.enabled.value) {
-                    if (auto* material = prepare_material(&materials[16]))
+                    if (auto* material = prepare_material(&materials[14]))
                         engine::invoke<void>(renderer, 33, material, std::int32_t(0), std::int32_t(-1));
                     modulate(renderer, settings.hostage_visible.primary_color.value);
                     limit_alpha(renderer, settings.hostage_visible.primary_color.value);

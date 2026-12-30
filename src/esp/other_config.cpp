@@ -37,6 +37,7 @@ void initialize_independent_world_items(ConfigLink& r, WorldEspConfig& c) noexce
     initialize_color_config(r, c.bomb_glow_color, 0x72F77606u, 0xFF3CC896u);
     initialize_boolean_config(r, c.bomb_distance, 0x72F77607u);
     initialize_color_config(r, c.bomb_distance_color, 0x72F77608u, 0xC8FFFFFFu);
+    initialize_boolean_config(r, c.bomb_indicator, 0x72F77A03u);
     initialize_boolean_config(r, c.hostage_box, 0x72F77609u);
     initialize_color_config(r, c.hostage_box_color, 0x72F7760Au, 0xC8FFFFFFu);
     initialize_boolean_config(r, c.hostage_text, 0x72F7760Bu);

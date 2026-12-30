@@ -331,8 +331,8 @@ struct WorldItemPreview {
     }
     void add_esp(WidgetIdentities& ids, std::initializer_list<const char16_t*> options,
                  std::int32_t* saved_bits = nullptr, ColorPicker* first_color = nullptr,
-                 std::array<std::uint32_t*, 5> colors = {},
-                 std::array<std::uint8_t*, 5> states = {}) {
+                 std::array<std::uint32_t*, 6> colors = {},
+                 std::array<std::uint8_t*, 6> states = {}) {
         std::int32_t mask = 1;
         std::size_t index = 0;
         for (const auto* label : options) {
@@ -582,15 +582,16 @@ struct RootVisualsTab final : Tab {
             menu_detail::value<BooleanConfig>(b.configuration, 0x72F77901u),
             menu_detail::value<ColorConfig>(b.configuration, 0x72F77902u),
             menu_detail::value<IntegerConfig>(b.configuration, 0x72F77903u));
-        bomb_items.add_esp(b.identities, {u"Box", u"Text", u"Timer", u"Glow", u"Distance"}, nullptr, nullptr,
+        bomb_items.add_esp(b.identities, {u"Box", u"Text", u"Timer", u"Glow", u"Distance", u"Indicators"}, nullptr, nullptr,
             {menu_detail::value<ColorConfig>(b.configuration, 0x72F77A02u), menu_detail::value<ColorConfig>(b.configuration, 0x72F77602u),
              menu_detail::value<ColorConfig>(b.configuration, 0x72F77604u),
              menu_detail::value<ColorConfig>(b.configuration, 0x72F77606u),
-             menu_detail::value<ColorConfig>(b.configuration, 0x72F77608u)},
+             menu_detail::value<ColorConfig>(b.configuration, 0x72F77608u), nullptr},
             {menu_detail::value<BooleanConfig>(b.configuration, 0x72F77A01u), menu_detail::value<BooleanConfig>(b.configuration, 0x72F77601u),
              menu_detail::value<BooleanConfig>(b.configuration, 0x72F77603u),
              menu_detail::value<BooleanConfig>(b.configuration, 0x72F77605u),
-             menu_detail::value<BooleanConfig>(b.configuration, 0x72F77607u)});
+             menu_detail::value<BooleanConfig>(b.configuration, 0x72F77607u),
+             menu_detail::value<BooleanConfig>(b.configuration, 0x72F77A03u)});
         bomb_items.add_model(b.identities, u"Chams visible",
             menu_detail::value<BooleanConfig>(b.configuration, 0x72F77B09u),
             menu_detail::value<ColorConfig>(b.configuration, 0x72F77B0Au),
@@ -626,14 +627,6 @@ struct RootVisualsTab final : Tab {
              menu_detail::value<BooleanConfig>(b.configuration, 0x72F77704u),
              menu_detail::value<BooleanConfig>(b.configuration, 0x72F77708u),
              menu_detail::value<BooleanConfig>(b.configuration, 0x72F77706u)});
-        grenade_items.add_model(b.identities, u"Chams visible",
-            menu_detail::value<BooleanConfig>(b.configuration, 0x72F77B01u),
-            menu_detail::value<ColorConfig>(b.configuration, 0x72F77B02u),
-            menu_detail::value<IntegerConfig>(b.configuration, 0x72F77B03u));
-        grenade_items.add_model(b.identities, u"Chams behind wall",
-            menu_detail::value<BooleanConfig>(b.configuration, 0x72F77B05u),
-            menu_detail::value<ColorConfig>(b.configuration, 0x72F77B06u),
-            menu_detail::value<IntegerConfig>(b.configuration, 0x72F77B07u));
         categories.push_back(&grenade_items.category);
         struct EffectMaterialBinding { std::uint32_t box, kind, primary, secondary; };
         constexpr EffectMaterialBinding material_bindings[] = {
