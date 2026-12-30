@@ -368,7 +368,9 @@ void IconCache::begin_skin_image_frame() noexcept {
 }
 bool IconCache::load_skin_image(const std::string& path, bool& load_budget, CachedIcon& output) {
     if (!runtime_bound() || path.empty() || path.size() > 512 ||
-        path.rfind("resource/flash/econ/", 0) != 0 || path.find("..") != std::string::npos ||
+        (path.rfind("resource/flash/econ/", 0) != 0 &&
+         path.rfind("panorama/images/econ/", 0) != 0) ||
+            path.find("..") != std::string::npos ||
         path.find('\\') != std::string::npos) return false;
     auto found = std::find_if(skin_images_.begin(), skin_images_.end(),
                               [&](const auto& entry) { return entry.path == path; });

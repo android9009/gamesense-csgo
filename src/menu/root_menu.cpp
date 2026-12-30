@@ -14,6 +14,7 @@
 #include <windows.h>
 #include <atomic>
 #include <cstring>
+#include "skeet/engine/debug_log.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include "skeet/esp/local_esp_config.hpp"
 #include "skeet/menu/root_menu.hpp"
@@ -1797,18 +1798,42 @@ struct SkinWeaponBrowser final : Widget {
         const auto it = choices.find(id);
         if (it == choices.end()) return;
         const auto& d = it->second;
-        // Patches historically resolved through econ/patches/<material>;
-        // stickers carry an econ/stickers inventory image instead (the
-        // hardcoded patches path made every sticker tile blank).
-        std::string path;
-        if (!d.image.empty())
-            path = d.image;
-        else if (d.patch)
-            path = std::string("resource/flash/econ/patches/") + d.material + ".png";
-        else
-            path = std::string("resource/flash/econ/stickers/") + d.name + ".png";
+        // Sticker inventory PNGs ship under panorama/images (the flash
+        // tree has none, which left every tile blank); patches live
+        // under flash econ/patches. Try the schema image first, then
+        // the per-type roots, then material-stem variants.
+        std::vector<std::string> candidates;
+        if (!d.image.empty()) candidates.push_back(d.image);
+        if (d.patch) {
+            candidates.push_back(std::string("resource/flash/econ/patches/") + d.material + ".png");
+            candidates.push_back("panorama/images/econ/patches/" + d.material + ".png");
+        } else {
+            candidates.push_back("panorama/images/econ/stickers/" + d.name + ".png");
+            candidates.push_back("resource/flash/econ/stickers/" + d.name + ".png");
+            if (const auto slash = d.material.rfind('/'); slash != std::string::npos &&
+                slash + 1 < d.material.size()) {
+                const std::string stem = d.material.substr(slash + 1);
+                candidates.push_back("panorama/images/econ/stickers/" + stem + ".png");
+                candidates.push_back("resource/flash/econ/stickers/" + stem + ".png");
+            }
+        }
         CachedIcon image;
-        if (!icons.load_skin_image(path, budget, image) || image.width <= 0 || image.height <= 0) return;
+        bool loaded = false;
+        for (const auto& path : candidates) {
+            if (icons.load_skin_image(path, budget, image) && image.width > 0 && image.height > 0) {
+                loaded = true;
+                break;
+            }
+            if (!budget) break; // one new load per frame; retry next frame
+        }
+        if (!loaded) {
+            static unsigned icon_fail_logs = 0;
+            if (icon_fail_logs++ < 3)
+                engine::debug_log_line(
+                    "menu: cp decal-icon-missing kit=%s patch=%d material=%s image=%s",
+                    d.name.c_str(), d.patch ? 1 : 0, d.material.c_str(), d.image.c_str());
+            return;
+        }
         const auto factor = std::min(float(std::max(1,width))/float(image.width), float(std::max(1,height))/float(image.height));
         const int w=int(image.width*factor), h=int(image.height*factor);
         q.texture({x+(width-w)/2,y+(height-h)/2,std::uint32_t(image.texture),0xffffffff,0,0,image.width,image.height,0,factor});

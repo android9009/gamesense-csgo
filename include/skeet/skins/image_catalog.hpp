@@ -221,29 +221,36 @@ inline void read_section(SchemaScanner& scanner, std::map<std::uint32_t, std::st
         }
         if (valid_id && valid_image_name(name)) out.insert_or_assign(id, std::string(name));
         if (attributes) {
-            // Attribute keys in items_game.txt are names, not numbers: the
-            // game assigns definition indices sequentially in file order,
-            // so the entry position IS the id. (The previous numeric-key
-            // match could never fire here, leaving every sticker slot
-            // unresolved and stickers silently unwritten.)
+            // items_game.txt keys the attributes section by definition
+            // index and carries the attribute name in the inner "name"
+            // field (debug-25: 241 entries, every name-keyed match missed,
+            // while the real file resolves paintkit=6 by numeric key).
+            // Accept both layouts: prefer the explicit numeric key, fall
+            // back to the sequential entry position for name-keyed dumps.
             attributes->total = index + 1;
-            if (key == "paintkit") attributes->paintkit = index;
-            else if (key == "set item texture seed") attributes->seed = index;
-            else if (key == "wear rating") attributes->wear = index;
-            else if (key == "kill eater") attributes->kill_eater = index;
-            else if (key.starts_with("sticker slot ")) {
+            const std::uint32_t attr_id = valid_id ? id : index;
+            const std::string_view attr_name =
+                name == "paintkit" || name == "set item texture seed" || name == "wear rating" ||
+                        name == "kill eater" || name.starts_with("sticker slot ")
+                    ? name
+                    : key;
+            if (attr_name == "paintkit") attributes->paintkit = attr_id;
+            else if (attr_name == "set item texture seed") attributes->seed = attr_id;
+            else if (attr_name == "wear rating") attributes->wear = attr_id;
+            else if (attr_name == "kill eater") attributes->kill_eater = attr_id;
+            else if (attr_name.starts_with("sticker slot ")) {
                 // Require exact names, classes and storage type; reject similarly
                 // named unrelated attributes instead of relying on fixed IDs.
                 static constexpr std::array<std::string_view, 4> kinds{"id", "wear", "scale", "rotation"};
                 static constexpr std::array<std::string_view, 4> classes{
                     "sticker_slot_id", "sticker_slot_wear", "sticker_slot_scale", "sticker_slot_rotation"};
-                const auto suffix = key.substr(13);
+                const auto suffix = attr_name.substr(13);
                 if (suffix.size() >= 3 && suffix[0] >= '0' && suffix[0] <= '5' && suffix[1] == ' ') {
                     const auto slot = std::size_t(suffix[0] - '0');
                     for (std::size_t i = 0; i < kinds.size(); ++i)
                         if (suffix.substr(2) == kinds[i] && attribute_class == classes[i] &&
                             stored_integer == (i == 0 ? "1" : "0"))
-                            attributes->slots[slot][i] = index;
+                            attributes->slots[slot][i] = attr_id;
                 }
             }
         }
