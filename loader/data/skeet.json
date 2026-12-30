@@ -17,5 +17,5 @@
       "notes": "\u00b7 gamesense (skeet.cc) build for CS:GO\n\u00b7 diag31 diagnostic build, sha256 checked on every download\n\u00b7 downloads now come from the arena/676971c5-gamesense-csgo branch\n\u00b7 inventory changer: skins picked in the menu are also added to the actual CS inventory as real items (Skins tab toggle)\n\u00b7 injects into csgo.exe next to neverlose, nothing inside the game folder is touched\n\u00b7 GUI loader: fixed csgo.exe PID tracking and main-menu waiting\n\u00b7 GUI loader: injection progress and errors no longer disappear\n\u00b7 GUI loader: restored the original icon and user profile; build ID removed\n\u00b7 restored the historical NL loader icon from 07ff77d\n\u00b7 skin rarity is a plain full-height left-edge line for agents, paint-0/default skins, knives and gloves\n\u00b7 menu hotkey auto-repeat no longer reopens the menu during closing\n\u00b7 GUI loader: topmost is limited to its own window\n\u00b7 glove cards use the rarity of the painted finish shown by the icon, not the common base-hands rarity\n\u00b7 full-screen post-processing RGB tint added to World; CS:GO runtime validation is still pending"
     }
   ],
-  "sha256": "5d59afa23721d2187c63457370e87643407c6bf1801b804cbee507c270117a58"
+  "sha256": "1a8451caa5c668e7acfa66731c1a252b08602384b88e169ca4220bfd45fe335c"
 }

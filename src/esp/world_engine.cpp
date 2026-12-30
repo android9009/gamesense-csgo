@@ -99,7 +99,9 @@ void WorldEntityEngine::collect_dropped(WorldEntityScan& scan, WorldEntityScan& 
     // toggle, not the grenade ESP enable).
     const auto& offsets = bindings_.offsets;
     std::uint16_t definition;
-    if (is_weapon(entity)) {
+    const bool weapon_like =
+        is_weapon(entity) || engine::invoke<bool>(entity, 159);
+    if (weapon_like) {
         if (field<std::int32_t>(entity, offsets.owner_handle) != -1)
             return;
         definition = field<std::uint16_t>(entity, offsets.definition);
@@ -111,6 +113,14 @@ void WorldEntityEngine::collect_dropped(WorldEntityScan& scan, WorldEntityScan& 
         // dropped C4 through its registered bomb handler).
         if (!is_dropped_grenade(definition) && definition != 49)
             config.item_models.add_weapon(reinterpret_cast<std::uintptr_t>(entity) + 4u);
+        if (is_dropped_grenade(definition)) {
+            config.item_models.add_grenade(reinterpret_cast<std::uintptr_t>(entity) + 4u);
+            static int grenade_logs = 0;
+            if (grenade_logs++ < 30)
+                engine::debug_log_line("esp: cp grenreg def=%u ent=%p rend=%p", definition, entity,
+                                       reinterpret_cast<const void *>(
+                                           reinterpret_cast<std::uintptr_t>(entity) + 4u));
+        }
         if (ammunition_weapon(definition)) {
             const auto clip = field<std::int32_t>(entity, offsets.ammunition);
             if (clip < 0 ||

@@ -912,6 +912,17 @@ void ModelRenderRuntime::draw_model(void* studio, const ModelDrawArguments& args
             }
             return;
         }
+        if (item_kind < 0) {
+            const auto* miss_name = world_model_name(args.info);
+            if (miss_name && std::strstr(miss_name, "w_eq_") != nullptr &&
+                std::strstr(miss_name, "_dropped") != nullptr) {
+                static int miss_logs = 0;
+                if (miss_logs++ < 30)
+                    engine::debug_log_line("model_render: cp grenmiss rend=%p name=%s",
+                                           reinterpret_cast<const void *>(renderable_id),
+                                           miss_name);
+            }
+        }
     }
     if (!frame.suppress_effects && read<std::int32_t>(studio, 0x260) != 2 &&
         !(args.flags & 0x204)) {
