@@ -18,7 +18,7 @@ struct InventoryChangerBindings {
     using CreateEconItem = void*(__stdcall*)();
     using SetDynamicAttributeValue = int(__thiscall*)(void*, void*, void*);
     using GetItemSchema = void*(__stdcall*)();
-    using AddEconItem = void*(__thiscall*)(void*, void*, std::int32_t, std::int32_t, char);
+    using AddEconItem = bool(__thiscall*)(void*, void*, std::int32_t, std::int32_t, char);
     using FindSOCache = void*(__thiscall*)(void*, std::uint64_t, std::uint64_t, bool);
     using CreateBaseTypeCache = void*(__thiscall*)(void*, std::int32_t);
     using GetInventoryItemByID = void*(__thiscall*)(void*, std::uint64_t);
@@ -27,7 +27,7 @@ struct InventoryChangerBindings {
     using CreateEconItem = void* (*)();
     using SetDynamicAttributeValue = int (*)(void*, void*, void*);
     using GetItemSchema = void* (*)();
-    using AddEconItem = void* (*)(void*, void*, std::int32_t, std::int32_t, char);
+    using AddEconItem = bool (*)(void*, void*, std::int32_t, std::int32_t, char);
     using FindSOCache = void* (*)(void*, std::uint64_t, std::uint64_t, bool);
     using CreateBaseTypeCache = void* (*)(void*, std::int32_t);
     using GetInventoryItemByID = void* (*)(void*, std::uint64_t);

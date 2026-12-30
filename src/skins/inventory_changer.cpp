@@ -438,15 +438,15 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
             ++failed;
             continue;
         }
-        void* const view = bindings_->add_econ_item(inventory, item, 1, 0, 1);
-        if (!view) {
+        // AddEconItem reports success with a bool on current builds; the
+        // view itself is fetched back by item ID (legacy recipe).
+        if (!bindings_->add_econ_item(inventory, item, 1, 0, 1)) {
             engine::invoke<void*>(cache, 3, item);
             ++failed;
             continue;
         }
-        // Legacy recipe: flag the fresh view acknowledged so the inventory
-        // UI does not present it as a newly unboxed item.
-        *reinterpret_cast<bool*>(static_cast<std::byte*>(view) + 0xA1) = true;
+        if (void* const view = bindings_->get_inventory_item_by_id(inventory, spec.item_id))
+            *reinterpret_cast<bool*>(static_cast<std::byte*>(view) + 0xA1) = true;
         created_[spec.item_id] = item;
         ++added;
     }

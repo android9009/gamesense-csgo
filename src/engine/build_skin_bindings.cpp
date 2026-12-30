@@ -342,7 +342,15 @@ struct AddVariant {
     const char* pattern;
     std::ptrdiff_t adjust;
 };
-constexpr std::array<AddVariant, 6> kAddVariants{{
+constexpr std::array<AddVariant, 7> kAddVariants{{
+    // client65272025: allocates the view (push 0x3F0) and resolves the
+    // legacy allocator global before constructing it. The generic
+    // prologue windows below stay as fallbacks for other builds; every
+    // candidate still has to pass looks_like_add_econ_item().
+    {"55 8B EC 83 E4 F8 51 A1 ? ? ? ? 53 56 8B F1 8B 08 57 68 F0 03 00 00 "
+     "8B 01 FF 50 04 85 C0 74 0B 8B C8 E8 ? ? ? ? 8B F8 EB 02 33 FF 8B 5D 08 "
+     "8B CE 53 57 E8 ? ? ? ? 84 C0 75 09",
+     0},
     {"55 8B EC 83 E4 F8 A1 ? ? ? ? 83 EC 14 53 56 57 8B F9 8B 08", 0},
     {"55 8B EC 83 E4 F8 A1 ? ? ? ? 83 EC ? 53 56 57 8B F9 8B 08", 0},
     {"55 8B EC A1 ? ? ? ? 83 EC ? 53 56 57 8B F9 8B 08", 0},
@@ -350,6 +358,28 @@ constexpr std::array<AddVariant, 6> kAddVariants{{
     {"55 8B EC 83 E4 F8 A1 ? ? ? ? 81 EC ? ? ? ? 53 56 57 8B F9 8B 08", 0},
     {"83 E4 F8 A1 ? ? ? ? 83 EC ? 53 56 57 8B F9 8B 08", -3},
 }};
+// CPlayerInventory::AddEconItem inserts the freshly created view into the
+// inventory-items CUtlVector at this+0x2C, which compiles to a
+// `lea ecx,[reg+0x2C]` in the function head. A prologue-only lookalike can
+// uniquely match a generic AddEconItem signature on some builds (a
+// 1-argument `ret 4` setter did on client65272025) and must never be called
+// with AddEconItem's four stack arguments.
+bool looks_like_add_econ_item(const ClientImage& image, const std::byte* entry) {
+    std::size_t window = 0x100;
+    if (!image.text(entry, window))
+        window = 0x40;
+    const auto* bytes = reinterpret_cast<const unsigned char*>(entry);
+    for (std::size_t i = 0; i + 2 < window; ++i) {
+        if (bytes[i] != 0x8D)
+            continue;
+        const unsigned modrm = bytes[i + 1];
+        if ((modrm & 0xC0) != 0x40 || (modrm & 0x07) == 0x04)
+            continue; // require mod=01 disp8 without SIB
+        if (bytes[i + 2] == 0x2C)
+            return true;
+    }
+    return false;
+}
 InventoryChangerBindings inventory_bindings(const ClientImage& image) {
     InventoryChangerBindings bindings;
     bindings.set_dynamic_attribute_value =
@@ -366,7 +396,7 @@ InventoryChangerBindings inventory_bindings(const ClientImage& image) {
         if (matches.size() != 1)
             continue;
         const auto* entry = matches[0] + variant.adjust;
-        if (!image.text(entry, 1))
+        if (!image.text(entry, 1) || !looks_like_add_econ_item(image, entry))
             continue;
         bindings.add_econ_item =
             reinterpret_cast<InventoryChangerBindings::AddEconItem>(const_cast<std::byte*>(entry));
@@ -379,7 +409,8 @@ InventoryChangerBindings inventory_bindings(const ClientImage& image) {
         add_matches = matches.size();
         if (matches.size() == 1) {
             const auto* entry = matches[0] + 5 + read<std::int32_t>(matches[0] + 1);
-            if (image.text(entry, 1) && *entry == std::byte{0x55}) {
+            if (image.text(entry, 1) && *entry == std::byte{0x55} &&
+                looks_like_add_econ_item(image, entry)) {
                 bindings.add_econ_item =
                     reinterpret_cast<InventoryChangerBindings::AddEconItem>(
                         const_cast<std::byte*>(entry));
