@@ -29,11 +29,6 @@ public:
         (void)paintkit;
         return 0;
     }
-    // Schema attribute-definition indices for the six sticker slots
-    // ([slot][id, wear, scale, rotation]); zero when unresolved.
-    virtual std::array<std::array<std::uint32_t, 4>, 6> sticker_attribute_ids() {
-        return {};
-    }
     virtual std::span<const CatalogChoice> glove_models() = 0;
     virtual std::span<const CatalogChoice> agent_models(std::int32_t team) = 0;
 };

@@ -1,4 +1,3 @@
-#include "skeet/engine/debug_log.hpp"
 #include "skeet/skins/native_catalog.hpp"
 #include "skeet/menu/skins_menu.hpp"
 #include "skeet/events/game_events.hpp"
@@ -152,14 +151,6 @@ void NativeCatalog::initialize(ui::SkinsMenu& menu) {
     auto contents = files_.read_file(directory);
     if (contents && !contents->empty()) {
         image_catalog_ = parse_image_catalog(*contents);
-        {
-            const auto& sa = image_catalog_.sticker_attributes;
-            engine::debug_log_line(
-                "catalog: cp sticker-attrs slot0=%u,%u,%u,%u slot1id=%u known paintkit=%u "
-                "seed=%u wear=%u kill_eater=%u total=%u",
-                sa.slots[0][0], sa.slots[0][1], sa.slots[0][2], sa.slots[0][3], sa.slots[1][0],
-                sa.paintkit, sa.seed, sa.wear, sa.kill_eater, sa.total);
-        }
         resolve_agent_item_ids();
         parse_weapon_icons(*contents);
     }

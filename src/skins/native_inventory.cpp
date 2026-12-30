@@ -1,4 +1,3 @@
-#include "skeet/skins/browser_decals.hpp"
 #include "skeet/skins/native_inventory.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include <algorithm>
@@ -74,13 +73,9 @@ void NativeInventoryRuntime::sync_inventory() {
         bindings_.config_registry ? find_team_weapon_config(*bindings_.config_registry) : nullptr;
     // The inventory layer needs no player entity (it feeds the menu/loadout
     // inventory), so it syncs even on ticks without a local player.
-    const auto* decals = bindings_.config_registry
-                             ? find_browser_decals_config(bindings_.config_registry)
-                             : nullptr;
     if (bindings_.settings)
         inventory_changer_.sync(*bindings_.settings,
-                                team_config ? &team_config->value : nullptr, bindings_.catalog,
-                                decals);
+                                team_config ? &team_config->value : nullptr, bindings_.catalog);
 }
 void NativeInventoryRuntime::process(void* local_player, std::uintptr_t incoming) {
     const auto* team_config =

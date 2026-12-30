@@ -1,6 +1,5 @@
 #pragma once
 #include "skeet/engine/build_skin_bindings.hpp"
-#include "skeet/skins/browser_decals.hpp"
 #include "skeet/skins/config.hpp"
 #include "skeet/skins/team_loadout.hpp"
 #include <cstddef>
@@ -25,7 +24,6 @@ struct FakeInventoryItem {
     bool agent = false; // agent items occupy loadout slot 56 (definition slot 55)
     std::uint16_t rarity = 0; // econ rarity for the packed fields word (bits 11-14)
     bool shared = false; // identical record on both teams: equip on T and CT
-    std::array<std::uint32_t, 5> stickers{}; // sticker kit ids, slots 0-4 (0 = empty)
 };
 bool operator==(const FakeInventoryItem&, const FakeInventoryItem&) noexcept;
 std::uint64_t fake_inventory_item_id(std::uint16_t definition, std::int32_t paintkit,
@@ -39,8 +37,7 @@ std::uint64_t fake_inventory_item_id(std::uint16_t definition, std::int32_t pain
 // selection alone, exactly like the cosmetic changers treat them.
 std::vector<FakeInventoryItem> plan_fake_inventory_items(const Settings&,
                                                          const TeamWeaponLoadout* overrides,
-                                                         const Catalog* catalog = nullptr,
-                                                         const BrowserDecals* decals = nullptr);
+                                                         const Catalog* catalog = nullptr);
 
 // Injects the planned items into the game's own local inventory as real
 // CEconItem shared objects (type cache 1), so they show up in the CS:GO
@@ -60,7 +57,7 @@ public:
     explicit NativeInventoryChanger(const engine::InventoryChangerBindings* bindings) noexcept
         : bindings_(bindings) {}
     void sync(const Settings&, const TeamWeaponLoadout* overrides,
-              const Catalog* catalog = nullptr, const BrowserDecals* decals = nullptr);
+              const Catalog* catalog = nullptr);
 
 private:
     void* base_type_cache(void* inventory);

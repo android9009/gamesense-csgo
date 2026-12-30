@@ -1722,7 +1722,8 @@ struct SkinWeaponBrowser final : Widget {
         draft = {item, paint, 100, 0, 0};
         draft_counter = 0;
         draft_decals = {};
-        if (const auto found=skins::find_browser_decals(decals.value,item,paint)) draft_decals=decals.value[*found].kits;
+        if (skins::browser_is_agent(item))
+            if (const auto found=skins::find_browser_decals(decals.value,item,paint)) draft_decals=decals.value[*found].kits;
         if (const auto found=skins::find_team_attributes(team_attributes.value,item,paint,selected_side)) {
             const auto& saved=team_attributes.value[*found];
             draft.quality=std::clamp(saved.quality,0,100); draft.seed=std::clamp(saved.seed,0,1000);
@@ -1754,7 +1755,7 @@ struct SkinWeaponBrowser final : Widget {
         auto next_decals=decals.value;
         if (!already_owned && !skins::browser_add(next_inventory,draft)) return false;
         if (!skins::set_team_attributes(next_attributes, draft, selected_side, draft_counter)) return false;
-        if (decal_count() > 0)
+        if (skins::browser_is_agent(draft.definition))
             for (std::size_t i=0;i<draft_decals.size();++i)
                 if (!skins::set_browser_decal(next_decals,draft.definition,draft.paint,i,draft_decals[i])) return false;
         // Publish settings before refresh so the game sees the chosen decals.
@@ -1776,16 +1777,12 @@ struct SkinWeaponBrowser final : Widget {
         changed();
     }
     int decal_count() const {
-        if (skins::browser_is_agent(draft.definition)) return 3; // agent patches
-        // Weapon stickers: five slots on regular weapons (knives and
-        // gloves do not take stickers in the game either).
-        return draft.definition > 0 && draft.definition < 500 ? 5 : 0;
+        return skins::browser_is_agent(draft.definition) ? 3 : 0;
     }
     std::vector<std::uint32_t> decal_options() const {
         std::vector<std::uint32_t> result;
-        const bool patches = skins::browser_is_agent(draft.definition);
         for (const auto& [id, kit] : catalog.image_catalog().decals) {
-            if (kit.patch != patches) continue;
+            if (!kit.patch) continue;
             result.push_back(id);
         }
         return result;
