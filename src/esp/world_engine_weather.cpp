@@ -113,8 +113,32 @@ void WorldEntityEngine::weather(const EspFrameContext& frame, RuntimePlayer& vie
                           : 0;
     // The remaper addresses fields through (object - 8).
     auto* base = static_cast<std::byte*>(weather_object_) - 8;
-    const Vector3 mins{origin->x - 16.0f, origin->y - 16.0f, origin->z};
-    const Vector3 maxs{origin->x + 16.0f, origin->y + 16.0f, origin->z + 72.0f};
+    // Rain volume: the remaper copies the worldspawn bounds
+    // (entity.get(0) m_WorldMins/m_WorldMaxs), i.e. the whole map. The
+    // plain rain types render around the camera regardless, but the
+    // particle types (Ash/Rain/Snow) only emit inside this volume, so a
+    // player-hull box made them invisible. Fall back to a radius box
+    // around the local player when the world bounds look degenerate.
+    Vector3 mins{}, maxs{};
+    bool world_bounds = false;
+    if (auto* world = by_index(0)) {
+        const auto* mn = engine::invoke<const Vector3*>(world, 76);
+        const auto* mx = engine::invoke<const Vector3*>(world, 77);
+        if (mn && mx && mx->x > mn->x + 64.0f && mx->y > mn->y + 64.0f &&
+            mx->z > mn->z + 64.0f && mx->x - mn->x < 40000.0f && mx->y - mn->y < 40000.0f &&
+            mx->z - mn->z < 40000.0f) {
+            mins = *mn;
+            maxs = *mx;
+            world_bounds = true;
+        }
+    }
+    if (!world_bounds) {
+        const auto radius = float(config.weather_radius.value < 100 ? 100
+                                      : config.weather_radius.value > 2000 ? 2000
+                                                                           : config.weather_radius.value);
+        mins = {origin->x - radius, origin->y - radius, origin->z - 64.0f};
+        maxs = {origin->x + radius, origin->y + radius, origin->z + 512.0f};
+    }
     if (type != weather_type_) {
         engine::invoke<void>(weather_object_, 6, 0);
         engine::invoke<void>(weather_object_, 4, 0);
@@ -126,6 +150,10 @@ void WorldEntityEngine::weather(const EspFrameContext& frame, RuntimePlayer& vie
         engine::invoke<void>(weather_object_, 7, 0);
         engine::invoke<void>(weather_object_, 5, 0);
         weather_type_ = type;
+        static int weather_logs = 0;
+        if (weather_logs++ < 10)
+            engine::debug_log_line("esp: cp weather applied type=%d obj=%p world=%d", type,
+                                   weather_object_, world_bounds ? 1 : 0);
     } else {
         // Volume follows the local player; the engine reads the bounds
         // every frame when rendering the rain.
