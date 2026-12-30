@@ -3,6 +3,10 @@
 #include "skeet/effects/model_entity_relationships.hpp"
 #include "skeet/engine/native_data_image.hpp"
 #include "skeet/engine/interface_call.hpp"
+#include "skeet/engine/debug_log.hpp"
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
 #include <cstdio>
 #include <cstring>
 #include <algorithm>
@@ -465,10 +469,43 @@ bool ModelRenderRuntime::teammate(void* entity, const ModelEntityBindings& b) {
 }
 bool ModelRenderRuntime::draw_weapon(void* studio, const ModelDrawArguments& args,
                                      RenderedModel category, const ModelEntityBindings& b, bool thirdperson) {
+    // Only weapon categories may derive an entity from the renderable.
+    // The definition read used to run for every drawn model (players,
+    // ragdolls, attachments, props): for non-weapon objects
+    // entity+weapon_definition can lie past the allocation, and the
+    // read faults when the heap page breaks there (debug-24 crash,
+    // fix17: movzx word [entity+weapon_definition] AV in this function).
+    if (category != RenderedModel::owned_weapon && category != RenderedModel::unowned_weapon &&
+        category != RenderedModel::world_weapon_model)
+        return false;
     auto* renderable = read<std::byte*>(args.info, 0x18);
     auto* entity = renderable ? renderable - 4 : nullptr;
-    const auto definition =
-        entity && b.weapon_definition ? read<std::uint16_t>(entity, b.weapon_definition) : 0;
+    const auto definition = [&]() -> std::uint16_t {
+        if (!entity || !b.weapon_definition)
+            return 0;
+        // World-model entities are smaller than combat weapons, so the
+        // weapon definition offset can fall outside the allocation.
+        // Never dereference a page that is not committed and readable.
+        const auto* address = entity + b.weapon_definition;
+        MEMORY_BASIC_INFORMATION region{};
+        const bool readable =
+            VirtualQuery(address, &region, sizeof region) == sizeof region &&
+            region.State == MEM_COMMIT && !(region.Protect & (PAGE_GUARD | PAGE_NOACCESS)) &&
+            reinterpret_cast<std::uintptr_t>(address) -
+                        reinterpret_cast<std::uintptr_t>(region.BaseAddress) +
+                    sizeof(std::uint16_t) <=
+                region.RegionSize;
+        if (!readable) {
+            static unsigned unreadable_logs = 0;
+            if (unreadable_logs++ < 3)
+                engine::debug_log_line(
+                    "model_render: cp def-unreadable category=%u entity=%p offset=0x%X",
+                    static_cast<unsigned>(category), static_cast<const void*>(entity),
+                    b.weapon_definition);
+            return 0;
+        }
+        return read<std::uint16_t>(entity, b.weapon_definition);
+    }();
     const bool grenade = esp::is_dropped_grenade(definition);
     const bool bomb = definition == 49;
     // World weapon models (grenades, dropped C4, ...) share a renderable table
