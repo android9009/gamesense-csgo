@@ -42,6 +42,9 @@ public:
     std::span<const std::uint16_t> paintkits(std::uint16_t item) override;
     std::optional<std::u16string> paintkit_name(std::uint32_t id) override;
     std::uint16_t paint_rarity_value(std::uint16_t item, std::int32_t paintkit) override;
+    std::array<std::array<std::uint32_t, 4>, 6> sticker_attribute_ids() override {
+        return image_catalog_.sticker_attributes.slots;
+    }
     std::span<const CatalogChoice> glove_models() override {
         return gloves_;
     }

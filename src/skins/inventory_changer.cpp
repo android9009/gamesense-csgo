@@ -131,7 +131,7 @@ bool operator==(const FakeInventoryItem& a, const FakeInventoryItem& b) noexcept
     return a.item_id == b.item_id && a.definition == b.definition &&
            a.paintkit == b.paintkit && a.seed == b.seed && a.wear == b.wear &&
            a.stattrak == b.stattrak && a.team == b.team && a.agent == b.agent &&
-           a.rarity == b.rarity && a.shared == b.shared;
+           a.rarity == b.rarity && a.shared == b.shared && a.stickers == b.stickers;
 }
 std::uint64_t fake_inventory_item_id(std::uint16_t definition, std::int32_t paintkit,
                                      std::int32_t seed, float wear, bool stattrak,
@@ -149,7 +149,8 @@ std::uint64_t fake_inventory_item_id(std::uint16_t definition, std::int32_t pain
 }
 std::vector<FakeInventoryItem> plan_fake_inventory_items(const Settings& settings,
                                                          const TeamWeaponLoadout* overrides,
-                                                         const Catalog* catalog) {
+                                                         const Catalog* catalog,
+                                                         const BrowserDecals* decals) {
     std::vector<FakeInventoryItem> items;
     const auto push = [&](std::uint16_t definition, std::int32_t paintkit, std::int32_t seed,
                           float wear, bool stattrak, std::int32_t team, bool agent = false) {
@@ -175,7 +176,24 @@ std::vector<FakeInventoryItem> plan_fake_inventory_items(const Settings& setting
         item.agent = agent;
         item.rarity = catalog ? const_cast<Catalog&>(*catalog).paint_rarity_value(definition, paintkit)
                               : std::uint16_t(0);
+        // Stickers chosen in the browser (per definition+paint) ride on
+        // the fake item as dynamic attributes. They are folded into the
+        // deterministic item id so changing a sticker replaces the item
+        // (old id pruned, new id created) instead of needing a recreate
+        // of an in-place item whose view already copied its attributes.
+        if (!agent && decals && paintkit >= 0) {
+            if (const auto found = find_browser_decals(*decals, definition, paintkit))
+                item.stickers = (*decals)[*found].kits;
+        }
         item.item_id = fake_inventory_item_id(definition, paintkit, seed, wear, stattrak, team);
+        if (std::any_of(item.stickers.begin(), item.stickers.end(), [](std::uint32_t kit) { return kit != 0; })) {
+            std::uint32_t folded = std::uint32_t(item.item_id);
+            for (std::size_t slot = 0; slot < item.stickers.size(); ++slot) {
+                folded ^= item.stickers[slot] + 0x9e3779b9u + (folded << 6) + (folded >> 2) +
+                          std::uint32_t(slot + 1) * 0x85ebca6bu;
+            }
+            item.item_id = (item.item_id & ~0xffffffffULL) | folded;
+        }
         items.push_back(item);
     };
     const auto push_record = [&](std::uint16_t definition, const WeaponSkin& record,
@@ -673,7 +691,7 @@ void NativeInventoryChanger::diagnose_create_candidate() {
     engine::debug_log_line("inventory create diag: funcs=%zu callers_logged=%zu", funcs.size(), caller_logs);
 }
 void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoadout* overrides,
-                                  const Catalog* catalog) {
+                                  const Catalog* catalog, const BrowserDecals* decals) {
     // No menu toggle by design: the changer runs whenever the bindings are
     // ready. The legacy inventory_changer config value is kept (existing
     // configs/Lua bindings) but no longer gates anything.
@@ -714,7 +732,7 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
     // no reason to call FindSOCache/CreateBaseTypeCache/GetItemSchema at all.
     std::string plan_dump;
     dump_append(plan_dump, "cp plan-begin catalog=%p", static_cast<const void*>(catalog));
-    const auto plan = plan_fake_inventory_items(settings, overrides, catalog);
+    const auto plan = plan_fake_inventory_items(settings, overrides, catalog, decals);
     dump_append(plan_dump, "cp plan-done n=%zu", plan.size());
     for (const auto& spec : plan)
         dump_append(plan_dump, "cp plan-item def=%u paint=%d team=%d agent=%d id=%llx",
@@ -915,6 +933,47 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
         if (spec.stattrak) {
             std::int32_t kills = 0; // zero is identical as int and float bits
             set_attribute(item, kStatTrakAttribute, &kills);
+        }
+        if (!spec.agent) {
+            // Stickers: schema-resolved attribute indices per slot
+            // (id stored as integer, wear/scale/rotation as floats). Only
+            // meaningful before AddObject/AddEconItem copy the attributes
+            // into the view; unresolved ids (no items_game attributes
+            // parsed) skip the slot instead of writing table garbage.
+            const auto attr_ids = catalog
+                                      ? const_cast<Catalog&>(*catalog).sticker_attribute_ids()
+                                      : std::array<std::array<std::uint32_t, 4>, 6>{};
+            for (std::size_t slot = 0; slot < spec.stickers.size(); ++slot) {
+                const std::uint32_t kit = spec.stickers[slot];
+                if (!kit)
+                    continue;
+                const auto& ids = attr_ids[slot];
+                if (!ids[0] || ids[0] >= 1024) {
+                    static bool sticker_missing_logged = false;
+                    if (!sticker_missing_logged) {
+                        sticker_missing_logged = true;
+                        engine::debug_log_line(
+                            "inventory changer: cp sticker-attr-missing slot=%zu kit=%u "
+                            "(schema sticker attribute ids unresolved)",
+                            slot, kit);
+                    }
+                    continue;
+                }
+                const std::uint64_t kit_id = kit;
+                set_attribute(item, std::int32_t(ids[0]), const_cast<std::uint64_t*>(&kit_id));
+                if (ids[1] && ids[1] < 1024) {
+                    float sticker_wear = 0.0f;
+                    set_attribute(item, std::int32_t(ids[1]), const_cast<float*>(&sticker_wear));
+                }
+                if (ids[2] && ids[2] < 1024) {
+                    float sticker_scale = 1.0f;
+                    set_attribute(item, std::int32_t(ids[2]), const_cast<float*>(&sticker_scale));
+                }
+                if (ids[3] && ids[3] < 1024) {
+                    float sticker_rotation = 0.0f;
+                    set_attribute(item, std::int32_t(ids[3]), const_cast<float*>(&sticker_rotation));
+                }
+            }
         }
         if (!engine::invoke<bool>(cache, 1, item)) { // AddObject to the type cache
             ++failed;
