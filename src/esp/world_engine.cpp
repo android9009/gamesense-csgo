@@ -99,12 +99,19 @@ void WorldEntityEngine::collect_dropped(WorldEntityScan& scan, WorldEntityScan& 
     // toggle, not the grenade ESP enable).
     const auto& offsets = bindings_.offsets;
     std::uint16_t definition;
-    const bool weapon_like =
-        is_weapon(entity) || engine::invoke<bool>(entity, 159);
-    if (weapon_like) {
+    // Slot 166 only. Fix32 widened this test with vslot 159, which also
+    // matches non-weapon entities: they registered as dropped weapons
+    // and draw_dropped_entities then called ammunition_capacity (vslot
+    // 375) on a bogus identity, crashing inside the driver (debug-32).
+    if (is_weapon(entity)) {
         if (field<std::int32_t>(entity, offsets.owner_handle) != -1)
             return;
         definition = field<std::uint16_t>(entity, offsets.definition);
+        {
+            static int defprobe_logs = 0;
+            if (defprobe_logs++ < 60)
+                engine::debug_log_line("esp: cp defprobe def=%u ent=%p", definition, entity);
+        }
         // Dropped-item chams are cache-only: carried items (belt/holster
         // attachments, held weapons, previews) share model names with
         // dropped ones, so name matching chammed a player's own belt
