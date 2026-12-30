@@ -262,8 +262,6 @@ void WorldRuntime::begin_render() {
     begin_render_for_player(local);
 }
 void WorldRuntime::begin_render_for_player(void* local) {
-    if (settings.disable_post_processing.value)
-        post_processing.set(0);
     if (settings.remove_fog.value) {
         const auto handle = read<std::uint32_t>(local, offsets.fog_controller);
         if (handle != UINT32_MAX)
@@ -284,7 +282,6 @@ void WorldRuntime::begin_render_for_player(void* local) {
             sky[i].set(i == 3);
 }
 void WorldRuntime::end_render() {
-    post_processing.restore();
     for (auto& value : sky)
         value.restore();
 }

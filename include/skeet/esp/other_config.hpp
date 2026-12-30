@@ -64,9 +64,6 @@ struct WorldEspConfig {
     BooleanConfig hostage_box, hostage_text, hostage_distance;
     ColorConfig hostage_box_color, hostage_text_color, hostage_distance_color;
     BooleanConfig watermark; // independent, saved HUD window option
-    BooleanConfig weather;
-    IntegerConfig weather_type; // 0..4: Rain, Rain 2, Particle Ash, Particle Rain, Particle Snow
-    IntegerConfig weather_radius, weather_width, weather_density;
 };
 constexpr bool is_dropped_grenade(std::uint16_t id) noexcept { return id >= 43 && id <= 48; }
 inline std::uint32_t dropped_grenade_options(const WorldEspConfig& c) noexcept {

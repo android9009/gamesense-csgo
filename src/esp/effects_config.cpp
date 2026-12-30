@@ -15,7 +15,6 @@ void initialize_effects_settings(ConfigRegistries& registries, EffectsSettings& 
     initialize_color_config(r, s.night_color, 0x2A0B0DF3u, 0xFF2E292Bu);
     initialize_boolean_config(r, s.remove_scope, 0x171EED00u); // owner 0x4348601F
     initialize_boolean_config(r, s.instant_scope, 0xEAFCEAD9u);
-    initialize_boolean_config(r, s.disable_post_processing, 0xA8321370u);
     initialize_boolean_config(r, s.third_person_alive, 0xD35F8540u); // static 0x43468A00
     initialize_hotkey_config(registries, s.third_person_key, 0x3685FCE3u, 0x1B,
                              HotkeyMode::always); // static 0x43468438
@@ -29,8 +28,6 @@ void initialize_effects_settings(ConfigRegistries& registries, EffectsSettings& 
     initialize_boolean_config(r, s.harmless_molotovs, 0xC82CBD3Bu); // owner 0x43484B04
     initialize_color_config(r, s.harmless_molotov_color, 0xF9200DEFu, 0xFFFF5800u);
     initialize_integer_config(r, s.molotov_percent, 0x921CAA0Au, 65);
-    initialize_boolean_config(r, s.post_processing_enabled, 0xAC38AE9Du);
-    initialize_color_config(r, s.post_processing_color, 0x7E191153u, 0xFFFFFFFFu);
 }
 
 } // namespace skeet::esp

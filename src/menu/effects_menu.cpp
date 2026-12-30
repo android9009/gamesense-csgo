@@ -61,7 +61,6 @@ EffectsMenu::EffectsMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentities&
     night_color_->set_visible(false);
     checkbox(0x171EED00, u"Remove scope overlay");
     checkbox(0xEAFCEAD9, u"Instant scope");
-    checkbox(0xA8321370, u"Disable post processing");
     auto& alive_person = checkbox(0xD35F8540, u"Force third person (alive)");
     // В старой раскладке включённая строка называется "Force third person".
     alive_person.script_name = u"Force third person";

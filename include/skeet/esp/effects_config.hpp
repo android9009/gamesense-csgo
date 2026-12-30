@@ -10,7 +10,7 @@ struct EffectsSettings {
     IntegerConfig visual_recoil{{{nullptr, nullptr, 0x70BA27E0u}, 4, ConfigType::integer, 0}, 0};
     IntegerConfig wall_transparency, prop_transparency, brightness;
     ColorConfig night_color;
-    BooleanConfig remove_scope, instant_scope, disable_post_processing;
+    BooleanConfig remove_scope, instant_scope;
     BooleanConfig third_person_alive{{{nullptr, nullptr, 0xD35F8540u}, 1, ConfigType::boolean, 0},
                                      0}; //43468A00
     HotkeyConfig third_person_key{{{nullptr, nullptr, 0x3685FCE3u}, 8, ConfigType::hotkey, 0},
@@ -28,10 +28,6 @@ struct EffectsSettings {
     BooleanConfig harmless_molotovs;
     ColorConfig harmless_molotov_color;
     IntegerConfig molotov_percent;
-    // Full-screen scene tint. Keep these at the end so the recovered
-    // EffectsSettings layout of the existing descriptors does not move.
-    BooleanConfig post_processing_enabled;
-    ColorConfig post_processing_color;
 };
 void initialize_effects_settings(ConfigRegistries& registries, EffectsSettings& settings) noexcept;
 

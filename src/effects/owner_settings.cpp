@@ -35,7 +35,6 @@ void initialize_model_effects_owner_settings(ConfigRegistries& registries, esp::
     initialize_integer_config(r, e.brightness, 0x2E5DD918u, e.brightness.value);
     initialize_color_config(r, e.night_color, 0x2A0B0DF3u, 0xFF2E292Bu);
     initialize_boolean_config(r, e.remove_fog, 0x3359E29Cu);
-    initialize_boolean_config(r, e.disable_post_processing, 0xA8321370u);
     occluded(r, m.player, 0xC51E0D3Du, 0xFE06341Du, 0xFF3CC896u, 0xF6B67DE5u, 0xD4699245u,
              0xB2B4783Cu, 0x044F7095u, 0, 0x9FF240E4u, 0xFF00B2FFu);
     occluded(r, m.teammate, 0x1570AF7Cu, 0x2CEFC91Cu, 0xFF323232u, 0x57BF65ECu, 0x04AD8938u,
@@ -62,7 +61,5 @@ void initialize_model_effects_owner_settings(ConfigRegistries& registries, esp::
     initialize_boolean_config(r, e.instant_scope, 0xEAFCEAD9u);
     initialize_boolean_config(r, e.bullet_impacts, 0xD54A1CBDu);
     initialize_boolean_config(r, e.remove_sky, 0xFBD4768Du);
-    initialize_boolean_config(r, e.post_processing_enabled, 0xAC38AE9Du);
-    initialize_color_config(r, e.post_processing_color, 0x7E191153u, 0xFFFFFFFFu);
 }
 } // namespace skeet::effects

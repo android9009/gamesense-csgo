@@ -67,7 +67,6 @@ void update_shot_entity_bones_for_entity(void* entity, ShotEntityBoneOffsets off
         std::memcpy(bytes + offsets.recent_counter, current_counter, 4);
 }
 void ModelRenderLifecycle::shutdown() {
-    world.post_processing.restore();
     restore_hook(bindings.first_hook);
     restore_hook(bindings.second_hook);
     auto& effects = world.settings;

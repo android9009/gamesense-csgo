@@ -35,7 +35,6 @@ void draw_esp_frame(ui::RenderQueue& queue, EspFrameOwner& owner, std::int32_t& 
     auto* initial_view = effective_view_player(c.players);
     if (!initial_view)
         return;
-    c.entities.weather(c, *initial_view);
     WorldEntityScan collected, dropped_grenades;
     std::array<WorldEntity, 65> dropped_entities;
     const auto highest = c.entities.highest_entity_index();
