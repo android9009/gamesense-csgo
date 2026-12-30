@@ -425,23 +425,22 @@ bool SkinsMenu::equip_browser_item(const skins::BrowserItem& item, std::int32_t 
     refresh();
     return true;
 }
-bool SkinsMenu::remove_equipped_browser_item(const skins::BrowserItem& item) {
-    // Removing from the shared inventory unequips only this exact item on
-    // every side; unrelated skins and the other side's different paint remain.
+bool SkinsMenu::unequip_browser_item(const skins::BrowserItem& item, std::int32_t team) {
+    // Unequip is scoped to one side and one weapon: only this team's record
+    // for this exact paint is disabled; the other side's selection (and any
+    // different paint there) is untouched.
+    if (team != 2 && team != 3) return false;
     auto& legacy = static_cast<skins::WeaponSkinsConfig&>(descriptor(settings_, 0xB6218FEC));
     auto* teams = skins::find_team_weapon_config(settings_.descriptors);
-    if (skins::team_weapon_supported(item.definition, 2) && !teams &&
-        (browser_item_equipped(item, 2) || browser_item_equipped(item, 3))) return false;
+    if (!browser_item_equipped(item, team)) return false;
+    if (skins::team_weapon_supported(item.definition, team) && !teams) return false;
+    const bool ct = team == 3;
     bool changed = false;
-    for (const int team : {2, 3}) {
-        if (!browser_item_equipped(item, team)) continue;
-        const bool ct = team == 3;
-        if (skins::browser_is_agent(item.definition)) {
-            *value<BooleanConfig>(settings_, ct ? 0x6CAF4832 : 0x191A5A61) = 0;
-            if (selected_team_ == team) agent_->config_loaded();
-            changed = true;
-            continue;
-        }
+    if (skins::browser_is_agent(item.definition)) {
+        *value<BooleanConfig>(settings_, ct ? 0x6CAF4832 : 0x191A5A61) = 0;
+        if (selected_team_ == team) agent_->config_loaded();
+        changed = true;
+    } else {
         bool glove = false;
         for (const auto& model : catalog_.glove_models())
             if (model.value == std::uint32_t(item.definition)) { glove = true; break; }
@@ -449,22 +448,22 @@ bool SkinsMenu::remove_equipped_browser_item(const skins::BrowserItem& item) {
             *value<BooleanConfig>(settings_, ct ? 0xE5249CA0 : 0x3A8EF907) = 0;
             if (selected_team_ == team) glove_->config_loaded();
             changed = true;
-            continue;
+        } else {
+            const auto slot = skins::weapon_config_slot(item.definition, team);
+            if (skins::disable_team_weapon(legacy, teams ? &teams->value : nullptr,
+                                           item.definition, team, slot, item.paint)) {
+                if (item.definition >= 500) {
+                    *value<BooleanConfig>(settings_, ct ? 0xD4F2A320 : 0xD347BC87) = 0;
+                    if (selected_team_ == team) knife_->config_loaded();
+                }
+                changed = true;
+            }
         }
-        const auto slot = skins::weapon_config_slot(item.definition, team);
-        if (!skins::disable_team_weapon(legacy, teams ? &teams->value : nullptr,
-                                        item.definition, team, slot, item.paint)) continue;
-        if (item.definition >= 500) {
-            *value<BooleanConfig>(settings_, ct ? 0xD4F2A320 : 0xD347BC87) = 0;
-            if (selected_team_ == team) knife_->config_loaded();
-        }
-        changed = true;
     }
-    if (changed) {
-        skins::synchronize_enabled(legacy.value, enabled_bits_);
-        if (selected_weapon_ == item.definition) select_weapon(item.definition, selected_weapon_team_);
-        refresh();
-    }
+    if (!changed) return false;
+    skins::synchronize_enabled(legacy.value, enabled_bits_);
+    if (selected_weapon_ == item.definition) select_weapon(item.definition, selected_weapon_team_);
+    refresh();
     return true;
 }
 void SkinsMenu::update_equipped_browser_item(const skins::BrowserItem& item, std::int32_t team) {
