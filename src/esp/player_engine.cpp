@@ -1,5 +1,6 @@
 #include "skeet/esp/player_engine.hpp"
 #include "skeet/engine/interface_call.hpp"
+#include <array>
 #include <bit>
 #include <cstring>
 
@@ -47,8 +48,27 @@ EnginePlayers::EnginePlayers(PlayerEngineBindings bindings) : bindings_(bindings
 }
 std::ptrdiff_t EnginePlayers::offset(std::uint32_t pointer, std::uint32_t key,
                                      std::uint32_t mask) const {
+    // Every field getter used to pay two unordered_map lookups (with the
+    // .at() exception path) to decode the same immutable recipe, on every
+    // player on every frame. The hot set is a few dozen triples; a
+    // thread-local linear cache turns it into a couple of integer compares.
+    struct Recipe {
+        std::uint32_t pointer, key, mask;
+        std::ptrdiff_t value;
+    };
+    static thread_local std::array<Recipe, 512> cache{};
+    static thread_local std::size_t cache_size = 0;
+    for (std::size_t i = 0; i < cache_size; ++i) {
+        const auto& entry = cache[i];
+        if (entry.pointer == pointer && entry.key == key && entry.mask == mask)
+            return entry.value;
+    }
     const auto& globals = bindings_.offsets.globals;
-    return static_cast<std::ptrdiff_t>(*globals.pointers.at(pointer) ^ globals.keys.at(key) ^ mask);
+    const auto value =
+        static_cast<std::ptrdiff_t>(*globals.pointers.at(pointer) ^ globals.keys.at(key) ^ mask);
+    if (cache_size < cache.size())
+        cache[cache_size++] = {pointer, key, mask, value};
+    return value;
 }
 RuntimePlayer* EnginePlayers::view(void* entity) {
     if (!entity)
@@ -108,7 +128,16 @@ Vector3 EnginePlayers::maximum(const RuntimePlayer& p) const {
     return *engine::invoke<const Vector3*>(p.engine_entity, 77);
 }
 float EnginePlayers::time() const {
-    return engine::invoke<float>(bindings_.engine_client, 14);
+    // Engine time is constant within a frame; memoize on the globals
+    // framecount (+04) instead of a vcall per player per frame.
+    static thread_local std::int32_t cached_frame = -1;
+    static thread_local float cached_value = 0.0f;
+    const auto frame = field<std::int32_t>(bindings_.engine_globals, 4);
+    if (cached_frame == frame)
+        return cached_value;
+    cached_value = engine::invoke<float>(bindings_.engine_client, 14);
+    cached_frame = frame;
+    return cached_value;
 }
 float EnginePlayers::tick_interval() const noexcept {
     return field<float>(bindings_.engine_globals, 0x20);
@@ -227,10 +256,26 @@ std::int32_t EnginePlayers::game_type() const {
     return convar(bindings_.game_type);
 }
 std::int32_t EnginePlayers::game_mode() const {
-    return convar(bindings_.game_mode);
+    // Convar value is constant within a frame; the overlay flags ask per
+    // player. Memoize on the globals framecount (+04).
+    static thread_local std::int32_t cached_frame = -1;
+    static thread_local std::int32_t cached_value = 0;
+    const auto frame = field<std::int32_t>(bindings_.engine_globals, 4);
+    if (cached_frame == frame)
+        return cached_value;
+    cached_value = convar(bindings_.game_mode);
+    cached_frame = frame;
+    return cached_value;
 }
 bool EnginePlayers::teammates_are_enemies() const {
-    return convar(bindings_.teammates_are_enemies) != 0;
+    static thread_local std::int32_t cached_frame = -1;
+    static thread_local bool cached_value = false;
+    const auto frame = field<std::int32_t>(bindings_.engine_globals, 4);
+    if (cached_frame == frame)
+        return cached_value;
+    cached_value = convar(bindings_.teammates_are_enemies) != 0;
+    cached_frame = frame;
+    return cached_value;
 }
 void* EnginePlayers::resource() const {
     return bindings_.player_resource ? *bindings_.player_resource : nullptr;
@@ -258,16 +303,24 @@ float EnginePlayers::rule_time() const {
     return field<float>(*bindings_.game_rules, offset(0x43468d6c, 0x43468428, 0x9f8e7f71));
 }
 std::int32_t EnginePlayers::bomb_carrier() const {
-    if (!bindings_.game_rules || !*bindings_.game_rules)
-        return -1;
-    const auto* rules = *bindings_.game_rules;
-    if (field<std::uint8_t>(rules, offset(0x4346746c, 0x43467d50, 0xd000a932)) ||
-        field<std::uint8_t>(rules, offset(0x4346921c, 0x43468f24, 0x82f5ad08)))
-        return -1;
-    auto* resource = EnginePlayers::resource();
-    if (!resource)
-        return -1;
-    return field<std::int32_t>(resource, offset(0x4346a370, 0x43468d70, 0x23b532ef));
+    // Constant within a frame, but the overlay flags query it for every
+    // player. Memoize on the globals framecount (+04).
+    static thread_local std::int32_t cached_frame = -1;
+    static thread_local std::int32_t cached_value = -1;
+    const auto frame = field<std::int32_t>(bindings_.engine_globals, 4);
+    if (cached_frame == frame)
+        return cached_value;
+    cached_value = -1;
+    if (bindings_.game_rules && *bindings_.game_rules) {
+        const auto* rules = *bindings_.game_rules;
+        if (!field<std::uint8_t>(rules, offset(0x4346746c, 0x43467d50, 0xd000a932)) &&
+            !field<std::uint8_t>(rules, offset(0x4346921c, 0x43468f24, 0x82f5ad08))) {
+            if (auto* resource = EnginePlayers::resource())
+                cached_value = field<std::int32_t>(resource, offset(0x4346a370, 0x43468d70, 0x23b532ef));
+        }
+    }
+    cached_frame = frame;
+    return cached_value;
 }
 bool EnginePlayers::spotted(const RuntimePlayer& p) const {
     return field<std::uint8_t>(p.engine_entity, offset(0x43467d48, 0x4346722c, 0xfb1e8dab)) != 0;
