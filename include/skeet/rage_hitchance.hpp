@@ -40,11 +40,11 @@ struct RageHitchance {
 // fix73: one seed ray against the preferred-hitgroup policy. Shotgun seeds
 // evaluate every pellet ray with this predicate and count once on any hit.
 bool rage_sample_hits(const RageHitchanceInput&, const RageSpreadSample&, const RageBoxClipper&);
-// Complete 256-seed loop 0x433600FE..0x433604AC (fix73: was 32 samples).
-// Input samples are the two consumed floats of each original 0x20-byte
-// record; no RNG model is assumed. Capsule clipping is native recovered code.
-// Box clipping stays an engine call.
+// Complete seed loop 0x433600FE..0x433604AC. Input samples are the two
+// consumed floats of each original 0x20-byte record; no RNG model is assumed.
+// Capsule clipping is native recovered code. Box clipping stays an engine call.
+// fix74: the scan passes the quick 128-seed slice, fraction = hits / samples.
 RageHitchance evaluate_rage_hitchance(const RageHitchanceInput&,
-                                      const std::array<RageSpreadSample, 256>&,
+                                      std::span<const RageSpreadSample>,
                                       const RageBoxClipper&);
 } // namespace skeet

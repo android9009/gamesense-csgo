@@ -119,6 +119,7 @@ struct FinalHitchanceContext {
     float current;
     float spread;
     float inaccuracy;
+    float inaccuracy_floor = 0.0f; //fix74: standing inaccuracy = smallest spread
     bool check_teammates;
     bool teammates_are_enemies;
     std::int32_t team;

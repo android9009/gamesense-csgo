@@ -26,11 +26,15 @@ RageHitchance evaluate_scan_safe_hitchance(const ScanSafeHitchanceInput& input,
     std::uint32_t hits = 0;
     std::uint32_t seeds = 0;
     if (complete && complete->valid && complete->pellets > 1) {
-        // fix73: shotgun seed counts when any pellet ray is safe.
-        seeds = CompleteSpread::seed_count;
-        for (const auto& seed : complete->rays)
+        // fix73/fix74: shotgun seed counts when any pellet ray is safe; the
+        // seed budget follows the caller's sample slice (128 quick scan).
+        const unsigned limit = std::uint32_t(samples.size()) < CompleteSpread::seed_count
+                                   ? std::uint32_t(samples.size())
+                                   : CompleteSpread::seed_count;
+        seeds = limit;
+        for (unsigned seed = 0; seed < limit; ++seed)
             for (unsigned pellet = 0; pellet < complete->pellets; ++pellet)
-                if (ray_safe(seed[pellet])) {
+                if (ray_safe(complete->rays[seed][pellet])) {
                     ++hits;
                     break;
                 }

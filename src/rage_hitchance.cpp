@@ -63,12 +63,12 @@ bool rage_sample_hits(const RageHitchanceInput& input, const RageSpreadSample& s
 }
 
 RageHitchance evaluate_rage_hitchance(const RageHitchanceInput& input,
-                                      const std::array<RageSpreadSample, 256>& samples,
+                                      std::span<const RageSpreadSample> samples,
                                       const RageBoxClipper& box_clipper) {
     std::uint32_t hits = 0;
     for (const auto& sample : samples)
         if (rage_sample_hits(input, sample, box_clipper))
             ++hits;
-    return {hits, float(hits) * 0.00390625f};
+    return {hits, samples.size() ? float(hits) / float(samples.size()) : 0.0f};
 }
 } // namespace skeet

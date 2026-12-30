@@ -103,18 +103,22 @@ RageHitchance normal_chance(const ScanContext& context, std::uint32_t entity_ind
     (void)context.players.get(entity_index);
     const RageHitchanceInput input{context.origin, basis, range, geometry.primary,
                                    context.record_count, hitgroup, minimum};
-    // fix73: shotgun seed counts when any pellet ray hits the preferred hitgroup.
+    // fix73/fix74: shotgun seed counts when any pellet ray hits; the scan is
+    // the quick 128-seed check, the final vote rechecks with all 256 seeds.
     if (context.complete && context.complete->valid && context.complete->pellets > 1) {
         std::uint32_t hits = 0;
-        for (const auto& seed : context.complete->rays)
+        for (unsigned seed = 0; seed < scan_quick_seed_count; ++seed)
             for (unsigned pellet = 0; pellet < context.complete->pellets; ++pellet)
-                if (rage_sample_hits(input, seed[pellet], context.box_clipper)) {
+                if (rage_sample_hits(input, context.complete->rays[seed][pellet],
+                                     context.box_clipper)) {
                     ++hits;
                     break;
                 }
-        return {hits, float(hits) * 0.00390625f};
+        return {hits, float(hits) / float(scan_quick_seed_count)};
     }
-    return evaluate_rage_hitchance(input, context.samples, context.box_clipper);
+    return evaluate_rage_hitchance(
+        input, std::span<const RageSpreadSample>(context.samples.data(), scan_quick_seed_count),
+        context.box_clipper);
 }
 ProjectedPoint project(const ScanContext& context, const Geometry& geometry,
                        const RageVector& point, float range) {
@@ -245,7 +249,8 @@ void scan_candidate(ScanContext& context, ScanRequest& request) {
                                 ? evaluate_scan_safe_hitchance({context.origin, basis, bullet.range,
                                                                 point.hitgroup, minimum,
                                                                 geometry.views()},
-                                                               context.samples, context.complete,
+                                                               std::span<const RageSpreadSample>(context.samples.data(), scan_quick_seed_count),
+                                                               context.complete,
                                                                context.box_clipper)
                                 : scan_detail::normal_chance(context, candidate.entity_index, geometry,
                                                          basis, bullet.range, point.hitgroup,

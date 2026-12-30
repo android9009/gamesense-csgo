@@ -12,6 +12,9 @@ class TargetTraceEntities;
 
 namespace skeet::rage {
 struct CompleteSpread;
+// fix74: scan hitchance is the quick check over this many seeds;
+// the final shot vote still rechecks with all 256 seeds.
+inline constexpr unsigned scan_quick_seed_count = 128;
 // Летальный урон: требуемый минимум не может быть больше здоровья цели.
 // По цели с 72 HP и Minimum damage = 100 корпус/ноги убивают с одного
 // попадания, поэтому порог опускается до её здоровья — иначе скан оставляет
