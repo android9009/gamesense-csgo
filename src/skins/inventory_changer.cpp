@@ -130,7 +130,8 @@ void digest_word(std::uint32_t& digest, std::uint32_t word) noexcept {
 bool operator==(const FakeInventoryItem& a, const FakeInventoryItem& b) noexcept {
     return a.item_id == b.item_id && a.definition == b.definition &&
            a.paintkit == b.paintkit && a.seed == b.seed && a.wear == b.wear &&
-           a.stattrak == b.stattrak && a.team == b.team && a.agent == b.agent;
+           a.stattrak == b.stattrak && a.team == b.team && a.agent == b.agent &&
+           a.rarity == b.rarity;
 }
 std::uint64_t fake_inventory_item_id(std::uint16_t definition, std::int32_t paintkit,
                                      std::int32_t seed, float wear, bool stattrak,
@@ -166,6 +167,8 @@ std::vector<FakeInventoryItem> plan_fake_inventory_items(const Settings& setting
         item.stattrak = stattrak;
         item.team = team;
         item.agent = agent;
+        item.rarity = catalog ? const_cast<Catalog&>(*catalog).paint_rarity_value(definition, paintkit)
+                              : std::uint16_t(0);
         item.item_id = fake_inventory_item_id(definition, paintkit, seed, wear, stattrak, team);
         items.push_back(item);
     };
@@ -339,10 +342,39 @@ bool NativeInventoryChanger::remove_one(void* inventory, void* cache, std::uint6
     }
     if (view)
         unequip_in_loadout(inventory, view, item_id);
-    if (view) {
-        // Unlink the view first so the UI cannot follow it into the
-        // removed shared object. The view allocation itself is left
-        // to the game allocator rather than freed blind.
+    // Game-native removal. Manual view-vector unlinking (previous builds)
+    // left the view registered in the inventory's by-ID map at +0x40, so
+    // FindByID kept reporting the item present and Panorama kept listing
+    // it even though the type-cache object was dropped. The game's own
+    // path for an SO deletion is: CPlayerInventory vfunc 15 (remove by
+    // item ID: erases the map entry and the view-vector slot), then the
+    // type-cache RemoveObject, then vfunc 16 to refresh the Panorama
+    // inventory. Slot RVAs on the pinned build: 15 -> client+0x6E7650,
+    // 16 -> client+0x6E7400 (verified in the CPlayerInventory vtable at
+    // client+0xCB0DB0); both are validated against the .text span here
+    // before any call. The view pointer is not touched after vfunc 15:
+    // the game may release it.
+    const auto inv_slot = [&](std::size_t slot) -> void* {
+        if (!bindings_->text_begin || !bindings_->text_end || !plausible_pointer(inventory))
+            return nullptr;
+        void* const* const vtable = field<void* const*>(inventory, 0);
+        if (!plausible_pointer(vtable))
+            return nullptr;
+        void* const fn = vtable[slot];
+        const auto addr = reinterpret_cast<std::uintptr_t>(fn);
+        if (addr < reinterpret_cast<std::uintptr_t>(bindings_->text_begin) ||
+            addr >= reinterpret_cast<std::uintptr_t>(bindings_->text_end))
+            return nullptr;
+        return fn;
+    };
+    bool removed = false;
+    if (inv_slot(15)) {
+        engine::invoke<void>(inventory, 15, std::uint32_t(item_id & 0xffffffffULL),
+                             std::uint32_t(item_id >> 32));
+        removed = true;
+    } else if (view) {
+        // Fallback only if the inventory vtable shape is unexpected:
+        // unlink the view from the view vector by hand.
         auto** elements = field<void**>(inventory, kInventoryViewVector);
         const auto count = field<std::int32_t>(inventory, kInventoryViewVectorSize);
         if (plausible_pointer(elements) && count > 0 && count < 8192) {
@@ -359,9 +391,11 @@ bool NativeInventoryChanger::remove_one(void* inventory, void* cache, std::uint6
         engine::invoke<void*>(cache, 3, econ_item); // RemoveObject
         if (socdata_item && socdata_item != econ_item && plausible_pointer(socdata_item))
             engine::invoke<void*>(cache, 3, socdata_item);
-        return true;
+        removed = true;
     }
-    return false;
+    if (removed && inv_slot(16))
+        engine::invoke<void>(inventory, 16); // RefreshInventory (Panorama)
+    return removed;
 }
 std::size_t NativeInventoryChanger::prune_stale(void* inventory, void* cache,
                                                 const std::vector<FakeInventoryItem>& plan) {
@@ -796,6 +830,17 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
     for (const auto& spec : plan) {
         if (void* const existing = bindings_->get_inventory_item_by_id(inventory, spec.item_id)) {
             created_.try_emplace(spec.item_id, nullptr);
+            // Leftovers from a previous injection keep the packed fields of
+            // their creation build (rarity bits zero -> white rarity bar):
+            // rewrite the rarity bits in place from the current plan.
+            if (void* const econ = validated_soc_data(existing); plausible_pointer(econ)) {
+                const auto packed = field<std::uint16_t>(econ, kPackedFields);
+                const auto fixed = std::uint16_t(
+                    (packed & ~std::uint16_t(0x7800u)) |
+                    std::uint16_t((spec.rarity & 0xFu) << 11));
+                if (fixed != packed)
+                    assign<std::uint16_t>(econ, kPackedFields, fixed);
+            }
             dump_append(slot_dump, "cp slot-present def=%u team=%d slot=%d alt=%d view=%p",
                         unsigned(spec.definition), spec.team, loadout_slot_for(existing, spec.team),
                         loadout_slot_for(existing, spec.team == 2 ? 3 : 2), existing);
@@ -818,16 +863,28 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
         assign<std::uint64_t>(item, kItemId, spec.item_id);
         assign<std::uint64_t>(item, kOriginalId, 0);
         assign<std::uint32_t>(item, kAccountId, field<std::uint32_t>(inventory, 0x08));
-        // Inventory token just above the real items' median (scan above):
+        // Inventory token just below the real items' median (scan above):
         // the fake sorts among the real items of its group instead of
-        // sinking to the bottom as a NEW arrival; the per-sync sequence
-        // keeps the values unique without a hash.
-        assign<std::uint32_t>(item, kInventoryToken, token_base + ++token_seq);
+        // sinking to the bottom, and stays at or below the highest token
+        // the client has already seen, so Panorama does not flag it NEW
+        // (tokens above the seen maximum are the NEW boundary). The
+        // per-sync sequence keeps the values unique without a hash.
+        assign<std::uint32_t>(item, kInventoryToken,
+                              token_base > token_seq + 1 ? token_base - (++token_seq)
+                                                         : token_base + (++token_seq));
         assign<std::uint16_t>(item, kDefinition, spec.definition);
-        if (spec.stattrak) {
-            const auto packed = field<std::uint16_t>(item, kPackedFields);
-            assign<std::uint16_t>(item, kPackedFields,
-                                  std::uint16_t(packed | (kStatTrakQuality << 5)));
+        {
+            // Packed fields word at +0x26: origin bits 0-4, quality bits
+            // 5-8, level bits 9-10, rarity bits 11-14, in-use bit 15
+            // (layout verified against the game's CEconItem
+            // serializer/deserializer). The constructor leaves rarity at
+            // zero, which Panorama renders as the white default bar.
+            auto packed = field<std::uint16_t>(item, kPackedFields);
+            packed = std::uint16_t((packed & ~std::uint16_t(0x7800u)) |
+                                   std::uint16_t((spec.rarity & 0xFu) << 11));
+            if (spec.stattrak)
+                packed = std::uint16_t(packed | (kStatTrakQuality << 5));
+            assign<std::uint16_t>(item, kPackedFields, packed);
         }
         if (spec.paintkit > 0) {
             float paint = static_cast<float>(spec.paintkit);

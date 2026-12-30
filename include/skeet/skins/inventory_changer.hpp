@@ -22,6 +22,7 @@ struct FakeInventoryItem {
     bool stattrak = false;
     std::int32_t team = 0; // 2 = T, 3 = CT, 0 = shared legacy record
     bool agent = false; // agent items occupy loadout slot 56 (definition slot 55)
+    std::uint16_t rarity = 0; // econ rarity for the packed fields word (bits 11-14)
 };
 bool operator==(const FakeInventoryItem&, const FakeInventoryItem&) noexcept;
 std::uint64_t fake_inventory_item_id(std::uint16_t definition, std::int32_t paintkit,
@@ -59,9 +60,10 @@ public:
 
 private:
     void* base_type_cache(void* inventory);
-    // Removes one fake item: unlinks its view from the inventory vector and
-    // drops its shared object from the type cache. Reports whether the SO
-    // was actually removed from the cache.
+    // Removes one fake item through the game's own inventory removal
+    // (CPlayerInventory vfunc 15, by item ID: drops the view from the
+    // ID map and the view vector), drops its shared object from the type
+    // cache, and refreshes the Panorama inventory (vfunc 16).
     bool remove_one(void* inventory, void* cache, std::uint64_t item_id, void* created);
     // Removes tracked (and, via a view-vector sweep, leftover from a previous
     // injection) fake items whose IDs are absent from the plan.

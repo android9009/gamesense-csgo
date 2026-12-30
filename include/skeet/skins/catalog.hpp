@@ -20,6 +20,14 @@ public:
     virtual std::uint32_t maximum_paintkit() const = 0;
     virtual std::span<const std::uint16_t> paintkits(std::uint16_t item) = 0;
     virtual std::optional<std::u16string> paintkit_name(std::uint32_t id) = 0;
+    // Numeric econ rarity (0 default, 1 common .. 6 ancient, 7 immortal)
+    // for a definition/paintkit pair, from the schema rarity tables.
+    // Zero when unknown: the created item then keeps the default rarity.
+    virtual std::uint16_t paint_rarity_value(std::uint16_t item, std::int32_t paintkit) {
+        (void)item;
+        (void)paintkit;
+        return 0;
+    }
     virtual std::span<const CatalogChoice> glove_models() = 0;
     virtual std::span<const CatalogChoice> agent_models(std::int32_t team) = 0;
 };

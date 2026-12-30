@@ -33,6 +33,28 @@ std::optional<std::u16string> NativeCatalog::paintkit_name(std::uint32_t id) {
     const auto* token = engine_.paintkit_token(id);
     return token ? engine_.localize(token) : std::nullopt;
 }
+std::uint16_t NativeCatalog::paint_rarity_value(std::uint16_t item, std::int32_t paintkit) {
+    std::string_view token;
+    if (paintkit > 0) {
+        if (const auto found = image_catalog_.paint_rarity.find(std::uint32_t(paintkit));
+            found != image_catalog_.paint_rarity.end())
+            token = found->second;
+    }
+    if (token.empty()) {
+        if (const auto found = image_catalog_.item_rarity.find(item);
+            found != image_catalog_.item_rarity.end())
+            token = found->second;
+    }
+    if (token == "default") return 0;
+    if (token == "common" || token == "consumer") return 1;
+    if (token == "uncommon" || token == "industrial") return 2;
+    if (token == "rare" || token == "mil_spec" || token == "mil-spec") return 3;
+    if (token == "mythical" || token == "restricted") return 4;
+    if (token == "legendary" || token == "classified") return 5;
+    if (token == "ancient" || token == "covert") return 6;
+    if (token == "immortal" || token == "contraband") return 7;
+    return 0;
+}
 std::span<const CatalogChoice> NativeCatalog::agent_models(std::int32_t team) {
     if (team == 2)
         return agents_t_;
