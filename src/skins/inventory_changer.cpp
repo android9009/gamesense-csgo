@@ -301,7 +301,7 @@ std::size_t NativeInventoryChanger::prune_stale(void* inventory, void* cache,
 std::int32_t NativeInventoryChanger::loadout_slot_for(void* view, std::int32_t team) {
     if (!bindings_ || !view || !bindings_->get_item_definition)
         return -1;
-    void* const definition = bindings_->get_item_definition(view, team);
+    void* const definition = bindings_->get_item_definition(view);
     if (!definition)
         return -1;
     // The game's slot getter reads [definition + 0x28C + team*4] for

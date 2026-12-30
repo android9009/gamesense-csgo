@@ -23,7 +23,10 @@ struct InventoryChangerBindings {
     using CreateBaseTypeCache = void*(__thiscall*)(void*, std::int32_t);
     using GetInventoryItemByID = void*(__thiscall*)(void*, std::uint64_t);
     using GetSOCData = void*(__thiscall*)(void*);
-    using GetItemDefinition = void*(__thiscall*)(void*, std::int32_t);
+    // The schema lookup takes the view in ECX only and ends in a plain ret:
+    // it ignores stack args entirely (the game's own caller pushes the team
+    // once, for the slot getter below, which is the one that cleans it).
+    using GetItemDefinition = void*(__thiscall*)(void*);
     using GetDefinitionLoadoutSlot = std::int32_t(__thiscall*)(void*, std::int32_t);
 #else
     using CreateEconItem = void* (*)();
@@ -34,7 +37,7 @@ struct InventoryChangerBindings {
     using CreateBaseTypeCache = void* (*)(void*, std::int32_t);
     using GetInventoryItemByID = void* (*)(void*, std::uint64_t);
     using GetSOCData = void* (*)(void*);
-    using GetItemDefinition = void* (*)(void*, std::int32_t);
+    using GetItemDefinition = void* (*)(void*);
     using GetDefinitionLoadoutSlot = std::int32_t (*)(void*, std::int32_t);
 #endif
     CreateEconItem create_econ_item = nullptr;
