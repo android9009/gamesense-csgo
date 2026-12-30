@@ -30,18 +30,62 @@ void multiply(void* record, const std::array<float, 4>& color) {
         std::memcpy(bytes + offset, &result, sizeof result);
     }
 }
+void set_record_color(void* record, const std::array<float, 4>& color) {
+    auto* bytes = static_cast<std::byte*>(record);
+    for (std::size_t channel = 0; channel < 3; ++channel) {
+        const auto offset = 0x38 + channel * 4;
+        std::memcpy(bytes + offset, &color[channel], sizeof(float));
+    }
+}
+// Hostages never appear on the studio slot-29 hook (debug-28 gate2 has no
+// hostage model at all), so they must arrive through one of the prop batch
+// record paths below. The renderable pointer sits at a different offset in
+// each record layout (known: +0x48 in 0x60 records), so scan the whole
+// record for a cached hostage renderable instead of guessing offsets.
+std::array<std::uintptr_t, 64> hostage_renderables(const esp::WorldEspConfig* world) {
+    std::array<std::uintptr_t, 64> result{};
+    if (world)
+        for (std::size_t n = 0; n < result.size(); ++n)
+            result[n] = world->item_models.hostages[n].load(std::memory_order_relaxed);
+    return result;
+}
+bool record_carries_renderable(void* record, std::size_t stride,
+                               const std::array<std::uintptr_t, 64>& targets) {
+    for (std::size_t offset = 0; offset + sizeof(std::uintptr_t) <= stride;
+         offset += sizeof(std::uintptr_t)) {
+        const auto value = read<std::uintptr_t>(record, offset);
+        for (const auto target : targets)
+            if (target && target == value)
+                return true;
+    }
+    return false;
+}
 }
 void ModelRenderRuntime::draw_prop_records_50(void* renderer, std::uintptr_t argument,
                                               std::int32_t count, void* records,
                                               std::uintptr_t last,
                                               const esp::EffectsSettings& effects,
                                               bool suppressed) {
-    if (!suppressed && records && (settings.props.value || effects.brightness.value == 2)) {
+    const bool hostage_chams = !suppressed && world_items && settings.hostage_visible.enabled.value &&
+                               hotkey_active(world_items->hostage_key.value.binding, item_keys);
+    const bool prop_tint = settings.props.value || effects.brightness.value == 2;
+    if (!suppressed && records && (prop_tint || hostage_chams)) {
         const auto color =
             settings.props.value ? prop_color(settings.props_color.value) : night_color;
+        const auto hostage_color = prop_color(settings.hostage_visible.primary_color.value);
+        const auto hostages = hostage_renderables(world_items);
         auto* record = static_cast<std::byte*>(records);
-        for (std::int32_t n = 0; n < count; ++n, record += 0x50)
-            multiply(record, color);
+        for (std::int32_t n = 0; n < count; ++n, record += 0x50) {
+            if (hostage_chams && record_carries_renderable(record, 0x50, hostages)) {
+                set_record_color(record, hostage_color);
+                static int hostage_logs = 0;
+                if (hostage_logs++ < 10)
+                    engine::debug_log_line("model_render: cp hostageprop50");
+                continue;
+            }
+            if (prop_tint)
+                multiply(record, color);
+        }
     }
     original(renderer, 47, argument, count, records, last);
 }
@@ -50,13 +94,27 @@ void ModelRenderRuntime::draw_prop_records_48(void* renderer, std::uintptr_t arg
                                               std::int32_t stride, std::uintptr_t last,
                                               const esp::EffectsSettings& effects,
                                               bool suppressed) {
+    const bool hostage_chams = !suppressed && world_items && settings.hostage_visible.enabled.value &&
+                               hotkey_active(world_items->hostage_key.value.binding, item_keys);
+    const bool prop_tint = settings.props.value || effects.brightness.value == 2;
     if (!suppressed && records && stride == 0x48) {
-        if (settings.props.value || effects.brightness.value == 2) {
+        if (prop_tint || hostage_chams) {
             const auto color =
                 settings.props.value ? prop_color(settings.props_color.value) : night_color;
+            const auto hostage_color = prop_color(settings.hostage_visible.primary_color.value);
+            const auto hostages = hostage_renderables(world_items);
             auto* record = static_cast<std::byte*>(records);
-            for (std::int32_t n = 0; n < count; ++n, record += 0x48)
-                multiply(record, color);
+            for (std::int32_t n = 0; n < count; ++n, record += 0x48) {
+                if (hostage_chams && record_carries_renderable(record, 0x48, hostages)) {
+                    set_record_color(record, hostage_color);
+                    static int hostage_logs = 0;
+                    if (hostage_logs++ < 10)
+                        engine::debug_log_line("model_render: cp hostageprop48");
+                    continue;
+                }
+                if (prop_tint)
+                    multiply(record, color);
+            }
         }
         if (effects.wall_transparency.value != 100) {
             const float alpha = float(effects.wall_transparency.value) * 0.01f;
@@ -81,6 +139,7 @@ void ModelRenderRuntime::draw_prop_batches_60(void* renderer, std::uintptr_t arg
         const auto color =
             settings.props.value ? prop_color(settings.props_color.value) : night_color;
         const auto hostage_color = prop_color(settings.hostage_visible.primary_color.value);
+        const auto hostages = hostage_renderables(world_items);
         for (std::int32_t batch = 0; batch < count; ++batch) {
             auto* record = static_cast<std::byte*>(batches[batch].vertices);
             if (!record)
@@ -89,16 +148,14 @@ void ModelRenderRuntime::draw_prop_batches_60(void* renderer, std::uintptr_t arg
                 void* renderable = read<void*>(record, 0x48);
                 // Debug-28: the hostage model never appears on the studio
                 // slot-29 hook; brush/prop batch records are the remaining
-                // engine path that carries it. Tint hostage records with
-                // the hostage cham color (vertex multiply, like props).
-                if (hostage_chams && renderable &&
-                    world_items->item_models.contains(
-                        false, reinterpret_cast<std::uintptr_t>(renderable))) {
-                    multiply(record, hostage_color);
+                // engine paths that carry it. Set hostage records to the
+                // hostage cham color (absolute vertex color, stronger than
+                // the props multiply).
+                if (hostage_chams && record_carries_renderable(record, 0x60, hostages)) {
+                    set_record_color(record, hostage_color);
                     static int hostage_logs = 0;
                     if (hostage_logs++ < 10)
-                        engine::debug_log_line("model_render: cp hostageprop renderable=%p",
-                                               renderable);
+                        engine::debug_log_line("model_render: cp hostageprop60");
                     continue;
                 }
                 if (!prop_tint)
@@ -117,6 +174,14 @@ void ModelRenderRuntime::draw_prop_studio(void* studio_render, std::uintptr_t fi
                                           std::uintptr_t second, std::uintptr_t third,
                                           const esp::EffectsSettings& effects, bool suppressed) {
     const auto saved = save_state(studio_render);
+    {
+        static int studio_logs = 0;
+        if (studio_logs++ < 20)
+            engine::debug_log_line("model_render: cp propstudio a=%p b=%p c=%p",
+                                   reinterpret_cast<const void*>(first),
+                                   reinterpret_cast<const void*>(second),
+                                   reinterpret_cast<const void*>(third));
+    }
     if (!suppressed && (settings.props.value || effects.brightness.value == 2)) {
         const auto color =
             settings.props.value ? prop_color(settings.props_color.value) : night_color;

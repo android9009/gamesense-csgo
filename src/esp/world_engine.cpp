@@ -94,8 +94,9 @@ void WorldEntityEngine::collect_dropped(WorldEntityScan& scan, WorldEntityScan& 
     const auto& config = frame.world_config;
     const bool grenade_enabled = config.grenade_dropped_enable.value &&
         hotkey_active(config.grenade_key.value.binding, frame.keys);
-    if (!options && !grenade_enabled)
-        return;
+    // No early return when both ESP paths are off: dropped grenades must
+    // still reach the cham cache below (grenade chams follow their own
+    // toggle, not the grenade ESP enable).
     const auto& offsets = bindings_.offsets;
     std::uint16_t definition;
     if (is_weapon(entity)) {

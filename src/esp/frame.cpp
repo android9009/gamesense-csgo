@@ -2,6 +2,7 @@
 #include "skeet/esp/world_engine.hpp"
 #include "skeet/esp/player_engine.hpp"
 #include "skeet/engine/interface_call.hpp"
+#include "skeet/engine/debug_log.hpp"
 #include "detail.hpp"
 #include <cmath>
 #include <cstring>
@@ -143,9 +144,15 @@ void draw_esp_frame(ui::RenderQueue& queue, EspFrameOwner& owner, std::int32_t& 
             const auto handler = owner.class_handlers[class_index];
             if (handler == EntityOverlayHandler::hostage ||
                 handler == EntityOverlayHandler::planted_bomb ||
-                handler == EntityOverlayHandler::dropped_bomb)
+                handler == EntityOverlayHandler::dropped_bomb) {
                 c.world_config.item_models.add(handler != EntityOverlayHandler::hostage,
                                               reinterpret_cast<std::uintptr_t>(entity) + 4u);
+                static int reg_logs = 0;
+                if (reg_logs++ < 30)
+                    engine::debug_log_line("esp: cp reg handler=%d ent=%p rend=%p",
+                                           int(handler), entity,
+                                           reinterpret_cast<const void*>(reinterpret_cast<std::uintptr_t>(entity) + 4u));
+            }
             if (handler == EntityOverlayHandler::grenade_projectile)
                 c.world_config.item_models.add_grenade(reinterpret_cast<std::uintptr_t>(entity) + 4u);
             c.entities.dispatch(queue, owner, cursor, c, *initial_view, entity, handler);

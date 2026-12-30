@@ -867,7 +867,7 @@ void ModelRenderRuntime::draw_model(void* studio, const ModelDrawArguments& args
         restore_state(studio, saved);
         return true;
     };
-    auto item_kind_from_name = [&](const char* name, bool include_weapons) -> int {
+    auto item_kind_from_name = [&](const char* name) -> int {
         if (!name)
             return -1;
         if (std::strstr(name, "hostage") != nullptr)
@@ -880,12 +880,6 @@ void ModelRenderRuntime::draw_model(void* studio, const ModelDrawArguments& args
             std::strstr(name, "w_eq_molotov") != nullptr || std::strstr(name, "w_eq_incgrenade") != nullptr ||
             std::strstr(name, "w_eq_decoy") != nullptr)
             return 0;
-        if (include_weapons &&
-            (std::strstr(name, "w_pist_") != nullptr || std::strstr(name, "w_rif_") != nullptr ||
-             std::strstr(name, "w_snip_") != nullptr || std::strstr(name, "w_shot_") != nullptr ||
-             std::strstr(name, "w_smg_") != nullptr || std::strstr(name, "w_mach_") != nullptr ||
-             std::strstr(name, "w_knife") != nullptr))
-            return 3;
         return -1;
     };
     if (!frame.suppress_effects && world_items) {
@@ -912,12 +906,12 @@ void ModelRenderRuntime::draw_model(void* studio, const ModelDrawArguments& args
             item_kind = 1;
         const auto* early_name = world_model_name(args.info);
         if (item_kind < 0)
-            item_kind = item_kind_from_name(early_name, false);
+            item_kind = item_kind_from_name(early_name);
         if (item_kind < 0 && early_name && std::strstr(early_name, "_dropped") != nullptr)
             item_kind = 3;
         if (item_kind >= 0 && apply_world_item(item_kind)) {
             static int item_logs = 0;
-            if (item_logs++ < 60)
+            if (item_logs++ < 300)
                 engine::debug_log_line("model_render: cp itemchams kind=%d name=%s", item_kind,
                                        early_name ? early_name : "(cache)");
             return;
@@ -937,7 +931,9 @@ void ModelRenderRuntime::draw_model(void* studio, const ModelDrawArguments& args
             // this frame. Held-weapon world models that land here (drawn
             // by previews/attachments) use the generic weapons groups.
             if (const auto* name = world_model_name(args.info)) {
-                const int kind = item_kind_from_name(name, true);
+                int kind = item_kind_from_name(name);
+                if (kind < 0 && std::strstr(name, "_dropped") != nullptr)
+                    kind = 3;
                 if (kind >= 0 && apply_world_item(kind)) {
                     static int fallback_logs = 0;
                     if (fallback_logs++ < 60)

@@ -68,8 +68,13 @@ void WorldEntityEngine::planted_bomb(ui::RenderQueue& queue, EspFrameOwner& owne
     {
         static int planted_logs = 0;
         if (planted_logs++ < 10)
-            engine::debug_log_line("esp: cp bombesp planted enabled=%d ent=%p",
-                                   frame.world_config.bomb.enabled.value ? 1 : 0, entity);
+            engine::debug_log_line(
+                "esp: cp bombesp planted enabled=%d box=%d text=%d dist=%d timer=%d ent=%p",
+                frame.world_config.bomb.enabled.value ? 1 : 0,
+                frame.world_config.bomb_box.value ? 1 : 0,
+                frame.world_config.bomb_text.value ? 1 : 0,
+                frame.world_config.bomb_distance.value ? 1 : 0,
+                frame.world_config.bomb_timer.value ? 1 : 0, entity);
     }
     if (!frame.world_config.bomb.enabled.value) return;
     const auto& offsets = bindings_.offsets;
