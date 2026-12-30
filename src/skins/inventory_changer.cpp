@@ -13,13 +13,16 @@ namespace skeet::skins {
 namespace {
 // Same near-zero wear the glove cosmetic path writes (gloves.cpp).
 constexpr float kGloveWear = std::bit_cast<float>(std::uint32_t(0x3727C5ACu));
-// CEconItem field offsets, 32-bit layout from the leaked client econ_item.h:
-// two vptrs, then ID/original ID at +8/+0x10, account and inventory token at
+// CEconItem field offsets, 32-bit layout from the leaked client econ_item.h
+// (cross-checked against the ctor/getters in client65272025): two vptrs,
+// then ID/original ID at +8/+0x10, the inventory field at +0x18 (must be
+// nonzero for the item to be presented), account and inventory token at
 // +0x1C/+0x20, and the packed definition/origin/quality/level/rarity/in-use
 // word at +0x24.. The constructor run by CreateEconItem zeroes the rest, so
 // only the recipe fields below are written.
 constexpr std::ptrdiff_t kItemId = 0x08;
 constexpr std::ptrdiff_t kOriginalId = 0x10;
+constexpr std::ptrdiff_t kInventoryField = 0x18;
 constexpr std::ptrdiff_t kAccountId = 0x1C;
 constexpr std::ptrdiff_t kInventoryToken = 0x20;
 constexpr std::ptrdiff_t kDefinition = 0x24;
@@ -413,7 +416,11 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
             continue;
         }
         assign<std::uint64_t>(item, kItemId, spec.item_id);
-        assign<std::uint64_t>(item, kOriginalId, spec.item_id);
+        assign<std::uint64_t>(item, kOriginalId, 0);
+        // The constructor zeroes the inventory field, and items with
+        // inventory == 0 are not presented by the inventory UI (legacy
+        // recipe writes 1 here).
+        assign<std::uint32_t>(item, kInventoryField, 1);
         assign<std::uint32_t>(item, kAccountId, field<std::uint32_t>(inventory, 0x08));
         assign<std::uint32_t>(item, kInventoryToken, position);
         assign<std::uint16_t>(item, kDefinition, spec.definition);
