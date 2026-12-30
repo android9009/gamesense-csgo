@@ -81,6 +81,8 @@ void environment(void* material, std::uint32_t& token, void* texture) {
 void override_material(void* studio, void* material) {
     invoke<void>(studio, 33, material, std::int32_t(0), std::int32_t(-1));
 }
+// Defined below with the world-model classification helpers.
+const char* world_model_name(const void* info) noexcept;
 void original_draw(void* studio, const ModelDrawArguments& args) {
     // The hook retains the original interface at the RTTI-adjacent -8 cell.
     const auto vtable = *static_cast<void***>(studio);
@@ -564,12 +566,19 @@ bool ModelRenderRuntime::draw_weapon(void* studio, const ModelDrawArguments& arg
         entity = static_cast<std::byte*>(invoke<void*>(b.entity_list, 4, handle));
     }
     if (entity && entity == b.local_player) {
-        if (settings.weapon_viewmodel.enabled.value && thirdperson &&
+        const auto* worn_name = world_model_name(args.info);
+        const bool worn_on_body =
+            worn_name && std::strstr(worn_name, "_dropped") != nullptr;
+        if (!worn_on_body && settings.weapon_viewmodel.enabled.value && thirdperson &&
             esp::viewmodel_view_enabled(settings.weapon_viewmodel_views.value, true))
             apply_single_pass(studio, 6);
-    } else if (settings.weapons.enabled.value) {
-        if (!entity || !teammate(entity, b) || settings.teammate.enabled.value)
-            apply_single_pass(studio, 7);
+    } else if (category == RenderedModel::world_weapon_model && !entity &&
+               settings.weapons.enabled.value) {
+        // Weapons-group chams are for dropped items only. Held weapons and
+        // body/belt attachments walk the move-parent chain to a player
+        // entity (entity != nullptr here), so they never reach this pass;
+        // a dropped world model has no owner and the walk ends null.
+        apply_single_pass(studio, 7);
     }
     original_draw(studio, args);
     restore_state(studio, saved);
@@ -867,23 +876,8 @@ void ModelRenderRuntime::draw_model(void* studio, const ModelDrawArguments& args
         restore_state(studio, saved);
         return true;
     };
-    auto item_kind_from_name = [&](const char* name) -> int {
-        if (!name)
-            return -1;
-        if (std::strstr(name, "hostage") != nullptr)
-            return 2;
-        if (std::strstr(name, "planted_c4") != nullptr || std::strstr(name, "eq_c4") != nullptr ||
-            std::strstr(name, "w_ied") != nullptr || std::strstr(name, "w_c4") != nullptr)
-            return 1;
-        if (std::strstr(name, "w_eq_smokegrenade") != nullptr ||
-            std::strstr(name, "w_eq_frag") != nullptr || std::strstr(name, "w_eq_flashbang") != nullptr ||
-            std::strstr(name, "w_eq_molotov") != nullptr || std::strstr(name, "w_eq_incgrenade") != nullptr ||
-            std::strstr(name, "w_eq_decoy") != nullptr)
-            return 0;
-        return -1;
-    };
     if (!frame.suppress_effects && world_items) {
-        // Fatality/Airflow logic: world items are chammed by entity/model
+        // Fatality/Airflow logic: world items are chammed by entity
         // identity on every engine pass (opaque, translucent-submodel
         // 0x804, no-lighting 0x201, depth/SSAO alike), with no s260/flags
         // pass filter. Debug-28 showed dropped world models never arrive
@@ -892,9 +886,12 @@ void ModelRenderRuntime::draw_model(void* studio, const ModelDrawArguments& args
         // (2,0x201)/(3,0). The engine's forced-material override type
         // system ignores normal materials during depth passes, so applying
         // on all passes is safe; the native gate below still guards the
-        // player/viewmodel/held-weapon paths. Held (non-dropped) weapons
-        // are excluded here so their owner/teammate logic in draw_weapon
-        // keeps priority; the in-gate fallback below handles them.
+        // player/viewmodel/held-weapon paths.
+        // Cache ONLY (fix31): model-name matching also hit carried items
+        // (the local agent's belt knife/grenade use dropped-style model
+        // names), previews and held weapons. The ESP scan registers only
+        // truly dropped entities (owner handle -1, projectiles, planted/
+        // dropped C4, hostages), so carried gear can never match.
         const auto renderable_id =
             reinterpret_cast<std::uintptr_t>(read<void*>(args.info, 0x18));
         int item_kind = -1;
@@ -904,16 +901,15 @@ void ModelRenderRuntime::draw_model(void* studio, const ModelDrawArguments& args
             item_kind = 2;
         else if (world_items->item_models.contains(true, renderable_id))
             item_kind = 1;
-        const auto* early_name = world_model_name(args.info);
-        if (item_kind < 0)
-            item_kind = item_kind_from_name(early_name);
-        if (item_kind < 0 && early_name && std::strstr(early_name, "_dropped") != nullptr)
+        else if (world_items->item_models.contains_weapon(renderable_id))
             item_kind = 3;
         if (item_kind >= 0 && apply_world_item(item_kind)) {
             static int item_logs = 0;
-            if (item_logs++ < 300)
+            if (item_logs++ < 300) {
+                const auto* cham_name = world_model_name(args.info);
                 engine::debug_log_line("model_render: cp itemchams kind=%d name=%s", item_kind,
-                                       early_name ? early_name : "(cache)");
+                                       cham_name ? cham_name : "(cache)");
+            }
             return;
         }
     }
@@ -923,30 +919,6 @@ void ModelRenderRuntime::draw_model(void* studio, const ModelDrawArguments& args
         if (draw_viewmodel(studio, args, category, frame.camera_thirdperson) ||
             draw_weapon(studio, args, category, frame.entities, frame.camera_thirdperson))
             return;
-        if (category == RenderedModel::other && world_items) {
-            // Thrown grenades, planted/dropped C4, hostages and dropped
-            // weapons classify as "other" (their renderables match no
-            // weapon/player table): identify them by model name so their
-            // chams work even when the ESP scan cache missed the entity
-            // this frame. Held-weapon world models that land here (drawn
-            // by previews/attachments) use the generic weapons groups.
-            if (const auto* name = world_model_name(args.info)) {
-                int kind = item_kind_from_name(name);
-                if (kind < 0 && std::strstr(name, "_dropped") != nullptr)
-                    kind = 3;
-                if (kind >= 0 && apply_world_item(kind)) {
-                    static int fallback_logs = 0;
-                    if (fallback_logs++ < 60)
-                        engine::debug_log_line("model_render: cp itemchams kind=%d name=%s", kind, name);
-                    return;
-                }
-                if (kind < 0) {
-                    static int other_logs = 0;
-                    if (other_logs++ < 60)
-                        engine::debug_log_line("model_render: cp itemother name=%s", name);
-                }
-            }
-        }
         auto* renderable = read<std::byte*>(args.info, 0x18);
         auto* entity = renderable ? renderable - 4 : nullptr;
         const auto packet = [&](void* player, bool ragdoll = false) {

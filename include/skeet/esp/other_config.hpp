@@ -11,11 +11,12 @@ struct ColoredWorldItem {
 // Renderable identities published by the world-entity scan. Only identities
 // are shared: model rendering never dereferences a cached entity pointer.
 struct WorldItemModelCache {
-    std::array<std::atomic<std::uintptr_t>, 64> hostages{}, bombs{}, grenades{};
+    std::array<std::atomic<std::uintptr_t>, 64> hostages{}, bombs{}, grenades{}, weapons{};
     void clear() noexcept {
         for (auto& item : hostages) item.store(0, std::memory_order_relaxed);
         for (auto& item : bombs) item.store(0, std::memory_order_relaxed);
         for (auto& item : grenades) item.store(0, std::memory_order_relaxed);
+        for (auto& item : weapons) item.store(0, std::memory_order_relaxed);
     }
     void add(bool bomb, std::uintptr_t renderable) noexcept {
         if (!renderable) return;
@@ -43,6 +44,20 @@ struct WorldItemModelCache {
     bool contains_grenade(std::uintptr_t renderable) const noexcept {
         if (!renderable) return false;
         for (const auto& item : grenades)
+            if (item.load(std::memory_order_relaxed) == renderable) return true;
+        return false;
+    }
+    void add_weapon(std::uintptr_t renderable) noexcept {
+        if (!renderable) return;
+        for (auto& item : weapons) {
+            std::uintptr_t empty = 0;
+            if (item.compare_exchange_strong(empty, renderable, std::memory_order_relaxed)) return;
+            if (empty == renderable) return;
+        }
+    }
+    bool contains_weapon(std::uintptr_t renderable) const noexcept {
+        if (!renderable) return false;
+        for (const auto& item : weapons)
             if (item.load(std::memory_order_relaxed) == renderable) return true;
         return false;
     }

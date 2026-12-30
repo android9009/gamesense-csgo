@@ -103,6 +103,14 @@ void WorldEntityEngine::collect_dropped(WorldEntityScan& scan, WorldEntityScan& 
         if (field<std::int32_t>(entity, offsets.owner_handle) != -1)
             return;
         definition = field<std::uint16_t>(entity, offsets.definition);
+        // Dropped-item chams are cache-only: carried items (belt/holster
+        // attachments, held weapons, previews) share model names with
+        // dropped ones, so name matching chammed a player's own belt
+        // knife/grenade. Every unowned weapon entity registers here
+        // regardless of the ESP toggles (grenades register below, the
+        // dropped C4 through its registered bomb handler).
+        if (!is_dropped_grenade(definition) && definition != 49)
+            config.item_models.add_weapon(reinterpret_cast<std::uintptr_t>(entity) + 4u);
         if (ammunition_weapon(definition)) {
             const auto clip = field<std::int32_t>(entity, offsets.ammunition);
             if (clip < 0 ||
