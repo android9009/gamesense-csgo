@@ -1,7 +1,9 @@
 #include "skeet/misc/purchase_log.hpp"
 #include "skeet/hud/notifications.hpp"
 #include "skeet/hud/window_settings.hpp"
+#include <array>
 #include <cstdio>
+#include <utility>
 #include "skeet/engine/interface_call.hpp"
 
 namespace skeet::misc {
@@ -35,9 +37,54 @@ void PurchaseLogRuntime::item_purchase(events::GameEventReader& event,
     std::array<char, 16> decoded_format;
     decode_native_text(format, decoded_format.data());
     if (hud::window_settings.logs && *hud::window_settings.logs) {
-        char message[256]{};
-        std::snprintf(message,sizeof message,"%s bought %s",name.data(),weapon.string);
-        hud::add_notification(hud::NotificationKind::purchase,message);
+        std::string key = weapon.string;
+        if (key.rfind("weapon_", 0) == 0)
+            key.erase(0, 7);
+        std::string pretty = key;
+        for (const auto& [raw, label] : std::array<std::pair<const char*, const char*>, 15>{
+                 std::pair{"ssg08", "SSG08"}, {"awp", "AWP"}, {"scar20", "SCAR20"}, {"g3sg1", "G3SG1"},
+                 {"deagle", "Deagle"}, {"revolver", "Revolver"}, {"flashbang", "Flash"},
+                 {"hegrenade", "Grenade"}, {"smokegrenade", "Smoke"}, {"molotov", "Molotov"},
+                 {"incgrenade", "Molotov"}, {"decoy", "Decoy"}, {"vest", "Kevlar"},
+                 {"vesthelm", "Helmet"}, {"taser", "Taser"}})
+            if (key == raw)
+                pretty = label;
+        const auto now = std::chrono::steady_clock::now();
+        const auto build_parts = [&](const hud::Notification& entry) {
+            std::vector<hud::NotificationPart> parts{{name.data(), true}, {" bought "}};
+            for (std::size_t i = 0; i < entry.purchases.size(); ++i) {
+                if (i)
+                    parts.push_back({", "});
+                std::string text = entry.purchases[i].name;
+                if (entry.purchases[i].count > 1)
+                    text += "[x" + std::to_string(entry.purchases[i].count) + "]";
+                parts.push_back({text, true});
+            }
+            return parts;
+        };
+        hud::Notification* existing = nullptr;
+        for (auto& entry : hud::notifications)
+            if (entry.kind == hud::NotificationKind::purchase && entry.merge_key == index)
+                existing = &entry;
+        if (existing) {
+            bool found = false;
+            for (auto& item : existing->purchases)
+                if (item.key == key) {
+                    ++item.count;
+                    found = true;
+                }
+            if (!found)
+                existing->purchases.push_back({key, pretty, 1});
+            existing->parts = build_parts(*existing);
+            existing->time = now;
+            existing->reveal_from = existing->last_width;
+            existing->reveal_started = now;
+        } else {
+            auto& entry = hud::add_notification(hud::NotificationKind::purchase, {});
+            entry.merge_key = index;
+            entry.purchases.push_back({key, pretty, 1});
+            entry.parts = build_parts(entry);
+        }
     }
     output.format(decoded_format.data(), name.data(), weapon.string);
 }

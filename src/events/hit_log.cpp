@@ -52,10 +52,70 @@ void HitLog::player_hurt(GameEventReader& event, HitLogPlayerInfo& players, misc
     std::array<char, 54> decoded_format; // native ESP+62..+97
     misc::decode_native_text(format, decoded_format.data());
     if (hud::window_settings.logs && *hud::window_settings.logs) {
-        char message[256]{};
-        std::snprintf(message,sizeof message,"Hit %s in %s for %d (%d hp)", name.data(), hitgroup,
-                      std::bit_cast<std::int32_t>(damage.integer), std::bit_cast<std::int32_t>(health.integer));
-        hud::add_notification(hud::NotificationKind::hit,message);
+        using hud::NotificationPart;
+        const auto hp = std::bit_cast<std::int32_t>(health.integer);
+        const auto dmg = std::bit_cast<std::int32_t>(damage.integer);
+        events::FieldValue weapon;
+        std::string weapon_key;
+        const char* weapon_label = nullptr;
+        if (!event.read(0xFDF97DB0, events::FieldType::string, weapon) && weapon.string) {
+            weapon_key = weapon.string;
+            if (weapon_key.rfind("weapon_", 0) == 0)
+                weapon_key.erase(0, 7);
+            if (weapon_key == "inferno" || weapon_key == "molotov" || weapon_key == "incgrenade") {
+                weapon_key = "molotov";
+                weapon_label = "Molotov";
+            } else if (weapon_key == "hegrenade") {
+                weapon_label = "Grenade";
+            } else if (weapon_key == "knife") {
+                weapon_label = "Knife";
+            } else {
+                weapon_key.clear();
+            }
+        }
+        if (weapon_label) {
+            const auto now = std::chrono::steady_clock::now();
+            for (auto& entry : hud::notifications) {
+                if (entry.kind == hud::NotificationKind::hit && entry.merge_key == target &&
+                    entry.merge_weapon == weapon_key &&
+                    std::chrono::duration<float>(now - entry.meta_updated).count() <= 1.5f) {
+                    entry.damage_total += dmg;
+                    entry.meta_updated = entry.time = now;
+                    entry.reveal_from = entry.last_width;
+                    entry.reveal_started = now;
+                    entry.parts = {{"Hit "}, {name.data(), true}, {" with "}, {weapon_label, true},
+                                   {" for "}, {std::to_string(entry.damage_total), true}, {" damage ("},
+                                   {std::to_string(hp), true}, {" health remaining)"}};
+                    break;
+                }
+            }
+            bool merged = false;
+            for (auto& entry : hud::notifications)
+                if (entry.kind == hud::NotificationKind::hit && entry.merge_key == target &&
+                    entry.merge_weapon == weapon_key &&
+                    std::chrono::duration<float>(now - entry.meta_updated).count() <= 1.5f) {
+                    merged = true;
+                    break;
+                }
+            if (!merged) {
+                auto& entry = hud::add_notification(hud::NotificationKind::hit,
+                    {{"Hit "}, {name.data(), true}, {" with "}, {weapon_label, true}, {" for "},
+                     {std::to_string(dmg), true}, {" damage ("}, {std::to_string(hp), true},
+                     {" health remaining)"}});
+                entry.merge_key = target;
+                entry.merge_weapon = weapon_key;
+                entry.damage_total = dmg;
+                entry.meta_updated = now;
+            }
+        } else {
+            std::string group_text = hitgroup;
+            if (group_text.rfind("the ", 0) == 0)
+                group_text.erase(0, 4);
+            hud::add_notification(hud::NotificationKind::hit,
+                {{"Hit "}, {name.data(), true}, {" in the "}, {group_text, true}, {" for "},
+                 {std::to_string(dmg), true}, {" damage ("}, {std::to_string(hp), true},
+                 {" health remaining)"}});
+        }
     }
     log.format(decoded_format.data(), name.data(), hitgroup,
                std::bit_cast<std::int32_t>(damage.integer),

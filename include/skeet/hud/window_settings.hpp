@@ -3,7 +3,6 @@
 namespace skeet::hud {
 // Owned by OtherEspMenu and cleared before its config descriptors are unlinked.
 struct WindowSettings {
-    const std::uint8_t* hotkeys = nullptr;
     const std::uint8_t* logs = nullptr;
     const std::uint8_t* misses = nullptr;
     const std::int32_t* watermark_options = nullptr;

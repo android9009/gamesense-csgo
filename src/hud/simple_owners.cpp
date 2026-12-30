@@ -102,6 +102,27 @@ std::u16string utf16(const char* value) {
     if (!MultiByteToWideChar(CP_UTF8,0,value,-1,out,256)) return {};
     return {reinterpret_cast<const char16_t*>(out)};
 }
+void draw_faded_background(ui::RenderQueue& q, int x, int y, int w, int h, std::uint32_t bg) {
+    const int fade = std::min(30, std::max(0, w / 2));
+    const int lh = 1;
+    const auto with_alpha = [&](std::uint32_t a) { return (a << 24) | (bg & 0x00FFFFFFu); };
+    q.rectangle({x + fade, y, w - fade * 2, h - lh, bg});
+    q.horizontal_gradient({x, y, fade, h - lh, with_alpha(0), bg});
+    q.horizontal_gradient({x + w - fade, y, fade, h - lh, bg, with_alpha(0)});
+    const auto line = with_alpha(150);
+    q.rectangle({x + fade, y - lh, w - fade * 2, lh, line});
+    q.horizontal_gradient({x, y - lh, fade, lh, with_alpha(0), line});
+    q.horizontal_gradient({x + w - fade, y - lh, fade, lh, line, with_alpha(0)});
+    q.rectangle({x + fade, y + h - lh, w - fade * 2, lh, line});
+    q.horizontal_gradient({x, y + h - lh, fade, lh, with_alpha(0), line});
+    q.horizontal_gradient({x + w - fade, y + h - lh, fade, lh, line, with_alpha(0)});
+}
+float sine_in_out(float t, float from, float to, float duration) {
+    if (duration <= 0)
+        return to;
+    const float progress = std::clamp(t / duration, 0.f, 1.f);
+    return from + (to - from) * (1.f - std::cos(3.14159265f * progress)) * 0.5f;
+}
 void draw_extra_windows(ui::RenderQueue& q, const SimpleHudOwnersContext& c) {
     const auto size=q.screen();
     if (size.x<160 || size.y<80) return;
@@ -109,101 +130,216 @@ void draw_extra_windows(ui::RenderQueue& q, const SimpleHudOwnersContext& c) {
     const auto& w=window_settings;
     if (c.watermark.value && !c.suspended) {
         const unsigned options=w.watermark_options ? std::uint32_t(*w.watermark_options) : 0;
-        std::u16string line=u"skeet";
-        auto append=[&](const std::u16string& text) { if (!text.empty()) { line+=u"  |  "; line+=text; } };
-        auto numeric=[](int n) { const auto v=std::to_string(n); return std::u16string(v.begin(),v.end()); };
+        const std::uint32_t accent=w.watermark_color ? *w.watermark_color : 0xff2bca9fu;
+        constexpr std::uint32_t k_white=0xDCFFFFFFu, k_bg=0x5A050505u;
+        constexpr std::uint32_t k_warning=0xFF3DD5FFu, k_danger=0xFF5050FFu;
+        struct WmAnim { float value=1, from=1, target=1; std::chrono::steady_clock::time_point started{}; };
+        struct WmState {
+            unsigned fps_accum=0; int fps_value=0, fps_previous=0;
+            float ping_value=0, ping_previous=0, var_value=0, var_previous=0;
+            ULONGLONG fps_clock=0, ping_clock=0, var_clock=0;
+            std::array<float,64> frames{}; int var_index=0;
+            WmAnim var_anim, speed_anim;
+            std::chrono::steady_clock::time_point last_frame{};
+            bool last_frame_valid=false;
+        };
+        static WmState wm;
+        const auto now_ms=GetTickCount64();
+        if (!wm.fps_clock) wm.fps_clock=wm.ping_clock=wm.var_clock=now_ms;
+        ++wm.fps_accum;
+        const auto frame_now=std::chrono::steady_clock::now();
+        if (wm.last_frame_valid) {
+            const float ft=std::chrono::duration<float>(frame_now-wm.last_frame).count();
+            if (ft>0 && ft<1) { wm.frames[wm.var_index]=ft; wm.var_index=(wm.var_index+1)%64; }
+        }
+        wm.last_frame=frame_now; wm.last_frame_valid=true;
+        const auto status_color=[&](bool inverse,float value,float previous,float warn,float danger,float spike_warn,float spike_danger)->std::uint32_t{
+            if (inverse) {
+                if (value<=danger) return k_danger;
+                if (value<=warn) return k_warning;
+                if (previous>0) { const float drop=previous-value; if (drop>=spike_danger) return k_danger; if (drop>=spike_warn) return k_warning; }
+            } else {
+                if (value>=danger) return k_danger;
+                if (value>=warn) return k_warning;
+                if (previous>0) { const float spike=value-previous; if (spike>=spike_danger) return k_danger; if (spike>=spike_warn) return k_warning; }
+            }
+            return accent;
+        };
+        const auto animate=[&](WmAnim& state,bool visible){
+            const float target=visible?1.f:0.f;
+            if (state.target!=target) { state.from=state.value; state.target=target; state.started=frame_now; }
+            state.value=sine_in_out(std::chrono::duration<float>(frame_now-state.started).count(),state.from,state.target,0.15f);
+            return state.value;
+        };
         void* channel=engine ? engine::invoke<void*>(engine,78) : nullptr;
-        if ((options&1) && engine) {
-            std::array<std::byte,0x158> info{};
-            const auto index=engine::invoke<int>(engine,12);
-            if (engine::invoke<bool>(engine,8,index,info.data())) {
-                char name[129]{}; std::memcpy(name,info.data()+0x10,128);
-                append(utf16(name));
+        std::string server; bool connected=false, local_server=false;
+        if (channel) {
+            const char* address=engine::invoke<const char*>(channel,1);
+            if (address && *address) {
+                connected=true;
+                if (!std::strcmp(address,"loopback")) { local_server=true; server="Local Server"; }
+                else server=address;
             }
         }
-        if ((options&2) && channel) append(utf16(engine::invoke<const char*>(channel,1)));
-        if (options&4) append(channel ? u"connected" : u"local");
-        if ((options&8) && channel) {
-            const float t=engine::invoke<float>(channel,9,0);
-            if (std::isfinite(t) && t>=0 && t<10) append(numeric(int(t*1000.f+0.5f))+u" ms");
+        struct Seg { std::u16string text; std::uint32_t color=0; bool small=false; int pos_x=0; int clip=0; bool pad=false; int pad_width=0; };
+        std::vector<Seg> segs; int groups=0; const bool logo=(options&1)!=0;
+        const auto separator=[&](float progress=1.f){
+            if (segs.empty()) return;
+            Seg seg; seg.pad=true; seg.pad_width=int(((logo && groups==0)?20:15)*progress);
+            segs.push_back(seg);
+            ++groups;
+        };
+        const auto push=[&](const std::string& text,std::uint32_t color,bool small=false,int pos_x=0,int clip=0){
+            Seg seg; seg.text=utf16(text.c_str()); seg.color=color; seg.small=small; seg.pos_x=pos_x; seg.clip=clip;
+            segs.push_back(std::move(seg));
+        };
+        if (logo) { push("game",k_white); push("sense",accent); }
+        if (options&2) {
+            std::string name;
+            if (engine) {
+                std::array<std::byte,0x158> info{};
+                const auto index=engine::invoke<int>(engine,12);
+                if (engine::invoke<bool>(engine,8,index,info.data())) { char buf[129]{}; std::memcpy(buf,info.data()+0x10,128); name=buf; }
+            }
+            if (!name.empty()) { separator(); push(name,k_white); }
         }
-        static ULONGLONG previous=0, last_update=0; static unsigned frames=0; static int fps=0;
-        const auto now=GetTickCount64();
-        if (!previous) previous=last_update=now;
-        ++frames;
-        if (now-last_update>=500) { fps=int(frames*1000ull/(now-last_update)); frames=0; last_update=now; }
-        previous=now;
-        if ((options&16) && fps>0) append(numeric(fps)+u" fps");
-        if ((options&32) && channel) {
-            const float loss=engine::invoke<float>(channel,11,0);
-            if (std::isfinite(loss) && loss>=0 && loss<=1) append(numeric(int(loss*100.f+0.5f))+u"% loss");
+        if (options&4) {
+            if (now_ms>=wm.fps_clock+1000) { wm.fps_previous=wm.fps_value; wm.fps_value=int(wm.fps_accum); wm.fps_accum=0; wm.fps_clock=now_ms; }
+            separator();
+            push(std::to_string(wm.fps_value),status_color(true,float(wm.fps_value),float(wm.fps_previous),64,45,20,40));
+            push("FPS",k_white,true,1);
         }
-        if ((options&64) && c.ping_channel.feature.interval_per_tick) {
-            const float interval=*c.ping_channel.feature.interval_per_tick;
-            if (std::isfinite(interval) && interval>0.001f && interval<1) append(numeric(int(1.f/interval+0.5f))+u" tick");
+        if (options&8) {
+            float current_var=0;
+            {
+                std::array<float,64> vals{}; int n=0; float acc=0;
+                for (int i=0;i<64;++i) {
+                    int idx=wm.var_index-1-i; if (idx<0) idx+=64;
+                    const float v=wm.frames[idx]; if (!v) break;
+                    vals[n++]=v; acc+=v; if (acc>=0.5f) break;
+                }
+                if (n>=2) {
+                    float mean=0; for (int i=0;i<n;++i) mean+=vals[i]; mean/=float(n);
+                    float var=0; for (int i=0;i<n;++i) { const float d=vals[i]-mean; var+=d*d; } var/=float(n);
+                    const float dev_ms=std::sqrt(var)*1000.f;
+                    if (dev_ms>=0.5f) current_var=std::floor(dev_ms+0.5f);
+                }
+            }
+            if (now_ms>=wm.var_clock+1000) { wm.var_previous=wm.var_value; wm.var_value=current_var; wm.var_clock=now_ms; }
+            const float progress=animate(wm.var_anim,wm.var_value>0);
+            const auto value_text=std::to_string(int(wm.var_value+0.5f));
+            const int value_w=ui::measure_text(q,utf16(value_text.c_str()),0).x;
+            const int label_w=ui::measure_text(q,utf16("VAR"),0).x;
+            const float width=float(value_w+1+label_w)*progress;
+            if (width>1) {
+                separator(progress);
+                const int value_visible=std::min(value_w,int(width));
+                const int label_visible=std::min(label_w,std::max(int(width)-value_w-1,0));
+                push(value_text,status_color(false,wm.var_value,wm.var_previous,3,6,2,4),false,0,progress>=0.99f?0:value_visible+2);
+                if (label_visible>0.5) push("VAR",k_white,true,1,progress>=0.99f?0:label_visible+2);
+            }
         }
-        if (options&128) { SYSTEMTIME t{}; GetLocalTime(&t); char b[16]; std::snprintf(b,sizeof b,"%02u:%02u",t.wHour,t.wMinute); append(utf16(b)); }
-        const int width=std::min(size.x-20,std::max(75,ui::measure_text(q,line,0).x+20));
-        const int x=size.x-width-10;
-        q.outlined_rectangle({x,10,width,24,0xe61b1b1bu},0xff080808u,1);
-        q.rectangle({x+1,11,width-2,2,w.watermark_color ? *w.watermark_color : 0xff83b62cu});
-        q.text(x+10,17,0xffffffffu,0,width-20,line);
+        if ((options&16) && connected && !local_server) {
+            if (now_ms>=wm.ping_clock+1000) {
+                wm.ping_previous=wm.ping_value;
+                float lat=0;
+                if (channel) { const float t=engine::invoke<float>(channel,9,0); if (std::isfinite(t)&&t>=0&&t<10) lat=std::floor(t*1000.f+0.5f); }
+                wm.ping_value=lat; wm.ping_clock=now_ms;
+            }
+            separator();
+            push(std::to_string(int(wm.ping_value+0.5f)),status_color(false,wm.ping_value,wm.ping_previous,70,120,25,50));
+            push("PING",k_white,true,1);
+        }
+        if ((options&32) && connected) { separator(); push(server,k_white); }
+        if ((options&64) && connected) {
+            int speed=0; bool have_speed=false;
+            if (engine && c.entity_list) {
+                const auto local_index=engine::invoke<int>(engine,12);
+                if (auto* lp=engine::invoke<void*>(c.entity_list,3,local_index)) {
+                    const auto vel=field<std::array<float,3>>(lp,offset(0x4346A8E4u,0x434688CCu,0x36375C23u));
+                    if (std::isfinite(vel[0])&&std::isfinite(vel[1])&&std::isfinite(vel[2])) {
+                        float s=std::sqrt(vel[0]*vel[0]+vel[1]*vel[1]);
+                        if (s<1.2f) s=0;
+                        speed=int(s); have_speed=true;
+                    }
+                }
+            }
+            const auto value_text=std::to_string(speed);
+            const float progress=animate(wm.speed_anim,have_speed&&value_text!="0");
+            const int value_w=ui::measure_text(q,utf16(value_text.c_str()),0).x;
+            const int label_w=ui::measure_text(q,utf16("SPEED"),0).x;
+            const float width=float(value_w+1+label_w)*progress;
+            if (width>1) {
+                separator(progress);
+                const int value_visible=std::min(value_w,int(width));
+                const int label_visible=std::min(label_w,std::max(int(width)-value_w-1,0));
+                push(value_text,k_white,false,0,progress>=0.99f?0:value_visible+2);
+                if (label_visible>0.5) push("SPEED",k_white,true,1,progress>=0.99f?0:label_visible+2);
+            }
+        }
+        if (options&256) {
+            separator();
+            SYSTEMTIME t{}; GetLocalTime(&t);
+            char b[32]; const int h=t.wHour%12==0?12:t.wHour%12;
+            std::snprintf(b,sizeof b,"%d:%02u:%02u %s",h,t.wMinute,t.wSecond,t.wHour>=12?"PM":"AM");
+            push(b,k_white);
+        } else if (options&512) {
+            separator();
+            SYSTEMTIME t{}; GetLocalTime(&t);
+            char b[32]; std::snprintf(b,sizeof b,"%02u:%02u:%02u",t.wHour,t.wMinute,t.wSecond);
+            push(b,k_white);
+        }
+        if (!segs.empty()) {
+            const auto seg_width=[&](const Seg& s){
+                if (s.pad) return s.pad_width;
+                const int fw=ui::measure_text(q,s.text,0).x;
+                return s.pos_x+(s.clip?std::min(s.clip,fw):fw);
+            };
+            int content=0; for (const auto& s: segs) content+=seg_width(s);
+            const int width=content+40, height=20;
+            const int x=size.x-10-width, y=10;
+            const int text_h=ui::measure_text(q,utf16("0"),0).y;
+            const int text_y=y+int(float(height-text_h)*0.4f);
+            draw_faded_background(q,x,y,width,height,k_bg);
+            int cx=x+20;
+            for (const auto& s: segs) {
+                if (s.pad) { cx+=s.pad_width; continue; }
+                q.text(cx+s.pos_x,text_y+(s.small?2:0),s.color,0,s.clip,s.text);
+                cx+=seg_width(s);
+            }
+        }
     }
     if (w.logs && *w.logs && !c.suspended) {
         const auto now=std::chrono::steady_clock::now();
-        int y=40;
-        for (std::size_t i=0;i<notifications.size();++i) {
-            const auto& n=notifications[(notification_next+i)%notifications.size()];
-            if (n.text.empty()) continue;
-            const float age=std::chrono::duration<float>(now-n.time).count();
-            if (age<0 || age>=7.f) continue;
-            const auto text=utf16(n.text.c_str());
-            if (text.empty()) continue;
-            const float opacity=std::clamp(std::min(age/0.18f,(7.f-age)/0.15f),0.f,1.f);
-            const int alpha=int(opacity*220.f);
-            const int width=std::min(size.x-20,std::max(80,ui::measure_text(q,text,0).x+20));
-            const auto* chosen=n.kind==NotificationKind::miss ? w.miss_color :
-                n.kind==NotificationKind::hit ? w.hit_color : w.purchase_color;
-            const auto tint=chosen ? (*chosen & 0x00ffffffu) : 0x002bca9fu;
-            q.rectangle({10,y,width,23,(std::uint32_t(alpha*2/5)<<24)|0x00050505u});
-            q.rectangle({10,y,2,23,(std::uint32_t(alpha)<<24)|tint});
-            q.text(18,y+5,(std::uint32_t(alpha)<<24)|0x00ffffffu,0,width-16,text);
-            y+=29;
+        constexpr float lifetime=7.f, fade_time=0.15f, reveal_time=0.18f;
+        int offset_y=0;
+        for (std::size_t idx=notifications.size(); idx>0; --idx) {
+            auto& entry=notifications[idx-1];
+            const float age=std::chrono::duration<float>(now-entry.time).count();
+            if (age>lifetime+fade_time) { notifications.erase(notifications.begin()+std::ptrdiff_t(idx-1)); continue; }
+            std::vector<std::u16string> texts; texts.reserve(entry.parts.size());
+            float text_width=0;
+            for (const auto& part: entry.parts) { texts.push_back(utf16(part.text.c_str())); text_width+=float(ui::measure_text(q,texts.back(),0).x); }
+            entry.last_width=text_width;
+            const float reveal_age=std::chrono::duration<float>(now-entry.reveal_started).count();
+            const float visible_width=reveal_age>=reveal_time?text_width:sine_in_out(reveal_age,entry.reveal_from,text_width,reveal_time);
+            const float alpha_frac=age<=lifetime?1.f:sine_in_out(age-lifetime,1.f,0.f,fade_time);
+            const auto alpha=std::uint32_t(std::floor(alpha_frac*255.f));
+            const std::uint32_t tint_rgb=entry.kind==NotificationKind::miss?(w.miss_color?*w.miss_color&0x00FFFFFFu:0x005050FFu):entry.kind==NotificationKind::hit?(w.hit_color?*w.hit_color&0x00FFFFFFu:0x002BCA9Fu):(w.purchase_color?*w.purchase_color&0x00FFFFFFu:0x002BCA9Fu);
+            const int width=int(std::ceil(text_width))+32;
+            const int x=10, y=10+offset_y, height=20;
+            const int text_h=ui::measure_text(q,utf16("0"),0).y;
+            const int text_y=y+int(float(height-text_h)*0.4f);
+            draw_faded_background(q,x,y,width,height,0x5A050505u);
+            float cx=float(x+16), remaining=visible_width;
+            for (std::size_t pi=0; pi<entry.parts.size() && remaining>0; ++pi) {
+                const int pw=ui::measure_text(q,texts[pi],0).x;
+                const std::uint32_t color=(alpha<<24)|(entry.parts[pi].colored?tint_rgb:0x00FFFFFFu);
+                q.text(int(cx),text_y,color,0,int(remaining),texts[pi]);
+                cx+=float(pw); remaining-=float(pw);
+            }
+            offset_y+=height+6;
         }
-    }
-    if (!w.hotkeys || !*w.hotkeys || !w.descriptors || c.suspended) return;
-    struct Key { const char16_t* name; std::uint32_t key, enabled; };
-    constexpr Key keys[]{
-        {u"Force safe point",0x333C1DBE,0}, {u"Force body aim",0x02F59674,0},
-        {u"Double tap",0x67C9986D,0x0889939F}, {u"Duck peek",0xD23ED2A7,0},
-        {u"Quick peek",0xEC178029,0x141C9037}, {u"Slow motion",0x7293DE2A,0x4DF394FF},
-        {u"On shot anti-aim",0x8F4F3C91,0xB2467427}, {u"Fake peek",0xAE772257,0x8494FC0D},
-        {u"Ping spike",0x3C4135FF,0x916F47DA}, {u"Thirdperson",0x3685FCE3,0xD35F8540}};
-    struct Row { const char16_t* name; const char16_t* mode; };
-    std::array<Row,std::size(keys)> rows{}; int count=0;
-    for (const auto& key : keys) {
-        auto* link=find_config(*w.descriptors,key.key);
-        if (!link) continue;
-        auto* descriptor=static_cast<ConfigDescriptor*>(link);
-        if (descriptor->type!=ConfigType::hotkey) continue;
-        if (key.enabled) {
-            auto* e=find_config(*w.descriptors,key.enabled);
-            if (!e || static_cast<ConfigDescriptor*>(e)->type!=ConfigType::boolean || !static_cast<BooleanConfig*>(e)->value) continue;
-        }
-        const auto& binding=static_cast<HotkeyConfig*>(descriptor)->value.binding;
-        if (binding.mode==HotkeyMode::always || unsigned(binding.mode)>unsigned(HotkeyMode::inverse_hold)) continue;
-        if ((binding.mode==HotkeyMode::hold || binding.mode==HotkeyMode::inverse_hold) && (binding.packed>>2)/32>=c.ping_channel.feature.keys.words.size()) continue;
-        if (!hotkey_active(binding,c.ping_channel.feature.keys)) continue;
-        rows[count++]={key.name,binding.mode==HotkeyMode::toggle ? u"[toggle]" : binding.mode==HotkeyMode::inverse_hold ? u"[inverse]" : u"[hold]"};
-    }
-    if (!count) return;
-    const int x=12, y=std::max(40,size.y/3), width=190, height=25+count*19;
-    q.outlined_rectangle({x,y,width,height,0xe61b1b1bu},0xff080808u,1);
-    q.rectangle({x+1,y+1,width-2,2,0xff83b62cu});
-    q.text(x+8,y+7,0xffffffffu,0,width-16,u"Hotkeys");
-    for (int i=0;i<count;++i) {
-        q.text(x+8,y+26+i*19,0xffdededeu,0,width-16,rows[i].name);
-        q.text(x+width-8,y+26+i*19,0xffaaaaaau,0x80,0,rows[i].mode);
     }
 }
 void draw_extra_indicators(ui::RenderQueue& queue, void* local, std::int32_t& cursor,

@@ -116,9 +116,14 @@ void notify_miss(ShotFeedbackState& state, ShotFeedbackRuntime& runtime,
     rage::log_jitter_result(runtime.players, runtime.normal_log, shot, false, reason);
     if (hud::window_settings.logs && *hud::window_settings.logs && hud::window_settings.misses && *hud::window_settings.misses) {
         constexpr const char* reasons[]{"unconfirmed", "spread or obstruction", "prediction", "death", "target state changed", "unconfirmed"};
-        char message[128]{};
-        std::snprintf(message,sizeof message,"Missed player %d (%s)",shot.target(),reasons[reason < 6 ? reason : 0]);
-        hud::add_notification(hud::NotificationKind::miss,message);
+        constexpr const char* hitgroups[]{"generic", "head", "chest", "stomach", "left arm", "right arm", "left leg", "right leg", "neck", "?", "gear"};
+        const char* const group_name = event.hitgroup >= 0 && event.hitgroup < 11 ? hitgroups[event.hitgroup] : "?";
+        const float hc_raw = event.hit_chance;
+        const int hc = int((hc_raw <= 1.f ? hc_raw * 100.f : hc_raw) + 0.5f);
+        hud::add_notification(hud::NotificationKind::miss,
+            {{"Missed "}, {"player " + std::to_string(shot.target()), true}, {" in the "},
+             {group_name, true}, {" due to "}, {reasons[reason < 6 ? reason : 0], true}, {" ("},
+             {std::to_string(hc) + "% hitchance", true}, {")"}});
     }
     script::dispatch_aim_miss(state.scripts, event, reason);
     push_notice(state, {ShotFeedbackNoticeKind::miss, event, reason, 0, 0, 0});
