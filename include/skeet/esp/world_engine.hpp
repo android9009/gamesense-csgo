@@ -96,10 +96,12 @@ private:
     void* weather_object_ = nullptr; // local C_ParticleSystem (client class 138)
     void* weather_local_ = nullptr;  // local player the rain volume was built for
     std::int32_t weather_type_ = -1;
+    void* weather_client_ = nullptr; // VClient018 instance (class list owner)
     void* weather_cvar_system_ = nullptr;
     void* weather_radius_cvar_ = nullptr;
     void* weather_width_cvar_ = nullptr;
     void* weather_density_cvar_ = nullptr;
+    void* weather_client_object();
     void stop_weather();
     void create_weather_entity();
     void ensure_weather_cvars();

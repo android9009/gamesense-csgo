@@ -4,6 +4,7 @@
 #include "skeet/script/cvar_api.hpp"
 #include "world_engine_detail.hpp"
 #include <windows.h>
+#include <cstring>
 
 #pragma STDC FENV_ACCESS ON
 
@@ -45,19 +46,81 @@ void WorldEntityEngine::stop_weather() {
     weather_type_ = -1;
 }
 
+void* WorldEntityEngine::weather_client_object() {
+    if (weather_client_) return weather_client_;
+    auto* module = GetModuleHandleA("client.dll");
+    if (!module) return nullptr;
+    using Factory = void* (__cdecl*)(const char*, int*);
+    auto factory = reinterpret_cast<Factory>(GetProcAddress(module, "CreateInterface"));
+    if (factory)
+        weather_client_ = factory("VClient018", nullptr);
+    return weather_client_;
+}
+
 void WorldEntityEngine::create_weather_entity() {
-    auto* node = static_cast<ClientClassNode*>(bindings_.client_classes);
-    while (node && node->class_id != kWeatherClassId)
-        node = node->next;
-    if (!node || !node->create_fn) {
-        static bool logged = false;
+    // The remaper walks VClient018 slot 8 (GetAllClasses) for the real
+    // ClientClass list and matches the particle system by class id 138.
+    // Class ids drift between game builds, so match the network name
+    // instead (id kept as a fallback), and never dereference a node
+    // outside client.dll.
+    static bool logged = false;
+    auto log_once = [&](const char* what) {
         if (!logged) {
             logged = true;
-            engine::debug_log_line("esp: cp weather class %d not found", kWeatherClassId);
+            engine::debug_log_line("esp: cp weather %s", what);
         }
+    };
+    auto* client = weather_client_object();
+    if (!client) {
+        log_once("no VClient018 interface");
         return;
     }
-    weather_object_ = reinterpret_cast<CreateClassFn>(node->create_fn)(kWeatherEntIndex, 0);
+    auto* module = GetModuleHandleA("client.dll");
+    if (!module) return;
+    auto* base = reinterpret_cast<std::byte*>(module);
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+    auto* end = base + nt->OptionalHeader.SizeOfImage;
+    auto inside = [&](const void* p) {
+        const auto* b = static_cast<const std::byte*>(p);
+        return b >= base && b < end;
+    };
+    auto name_equals = [&](const char* name, const char* wanted) {
+        if (!inside(name)) return false;
+        for (std::size_t i = 0;; ++i) {
+            if (name + i >= reinterpret_cast<const char*>(end) || i > 128) return false;
+            if (name[i] != wanted[i]) return false;
+            if (name[i] == '\0') return true;
+        }
+    };
+    ClientClassNode* fallback = nullptr;
+    std::int32_t walked = 0;
+    for (auto* node = engine::invoke<ClientClassNode*>(client, 8);
+         node && inside(node) && walked < 4096; node = node->next, ++walked) {
+        if (name_equals(node->network_name, "CParticleSystem")) {
+            if (node->create_fn) {
+                weather_object_ =
+                    reinterpret_cast<CreateClassFn>(node->create_fn)(kWeatherEntIndex, 0);
+                static bool found_logged = false;
+                if (!found_logged) {
+                    found_logged = true;
+                    engine::debug_log_line("esp: cp weather class ok id=%d walked=%d",
+                                           node->class_id, walked);
+                }
+            }
+            return;
+        }
+        if (node->class_id == kWeatherClassId && !fallback)
+            fallback = node;
+    }
+    if (fallback && fallback->create_fn) {
+        weather_object_ = reinterpret_cast<CreateClassFn>(fallback->create_fn)(kWeatherEntIndex, 0);
+        return;
+    }
+    if (!logged) {
+        logged = true;
+        engine::debug_log_line("esp: cp weather CParticleSystem not found walked=%d", walked);
+    }
 }
 
 void WorldEntityEngine::ensure_weather_cvars() {
