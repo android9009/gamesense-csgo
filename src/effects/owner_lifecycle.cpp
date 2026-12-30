@@ -1,6 +1,7 @@
 #include "skeet/effects/owner_lifecycle.hpp"
 #include "skeet/effects/owner_settings.hpp"
 #include "skeet/effects/model_hooks.hpp"
+#include "skeet/hud/bullet_tracers.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include "skeet/engine/native_data_image.hpp"
 #include "skeet/engine/startup_convars.hpp"
@@ -200,9 +201,19 @@ void EFFECT_MEMBER reset_forwarder(void* object) {
 void EFFECT_MEMBER clear_marker(void* object) {
     static_cast<EffectsInstance*>(object)->bindings.lifecycle.clear_shot_marker();
 }
-void EFFECT_FAST hud_entry(void* object, ui::RenderQueue*, void*, std::int32_t*) {
-    static_cast<HudEndpoint*>(static_cast<hud::HudFrameCallback*>(object))
-        ->owner->bindings.command.world.update();
+void EFFECT_FAST hud_entry(void* object, ui::RenderQueue* queue, void*, std::int32_t*) {
+    auto* owner = static_cast<HudEndpoint*>(static_cast<hud::HudFrameCallback*>(object))->owner;
+    auto& world = owner->bindings.command.world;
+    world.update();
+    if (queue && world.settings.bullet_tracers.value) {
+        // Snapshot the live projection cells (same recipe as the visual
+        // runtime) and paint queued eye->impact segments, like the Lua paint.
+        const esp::Projection projection{
+            owner->bindings.data.native_cell<std::array<float, 16>>(0x434798E0),
+            owner->bindings.data.native_cell<float>(0x43479920),
+            owner->bindings.data.native_cell<float>(0x434798DC)};
+        hud::bullet_tracer_state.draw(*queue, projection, world.settings.tracer_color.value);
+    }
 }
 void EFFECT_FAST frame_entry(void* object, std::uint8_t refresh) { //433C8C2A
     if (!refresh)

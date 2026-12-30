@@ -77,12 +77,21 @@ struct WorldConvarOverride {
     void set(std::uint32_t value); // 0x433CEF55
     void restore(); // 0x433AB872
 };
+// fix53: one Aesthetic fps-optimize ConVar. Group indexes follow the order
+// of the fix53 remove_* booleans in EffectsSettings.
+struct RemovalConVarEntry {
+    const char* name = nullptr;
+    std::int32_t value = 0;
+    std::uint8_t group = 0;
+    WorldConvarOverride override;
+};
 
 class WorldRuntime {
 public:
     WorldRuntime(esp::EffectsSettings& settings, WorldInterfaces& interfaces, WorldNetvars offsets,
                  const std::uint8_t& suspended)
         : settings(settings), interfaces(interfaces), offsets(offsets), suspended(suspended) {}
+    ~WorldRuntime(); // restores any active fix53 removal ConVars
     esp::EffectsSettings& settings;
     WorldInterfaces& interfaces;
     WorldNetvars offsets;
@@ -103,10 +112,35 @@ public:
     std::array<WorldConvarOverride, 4> sky; // +0x700/+0x70C/+0x718/+0x724
     std::uint32_t previous_sky_rgb = 0;
     bool previous_sky_enabled = false;
+    std::array<RemovalConVarEntry, 22> removal_convars{{
+        {"violence_hblood", 0, 0, {}},
+        {"mat_disable_bloom", 1, 1, {}},
+        {"r_drawdecals", 0, 2, {}},
+        {"r_shadows", 0, 3, {}},
+        {"cl_csm_static_prop_shadows", 0, 3, {}},
+        {"cl_csm_shadows", 0, 3, {}},
+        {"cl_csm_world_shadows", 0, 3, {}},
+        {"cl_foot_contact_shadows", 0, 3, {}},
+        {"cl_csm_viewmodel_shadows", 0, 3, {}},
+        {"cl_csm_rope_shadows", 0, 3, {}},
+        {"cl_csm_sprite_shadows", 0, 3, {}},
+        {"cl_csm_translucent_shadows", 0, 3, {}},
+        {"cl_csm_entity_shadows", 0, 3, {}},
+        {"cl_csm_world_shadows_in_viewmodelcascad", 0, 3, {}},
+        {"r_drawsprites", 0, 4, {}},
+        {"r_drawparticles", 0, 5, {}},
+        {"r_drawropes", 0, 6, {}},
+        {"mat_disable_fancy_blending", 1, 7, {}},
+        {"func_break_max_pieces", 0, 8, {}},
+        {"props_break_max_pieces", 0, 8, {}},
+        {"muzzleflash_light", 0, 9, {}},
+        {"r_drawtracers_firstperson", 0, 9, {}},
+    }};
 
     void update(); // complete 0x433B9D00
     void
     begin_render(); // world-effect range 0x433FCE36..0x433FCFC1; camera belongs to CameraRuntime
+    void apply_removal_convars(); // fix53: Aesthetic cvar-backed removal groups
     void begin_render_for_player(void* local); //same effect block after the caller's local lookup
     void end_render(); // the five original 0x433AB872 restores
     void smoke_before_render(); // complete 0x433C08F4

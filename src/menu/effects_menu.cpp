@@ -14,6 +14,11 @@ constexpr Requirement effects_settings[] = {
     {0x264E3E21, ConfigType::boolean}, {0x4CBB0E86, ConfigType::boolean},
     {0xB589F662, ConfigType::boolean}, {0x3A5285A6, ConfigType::boolean},
     {0xD54A1CBD, ConfigType::boolean}, {0xC82CBD3B, ConfigType::boolean},
+    {0x72F77B20, ConfigType::boolean}, {0x72F77B21, ConfigType::boolean},
+    {0x72F77B22, ConfigType::boolean}, {0x72F77B23, ConfigType::boolean},
+    {0x72F77B24, ConfigType::boolean}, {0x72F77B25, ConfigType::boolean},
+    {0x72F77B26, ConfigType::boolean}, {0x72F77B27, ConfigType::boolean},
+    {0x72F77B28, ConfigType::boolean}, {0x72F77B29, ConfigType::boolean},
     {0x2A0B0DF3, ConfigType::color},   {0x635F47DE, ConfigType::color},
     {0xF9200DEF, ConfigType::color},   {0x70BA27E0, ConfigType::integer},
     {0x9B4090D9, ConfigType::integer}, {0x8BED781E, ConfigType::integer},
@@ -48,6 +53,16 @@ EffectsMenu::EffectsMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentities&
     checkbox(0x623BD4F2, u"Remove smoke grenades");
     checkbox(0x3359E29C, u"Remove fog");
     checkbox(0xFBD4768D, u"Remove skybox");
+    checkbox(0x72F77B20, u"Remove blood");
+    checkbox(0x72F77B21, u"Remove bloom");
+    checkbox(0x72F77B22, u"Remove decals");
+    checkbox(0x72F77B23, u"Remove shadows");
+    checkbox(0x72F77B24, u"Remove sprites");
+    checkbox(0x72F77B25, u"Remove particles");
+    checkbox(0x72F77B26, u"Remove ropes");
+    checkbox(0x72F77B27, u"Remove dynamic lights");
+    checkbox(0x72F77B28, u"Remove map details");
+    checkbox(0x72F77B29, u"Remove weapon effects");
     auto& recoil = add<ComboBox>(category_, 0x70BA27E0, u"Visual recoil adjustment",
                                  value<IntegerConfig>(settings, 0x70BA27E0), false, identities);
     recoil.set_options({{u"Off", 0}, {u"Remove shake", 1}, {u"Remove all", 2}});

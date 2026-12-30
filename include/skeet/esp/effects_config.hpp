@@ -7,6 +7,11 @@ struct EffectsSettings {
     BooleanConfig remove_flash{{{nullptr, nullptr, 0x461D3721u}, 1, ConfigType::boolean, 0},
                                0}; //43468FF4
     BooleanConfig remove_smoke, remove_fog, remove_sky;
+    // fix53 (Aesthetic fps-optimize groups): engine-ConVar-backed removals,
+    // applied/restored by WorldRuntime::apply_removal_convars.
+    BooleanConfig remove_blood, remove_bloom, remove_decals, remove_shadows,
+        remove_sprites, remove_particles, remove_ropes, remove_dynamic_lights,
+        remove_map_details, remove_weapon_effects;
     IntegerConfig visual_recoil{{{nullptr, nullptr, 0x70BA27E0u}, 4, ConfigType::integer, 0}, 0};
     IntegerConfig wall_transparency, prop_transparency, brightness;
     ColorConfig night_color;

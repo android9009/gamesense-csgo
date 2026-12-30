@@ -1,4 +1,5 @@
 #include "skeet/esp/frame_events.hpp"
+#include "skeet/hud/bullet_tracers.hpp"
 #include <cstring>
 
 namespace skeet::esp {
@@ -83,6 +84,7 @@ void EspFrameEvents::reset_plant(events::GameEventReader& event) {
 }
 void EspFrameEvents::round_start(events::GameEventReader& event) {
     owner_.pickups.count = 0;
+    hud::bullet_tracer_state.clear();
     reset_plant(event);
 }
 void EspFrameEvents::pickup(void* self, events::GameEventReader& event,

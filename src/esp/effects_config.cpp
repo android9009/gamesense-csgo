@@ -8,6 +8,16 @@ void initialize_effects_settings(ConfigRegistries& registries, EffectsSettings& 
     initialize_boolean_config(r, s.remove_smoke, 0x623BD4F2u); // owner 0x43480354
     initialize_boolean_config(r, s.remove_fog, 0x3359E29Cu);
     initialize_boolean_config(r, s.remove_sky, 0xFBD4768Du);
+    initialize_boolean_config(r, s.remove_blood, 0x72F77B20u);
+    initialize_boolean_config(r, s.remove_bloom, 0x72F77B21u);
+    initialize_boolean_config(r, s.remove_decals, 0x72F77B22u);
+    initialize_boolean_config(r, s.remove_shadows, 0x72F77B23u);
+    initialize_boolean_config(r, s.remove_sprites, 0x72F77B24u);
+    initialize_boolean_config(r, s.remove_particles, 0x72F77B25u);
+    initialize_boolean_config(r, s.remove_ropes, 0x72F77B26u);
+    initialize_boolean_config(r, s.remove_dynamic_lights, 0x72F77B27u);
+    initialize_boolean_config(r, s.remove_map_details, 0x72F77B28u);
+    initialize_boolean_config(r, s.remove_weapon_effects, 0x72F77B29u);
     initialize_integer_config(r, s.visual_recoil, 0x70BA27E0u, 0); // static 0x4346744C
     initialize_integer_config(r, s.wall_transparency, 0x9B4090D9u, 100);
     initialize_integer_config(r, s.prop_transparency, 0x8BED781Eu, 100);

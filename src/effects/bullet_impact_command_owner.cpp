@@ -1,6 +1,7 @@
 #include "skeet/effects/bullet_impact_command_owner.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include "skeet/esp/entity_overlay.hpp"
+#include "skeet/hud/bullet_tracers.hpp"
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -65,7 +66,9 @@ void process_bullet_impacts(EffectsCommandOwner& owner, const client::CommandFra
                             void* player, const client::Command& command) {
     auto& settings = owner.world.settings;
     const auto& bindings = owner.bindings;
-    if (!settings.bullet_impacts.value || owner.world.suspended)
+    const bool impacts_on = settings.bullet_impacts.value != 0;
+    const bool tracers_on = settings.bullet_tracers.value != 0;
+    if ((!impacts_on && !tracers_on) || owner.world.suspended)
         return;
     auto* weapon = reinterpret_cast<void*>(std::uintptr_t(frame.weapon_address));
     if (!weapon || !frame.weapon_data_address || game_rule_override(bindings))
@@ -118,10 +121,15 @@ void process_bullet_impacts(EffectsCommandOwner& owner, const client::CommandFra
                                  BallisticEntity(reinterpret_cast<std::uintptr_t>(player)),
                                  frame.origin_dc, direction, filter, query);
     for (std::int32_t i = 0; i < std::bit_cast<std::int32_t>(query.point_count); ++i) {
+        const auto& point = query.points[std::size_t(i)];
+        if (tracers_on)
+            hud::bullet_tracer_state.record(frame.origin_dc, {point[0], point[1], point[2]});
+        if (!impacts_on)
+            continue;
         const RageVector minimum{-1.0f, -1.0f, -1.0f}, maximum{1.0f, 1.0f, 1.0f}, rotation{};
         const auto duration =
             _mm_cvtss_f32(_mm_cvtepi32_ps(_mm_cvtsi32_si128(settings.impact_duration.value)));
-        engine::invoke<void>(bindings.debug_overlay, 1, &query.points[std::size_t(i)], &minimum,
+        engine::invoke<void>(bindings.debug_overlay, 1, &point, &minimum,
                              &maximum, &rotation, std::int32_t(255), std::int32_t(0),
                              std::int32_t(0), std::int32_t(127), duration);
     }

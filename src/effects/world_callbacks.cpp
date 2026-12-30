@@ -83,6 +83,7 @@ void WorldCallbacks::begin() {
             exchange(bindings.second_hook, bindings.second_hook.original_table);
     }
     exchange(bindings.first_hook, bindings.first_hook.replacement_table);
+    world.apply_removal_convars();
     if (world.suspended)
         return;
     const auto index = engine::invoke<std::int32_t>(world.interfaces.engine, 12);

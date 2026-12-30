@@ -756,6 +756,7 @@ target_sources(skeet_core PRIVATE
   src/esp/user_message_handlers.cpp
   src/script/say_text_message.cpp
   src/hud/simple_owners.cpp
+  src/hud/bullet_tracers.cpp
   src/config_storage/registry_binding.cpp
   src/events/event_name_storage.cpp
   src/esp/flag_table_initializer.cpp

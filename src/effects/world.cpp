@@ -1,3 +1,6 @@
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
 #include "skeet/effects/world.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include "skeet/engine/debug_log.hpp"
@@ -31,6 +34,21 @@ void* convar_parent(void* variable) {
             return variable;
         variable = parent;
     }
+}
+// ICvar lookup for the fix53 removal groups; same CreateInterface route the
+// menu viewmodel ConVar override uses. Cached only once resolved.
+void* removal_cvar_interface() {
+    static void* cached = nullptr;
+    if (!cached) {
+        auto* module = GetModuleHandleA("vstdlib.dll");
+        if (module) {
+            using Factory = void*(__cdecl*)(const char*, int*);
+            auto* factory = reinterpret_cast<Factory>(GetProcAddress(module, "CreateInterface"));
+            if (factory)
+                cached = factory("VEngineCvar007", nullptr);
+        }
+    }
+    return cached;
 }
 const esp::EffectsSettings* flash_settings = nullptr;
 int sky_tinted_materials = 0;
@@ -278,6 +296,44 @@ void WorldConvarOverride::restore() {
     write(parent, 0x30, encoded);
     write(parent, 0x40, encoded);
     active = false;
+}
+WorldRuntime::~WorldRuntime() {
+    for (auto& entry : removal_convars)
+        entry.override.restore();
+}
+void WorldRuntime::apply_removal_convars() {
+    const bool enabled[10]{settings.remove_blood.value != 0, settings.remove_bloom.value != 0,
+                           settings.remove_decals.value != 0, settings.remove_shadows.value != 0,
+                           settings.remove_sprites.value != 0,
+                           settings.remove_particles.value != 0,
+                           settings.remove_ropes.value != 0,
+                           settings.remove_dynamic_lights.value != 0,
+                           settings.remove_map_details.value != 0,
+                           settings.remove_weapon_effects.value != 0};
+    void* cvar_interface = nullptr;
+    bool cvar_fetched = false;
+    for (auto& entry : removal_convars) {
+        auto& override = entry.override;
+        if (enabled[entry.group]) {
+            if (override.active)
+                continue;
+            if (!override.variable) {
+                if (!cvar_fetched) {
+                    cvar_fetched = true;
+                    cvar_interface = removal_cvar_interface();
+                }
+                if (!cvar_interface)
+                    continue;
+                void* variable = invoke<void*>(cvar_interface, 15, entry.name);
+                if (!variable || invoke<bool>(variable, 1))
+                    continue;
+                override.variable = variable;
+            }
+            override.set(static_cast<std::uint32_t>(entry.value));
+        } else if (override.active) {
+            override.restore();
+        }
+    }
 }
 void WorldRuntime::begin_render() {
     if (suspended)
