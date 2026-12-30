@@ -178,15 +178,23 @@ std::time_t FetchSkeetLastUpdateTime() {
     const std::string_view body = text.body;
     // The commits list is newest first; its first "date" is the commit time
     // of the latest build push (author and committer stamps agree here).
-    const std::size_t key = body.find("\"date\"");
-    if (key == std::string_view::npos) return 0;
-    const std::size_t colon = body.find(':', key + 6);
-    if (colon == std::string_view::npos) return 0;
-    const std::size_t open = body.find('"', colon + 1);
-    if (open == std::string_view::npos) return 0;
-    const std::size_t close = body.find('"', open + 1);
-    if (close == std::string_view::npos) return 0;
-    return ParseIso8601Utc(body.substr(open + 1, close - open - 1));
+    // Keep scanning if a stamp ever fails to parse instead of giving up.
+    std::size_t search_from = 0;
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        const std::size_t key = body.find("\"date\"", search_from);
+        if (key == std::string_view::npos) return 0;
+        search_from = key + 6;
+        const std::size_t colon = body.find(':', search_from);
+        if (colon == std::string_view::npos) return 0;
+        const std::size_t open = body.find('"', colon + 1);
+        if (open == std::string_view::npos) return 0;
+        const std::size_t close = body.find('"', open + 1);
+        if (close == std::string_view::npos) return 0;
+        search_from = close + 1;
+        if (const std::time_t when = ParseIso8601Utc(body.substr(open + 1, close - open - 1)))
+            return when;
+    }
+    return 0;
 }
 
 void SaveSkeetLastUpdateFile(const std::filesystem::path& path, std::time_t when) {
@@ -212,14 +220,26 @@ void StartSkeetUpdateProbe(std::filesystem::path lastUpdateFile) {
     if (!state.busy.compare_exchange_strong(expected, true)) return;
     if (state.worker.joinable()) state.worker.join();
 
-    state.worker = std::thread([&state, lastUpdateFile = std::move(lastUpdateFile)] {
-        const std::time_t when = FetchSkeetLastUpdateTime();
-        if (when != 0) SaveSkeetLastUpdateFile(lastUpdateFile, when);
-        {
-            std::lock_guard<std::mutex> lock(state.mutex);
-            state.when = when;
-            state.ready = when != 0;
+    // Seed from the cached probe result so "Updated" is right immediately,
+    // even before (or without) a successful commits fetch.
+    {
+        std::lock_guard<std::mutex> lock(state.mutex);
+        const std::time_t cached = ReadSkeetLastUpdateFile(lastUpdateFile);
+        if (cached != 0) {
+            state.when = cached;
+            state.ready = true;
         }
+    }
+
+    state.worker = std::thread([&state, lastUpdateFile = std::move(lastUpdateFile)] {
+        const std::time_t fetched = FetchSkeetLastUpdateTime();
+        if (fetched != 0) {
+            SaveSkeetLastUpdateFile(lastUpdateFile, fetched);
+            std::lock_guard<std::mutex> lock(state.mutex);
+            state.when = fetched;
+            state.ready = true;
+        }
+        // On failure keep the seeded cache instead of blanking the field.
         state.busy.store(false, std::memory_order_release);
     });
 }

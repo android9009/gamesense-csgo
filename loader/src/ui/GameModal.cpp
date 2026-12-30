@@ -741,6 +741,20 @@ void FillDisplayedBranch(UiState& ui, const data::CheatInfo& info, time_t now) {
                 block.lines.push_back(line);
             ui.modal.displayedChangelogBlocks.push_back(std::move(block));
         }
+        // The update log shows only the four most recent lines.
+        constexpr std::size_t kMaxChangelogLines = 4;
+        std::size_t total_lines = 0;
+        for (const auto& block : ui.modal.displayedChangelogBlocks)
+            total_lines += block.lines.size();
+        while (total_lines > kMaxChangelogLines && !ui.modal.displayedChangelogBlocks.empty()) {
+            auto& first = ui.modal.displayedChangelogBlocks.front();
+            if (!first.lines.empty()) {
+                first.lines.erase(first.lines.begin());
+                --total_lines;
+            }
+            if (first.lines.empty())
+                ui.modal.displayedChangelogBlocks.erase(ui.modal.displayedChangelogBlocks.begin());
+        }
     }
 }
 
@@ -766,6 +780,11 @@ void DrawGameModal(Theme& theme, UiState& ui, const UiGpuResources& gpu, data::C
         ui.disableDrag = false;
         return;
     }
+
+    // Keep the displayed fields live: the update probe may land after the
+    // modal was opened, and the "N ago" strings go stale within a minute.
+    if (!ui.modal.contentFadingOut)
+        FillDisplayedBranch(ui, *info, nowUnix);
 
     const bool active = info->IsActive(nowUnix);
     if (!active && !ui.modal.closing) {
