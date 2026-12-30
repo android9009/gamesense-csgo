@@ -63,5 +63,18 @@ void initialize_model_effects_owner_settings(ConfigRegistries& registries, esp::
     initialize_boolean_config(r, e.remove_sky, 0xFBD4768Du);
     initialize_boolean_config(r, e.sky_color_enabled, 0xB35CADD4u);
     initialize_color_config(r, e.sky_color, 0xE8455D2Au, 0xFFFFFFFFu);
+    // fix53+56: live registration site for the Aesthetic removal groups.
+    // (effects_config.cpp's initialize_effects_settings has no callers; the
+    // menu descriptor check runs against this registry.)
+    initialize_boolean_config(r, e.remove_blood, 0x72F77B20u);
+    initialize_boolean_config(r, e.remove_bloom, 0x72F77B21u);
+    initialize_boolean_config(r, e.remove_decals, 0x72F77B22u);
+    initialize_boolean_config(r, e.remove_shadows, 0x72F77B23u);
+    initialize_boolean_config(r, e.remove_sprites, 0x72F77B24u);
+    initialize_boolean_config(r, e.remove_particles, 0x72F77B25u);
+    initialize_boolean_config(r, e.remove_ropes, 0x72F77B26u);
+    initialize_boolean_config(r, e.remove_dynamic_lights, 0x72F77B27u);
+    initialize_boolean_config(r, e.remove_map_details, 0x72F77B28u);
+    initialize_boolean_config(r, e.remove_weapon_effects, 0x72F77B29u);
 }
 } // namespace skeet::effects
