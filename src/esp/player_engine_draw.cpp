@@ -5,7 +5,9 @@
 #include "skeet/font_metrics.hpp"
 #include "skeet/script/flags.hpp"
 #include "detail.hpp"
+#include <array>
 #include <cstring>
+#include <string>
 #include <stdexcept>
 
 namespace skeet::esp {
@@ -255,8 +257,41 @@ void draw_live_prepared_player(ui::RenderQueue& queue, const PlayerEspConfig& co
             const auto small = ui::font_height(*queue.fonts, 4),
                        normal = ui::font_height(*queue.fonts, 0);
             if (config.name.value) {
+                // player_info is an engine call per player per rebuild and
+                // names rarely change; cache per entity for a second.
+                struct NameEntry {
+                    const RuntimePlayer* player = nullptr;
+                    float expires = 0.0f;
+                    std::string name;
+                    bool valid = false;
+                };
+                static thread_local std::array<NameEntry, 64> name_cache{};
                 std::string_view name;
-                if (source.player_info(prepared.entity_index, name)) {
+                bool have_name = false;
+                const auto index = prepared.entity_index;
+                if (index > 0 && index < static_cast<std::int32_t>(name_cache.size())) {
+                    auto& entry = name_cache[std::size_t(index)];
+                    const auto now = source.time();
+                    if (entry.valid && entry.player == prepared.player && now < entry.expires) {
+                        name = entry.name;
+                        have_name = true;
+                    } else {
+                        std::string_view queried;
+                        if (source.player_info(index, queried)) {
+                            entry.player = prepared.player;
+                            entry.name.assign(queried);
+                            entry.expires = now + 1.0f;
+                            entry.valid = true;
+                            name = entry.name;
+                            have_name = true;
+                        } else {
+                            entry.valid = false;
+                        }
+                    }
+                } else {
+                    have_name = source.player_info(index, name);
+                }
+                if (have_name) {
                     const auto& wide = player_name(name);
                     if (!wide.empty())
                         draw_name(queue, box, wide, config.name_color.value, normal);

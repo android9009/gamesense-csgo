@@ -1,6 +1,11 @@
 #include "skeet/text_metrics.hpp"
 #include <bit>
+#include <cstdint>
+#include <cstring>
 #include <stdexcept>
+#include <string>
+#include <unordered_map>
+#include <utility>
 
 namespace skeet::ui {
 namespace {
@@ -10,6 +15,31 @@ std::int32_t add(std::int32_t a, std::int32_t b) noexcept {
 }
 Point measure_text(RenderQueue& queue, std::u16string_view content,
                    std::uint32_t flags) { // 0x4341825C / 0x4332B578 / 0x4338AA26
+    // Memoize measurements: menu layout, weapon labels and scripts re-measure
+    // the same strings every frame. Keyed by font backend, scale, flags and
+    // content; glyph advances are immutable once prepared, and an entry is
+    // only stored after a miss ran prepare_glyphs() below.
+    static thread_local std::unordered_map<std::string, Point> measure_cache;
+    std::string measure_key;
+    const bool use_cache = queue.fonts != nullptr;
+    if (use_cache) {
+        measure_key.resize(sizeof(std::uintptr_t) + sizeof(std::uint32_t) * 2 +
+                           content.size() * sizeof(char16_t));
+        auto* out = reinterpret_cast<char*>(measure_key.data());
+        const auto backend_key = reinterpret_cast<std::uintptr_t>(queue.fonts);
+        const auto scale_key = std::bit_cast<std::uint32_t>(queue.fonts->scale);
+        std::memcpy(out, &backend_key, sizeof(backend_key));
+        out += sizeof(backend_key);
+        std::memcpy(out, &scale_key, sizeof(scale_key));
+        out += sizeof(scale_key);
+        std::memcpy(out, &flags, sizeof(flags));
+        out += sizeof(flags);
+        if (!content.empty())
+            std::memcpy(out, content.data(), content.size() * sizeof(char16_t));
+        const auto found = measure_cache.find(measure_key);
+        if (found != measure_cache.end())
+            return found->second;
+    }
     prepare_glyphs(queue.fonts, content, flags);
     if (!queue.fonts)
         throw std::logic_error("Text measurement requires a font backend");
@@ -46,6 +76,11 @@ Point measure_text(RenderQueue& queue, std::u16string_view content,
                 }
             }
         }
+    }
+    if (use_cache) {
+        if (measure_cache.size() >= 2048)
+            measure_cache.clear();
+        measure_cache.emplace(std::move(measure_key), size);
     }
     return size;
 }
