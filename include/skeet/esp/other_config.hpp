@@ -11,10 +11,11 @@ struct ColoredWorldItem {
 // Renderable identities published by the world-entity scan. Only identities
 // are shared: model rendering never dereferences a cached entity pointer.
 struct WorldItemModelCache {
-    std::array<std::atomic<std::uintptr_t>, 64> hostages{}, bombs{};
+    std::array<std::atomic<std::uintptr_t>, 64> hostages{}, bombs{}, grenades{};
     void clear() noexcept {
         for (auto& item : hostages) item.store(0, std::memory_order_relaxed);
         for (auto& item : bombs) item.store(0, std::memory_order_relaxed);
+        for (auto& item : grenades) item.store(0, std::memory_order_relaxed);
     }
     void add(bool bomb, std::uintptr_t renderable) noexcept {
         if (!renderable) return;
@@ -28,6 +29,20 @@ struct WorldItemModelCache {
     bool contains(bool bomb, std::uintptr_t renderable) const noexcept {
         if (!renderable) return false;
         for (const auto& item : bomb ? bombs : hostages)
+            if (item.load(std::memory_order_relaxed) == renderable) return true;
+        return false;
+    }
+    void add_grenade(std::uintptr_t renderable) noexcept {
+        if (!renderable) return;
+        for (auto& item : grenades) {
+            std::uintptr_t empty = 0;
+            if (item.compare_exchange_strong(empty, renderable, std::memory_order_relaxed)) return;
+            if (empty == renderable) return;
+        }
+    }
+    bool contains_grenade(std::uintptr_t renderable) const noexcept {
+        if (!renderable) return false;
+        for (const auto& item : grenades)
             if (item.load(std::memory_order_relaxed) == renderable) return true;
         return false;
     }
@@ -49,6 +64,8 @@ struct WorldEspConfig {
     BooleanConfig hostage_box, hostage_text, hostage_distance;
     ColorConfig hostage_box_color, hostage_text_color, hostage_distance_color;
     BooleanConfig watermark; // independent, saved HUD window option
+    BooleanConfig weather;
+    IntegerConfig weather_type; // 0 = rain, 1 = snow
 };
 constexpr bool is_dropped_grenade(std::uint16_t id) noexcept { return id >= 43 && id <= 48; }
 inline std::uint32_t dropped_grenade_options(const WorldEspConfig& c) noexcept {

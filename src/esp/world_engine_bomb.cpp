@@ -68,8 +68,8 @@ void WorldEntityEngine::planted_bomb(ui::RenderQueue& queue, EspFrameOwner& owne
     const auto& offsets = bindings_.offsets;
     // Box, text and distance are independent of the countdown and of the
     // arming byte: a freshly planted C4 must remain visible while it is still
-    // being armed. The timer and damage indicators below are the only parts
-    // that need a live countdown.
+    // being armed. The countdown text at the bomb and the damage indicator
+    // below are the only parts that need a live countdown.
     if (frame.world_config.bomb_box.value) bomb_box(queue, frame, entity);
     if (frame.world_config.bomb_text.value || frame.world_config.bomb_distance.value) {
         const auto* origin = engine::invoke<const Vector3*>(entity, 10);
@@ -126,8 +126,22 @@ void WorldEntityEngine::planted_bomb(ui::RenderQueue& queue, EspFrameOwner& owne
         char label[48]{};
         const auto length =
             std::snprintf(label, sizeof label, "%c - %.1fs", site, double(remaining));
-        if (length > 0)
-            indicator({label, std::size_t(length)}, frame.world_config.bomb_timer_color.value, bindings_.bomb_label_texture);
+        if (length > 0) {
+            // Remaining time belongs to the bomb's own ESP (under its text),
+            // not the left indicator stack: that stack is owned by the
+            // Indicators feature, and the defuse/damage entries there stay.
+            const auto* origin = engine::invoke<const Vector3*>(entity, 10);
+            Point screen;
+            if (origin && project_point(frame.draw.projection, *origin, screen)) {
+                std::u16string text;
+                for (std::size_t i = 0; i < std::size_t(length); ++i)
+                    text.push_back(char16_t(label[i]));
+                const auto offset = (frame.world_config.bomb_text.value ? 10 : 0) +
+                                    (frame.world_config.bomb_distance.value ? 10 : 0) + 2;
+                queue.text(screen.x, detail::add(screen.y, offset),
+                           frame.world_config.bomb_timer_color.value, 0x14, 0, text);
+            }
+        }
     }
     if (!(remaining > -1.0f))
         return;

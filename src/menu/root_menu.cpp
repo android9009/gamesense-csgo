@@ -421,6 +421,7 @@ struct RootVisualsTab final : Tab {
     std::int32_t weather_type = 0;
     std::vector<std::unique_ptr<Widget>> world_preview_controls;
     ComboBox* weather_choice = nullptr;
+    BooleanConfig* weather_enable_config = nullptr;
     std::vector<std::unique_ptr<EffectMaterialControls>> effect_materials;
     std::vector<std::unique_ptr<CheckboxColorPair>> color_pairs;
     RootVisualsTab(MenuWindow& window, RootMenuBindings& b, Point& next)
@@ -468,18 +469,20 @@ struct RootVisualsTab final : Tab {
         night_color->parent = &models.category();
         models.category().elements.insert(models.category().elements.begin(), night_color);
         models.category().elements.insert(models.category().elements.begin(), night_mode.get());
+        weather_enable_config = &static_cast<BooleanConfig&>(menu_detail::descriptor(b.configuration, 0x72F7760Fu));
         auto weather = std::make_unique<Checkbox>(&models.category(), u"Weather",
-                                                   &world_preview_values[2], b.identities);
-        weather->script_skip = true;
+                                                   menu_detail::value<BooleanConfig>(b.configuration, 0x72F7760Fu), b.identities);
         weather->callbacks.push_back({this, [](void* context, Widget&) {
             auto& self = *static_cast<RootVisualsTab*>(context);
-            self.weather_choice->set_visible(self.selector.selected == 4 && self.world_preview_values[2]);
+            self.weather_choice->set_visible(self.selector.selected == 4 && self.weather_enable_config &&
+                                             self.weather_enable_config->value);
         }});
         models.category().elements.insert(models.category().elements.begin() + 2, weather.get());
         world_preview_controls.push_back(std::move(weather));
-        auto choice = std::make_unique<ComboBox>(&models.category(), u"", &weather_type, false, b.identities);
+        auto choice = std::make_unique<ComboBox>(&models.category(), u"",
+                                                 menu_detail::value<IntegerConfig>(b.configuration, 0x72F77610u),
+                                                 false, b.identities);
         choice->set_options({{u"Rain", 0}, {u"Snow", 1}});
-        choice->script_skip = true;
         weather_choice = choice.get();
         models.category().elements.insert(models.category().elements.begin() + 3, choice.get());
         world_preview_controls.push_back(std::move(choice));
@@ -739,7 +742,7 @@ struct RootVisualsTab final : Tab {
         night_color->set_visible(world && night_mode->state);
         post_processing_enabled->set_visible(world);
         for (auto& control : world_preview_controls)
-            control->set_visible(world && (control.get() != weather_choice || world_preview_values[2]));
+            control->set_visible(world && (control.get() != weather_choice || (weather_enable_config && weather_enable_config->value)));
         removals->sync();
         for (auto& material : effect_materials) material->sync();
         for (auto& pair : color_pairs) pair->sync();

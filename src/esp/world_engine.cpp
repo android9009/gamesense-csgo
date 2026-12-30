@@ -115,6 +115,8 @@ void WorldEntityEngine::collect_dropped(WorldEntityScan& scan, WorldEntityScan& 
         definition = 55;
     }
     const bool grenade = is_dropped_grenade(definition);
+    if (grenade)
+        config.item_models.add_grenade(reinterpret_cast<std::uintptr_t>(entity) + 4u);
     if (grenade ? !grenade_enabled : !options)
         return;
     Point screen;

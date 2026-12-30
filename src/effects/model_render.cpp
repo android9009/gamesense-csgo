@@ -515,10 +515,11 @@ bool ModelRenderRuntime::draw_weapon(void* studio, const ModelDrawArguments& arg
         (category == RenderedModel::world_weapon_model && (grenade || bomb))) {
         if (!entity || !b.weapon_definition) return false;
         if (world_items) {
-            const bool enabled = grenade ? world_items->grenade_dropped_enable.value :
-                                 bomb ? world_items->bomb.enabled.value : world_items->dropped_weapon_enable.value;
+            // Model chams follow their own toggles (below) plus the item
+            // hotkey; the world-ESP enable belongs to the ESP feature and
+            // must not silently disable the chams.
             const auto& key = grenade ? world_items->grenade_key : bomb ? world_items->bomb_key : world_items->dropped_weapon_key;
-            if (!enabled || !hotkey_active(key.value.binding, item_keys)) return false;
+            if (!hotkey_active(key.value.binding, item_keys)) return false;
         }
         const auto& visible = grenade ? settings.grenade_visible : bomb ? settings.bomb_visible : settings.weapons;
         const auto& behind = grenade ? settings.grenade_behind_wall : bomb ? settings.bomb_behind_wall : settings.weapon_behind_wall;
@@ -765,54 +766,110 @@ void ModelRenderRuntime::apply_gated_player(void* studio, const ModelDrawState& 
     }
     apply_player_passes(studio, saved, args, pass, frame.wall_transparency);
 }
+namespace {
+// Same model-name extraction classify() uses locally, factored out for
+// the world-item name fallback in draw_model.
+const char* world_model_name(const void* info) noexcept {
+    const auto* model = read<const std::byte*>(info, 0);
+    if (!model)
+        return nullptr;
+    const auto relative = read<std::int32_t>(model, 0x190);
+    if (relative) {
+        const auto second = read<std::int32_t>(model + relative, 0x14);
+        if (second)
+            return reinterpret_cast<const char*>(model + relative + second);
+    }
+    return reinterpret_cast<const char*>(model + 0xC);
+}
+} // namespace
+
 void ModelRenderRuntime::draw_model(void* studio, const ModelDrawArguments& args,
                                     const ModelDrawFrame& frame) {
     const auto saved = save_state(studio);
     if (!frame.suppress_effects && read<std::int32_t>(studio, 0x260) != 2 &&
         !(args.flags & 0x204)) {
-        if (world_items) {
-            const auto renderable = reinterpret_cast<std::uintptr_t>(read<void*>(args.info, 0x18));
-            const bool hostage = world_items->item_models.contains(false, renderable);
-            const bool bomb = !hostage && world_items->item_models.contains(true, renderable);
-            if (hostage || bomb) {
-                const bool enabled = hostage ? world_items->hostages.enabled.value : world_items->bomb.enabled.value;
-                const auto& key = hostage ? world_items->hostage_key : world_items->bomb_key;
-                const auto& visible = hostage ? settings.hostage_visible : settings.bomb_visible;
-                const auto& behind = hostage ? settings.hostage_behind_wall : settings.bomb_behind_wall;
-                if (enabled && hotkey_active(key.value.binding, item_keys) &&
-                    (visible.enabled.value || behind.enabled.value)) {
-                    const auto visible_index = hostage ? 16u : 14u;
-                    const auto behind_index = hostage ? 17u : 15u;
-                    if (behind.enabled.value) {
-                        if (auto* material = prepare_material(&materials[behind_index])) {
-                            invoke<void>(material, 29, std::int32_t(0x8000), true);
-                            invoke<void>(material, 29, std::int32_t(0x4000), true);
-                            override_material(studio, material);
-                            modulate(studio, behind.primary_color.value);
-                            limit_alpha(studio, behind.primary_color.value);
-                            original_draw(studio, args);
-                            override_material(studio, nullptr);
-                            invoke<void>(material, 29, std::int32_t(0x8000), false);
-                            invoke<void>(material, 29, std::int32_t(0x4000), false);
-                            restore_state(studio, saved);
-                        }
-                    }
-                    if (visible.enabled.value) {
-                        if (auto* material = prepare_material(&materials[visible_index]))
-                            override_material(studio, material);
-                        modulate(studio, visible.primary_color.value);
-                        limit_alpha(studio, visible.primary_color.value);
-                    }
+        // World-item chams (grenades, planted/dropped C4, hostages). Kinds
+        // come from the ESP scan's renderable cache first; the model-name
+        // fallback below covers anything the scan did not register. Kind
+        // indices match the material table built in the constructor:
+        // 0 = grenade (12/13), 1 = bomb (14/15), 2 = hostage (16/17).
+        // Chams follow their own toggles plus the item hotkey only; the
+        // world-ESP enable is a separate feature.
+        auto apply_world_item = [&](int kind) -> bool {
+            const auto& visible = kind == 0 ? settings.grenade_visible
+                                : kind == 1 ? settings.bomb_visible
+                                            : settings.hostage_visible;
+            const auto& behind = kind == 0 ? settings.grenade_behind_wall
+                               : kind == 1 ? settings.bomb_behind_wall
+                                           : settings.hostage_behind_wall;
+            const auto& key = kind == 0 ? world_items->grenade_key
+                            : kind == 1 ? world_items->bomb_key
+                                        : world_items->hostage_key;
+            if (!hotkey_active(key.value.binding, item_keys))
+                return false;
+            if (!visible.enabled.value && !behind.enabled.value)
+                return false;
+            const auto visible_index = kind == 0 ? 12u : kind == 1 ? 14u : 16u;
+            const auto behind_index = kind == 0 ? 13u : kind == 1 ? 15u : 17u;
+            if (behind.enabled.value) {
+                if (auto* material = prepare_material(&materials[behind_index])) {
+                    invoke<void>(material, 29, std::int32_t(0x8000), true);
+                    invoke<void>(material, 29, std::int32_t(0x4000), true);
+                    override_material(studio, material);
+                    modulate(studio, behind.primary_color.value);
+                    limit_alpha(studio, behind.primary_color.value);
                     original_draw(studio, args);
+                    override_material(studio, nullptr);
+                    invoke<void>(material, 29, std::int32_t(0x8000), false);
+                    invoke<void>(material, 29, std::int32_t(0x4000), false);
                     restore_state(studio, saved);
-                    return;
                 }
             }
+            if (visible.enabled.value) {
+                if (auto* material = prepare_material(&materials[visible_index]))
+                    override_material(studio, material);
+                modulate(studio, visible.primary_color.value);
+                limit_alpha(studio, visible.primary_color.value);
+            }
+            original_draw(studio, args);
+            restore_state(studio, saved);
+            return true;
+        };
+        if (world_items) {
+            const auto renderable = reinterpret_cast<std::uintptr_t>(read<void*>(args.info, 0x18));
+            const bool grenade = world_items->item_models.contains_grenade(renderable);
+            const bool hostage = !grenade && world_items->item_models.contains(false, renderable);
+            const bool bomb = !grenade && !hostage && world_items->item_models.contains(true, renderable);
+            if ((grenade && apply_world_item(0)) || (hostage && apply_world_item(2)) ||
+                (bomb && apply_world_item(1)))
+                return;
         }
         const auto category = classify(args.info, frame.classification);
         if (draw_viewmodel(studio, args, category, frame.camera_thirdperson) ||
             draw_weapon(studio, args, category, frame.entities, frame.camera_thirdperson))
             return;
+        if (category == RenderedModel::other && world_items) {
+            // Thrown grenades, planted C4 and hostages classify as "other"
+            // (their renderables match no weapon/player table): identify
+            // them by model name so their chams work even when the ESP
+            // scan cache missed the entity this frame.
+            if (const auto* name = world_model_name(args.info)) {
+                int kind = -1;
+                if (std::strstr(name, "hostage") != nullptr)
+                    kind = 2;
+                else if (std::strstr(name, "planted_c4") != nullptr ||
+                         std::strstr(name, "w_c4") != nullptr)
+                    kind = 1;
+                else if (std::strstr(name, "w_eq_") != nullptr)
+                    kind = 0;
+                if (kind >= 0 && apply_world_item(kind)) {
+                    static int fallback_logs = 0;
+                    if (fallback_logs++ < 5)
+                        engine::debug_log_line("model_render: cp itemchams kind=%d name=%s", kind, name);
+                    return;
+                }
+            }
+        }
         auto* renderable = read<std::byte*>(args.info, 0x18);
         auto* entity = renderable ? renderable - 4 : nullptr;
         const auto packet = [&](void* player, bool ragdoll = false) {

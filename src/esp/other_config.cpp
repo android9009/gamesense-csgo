@@ -43,6 +43,8 @@ void initialize_independent_world_items(ConfigLink& r, WorldEspConfig& c) noexce
     initialize_color_config(r, c.hostage_text_color, 0x72F7760Cu, 0xC8FC9F38u);
     initialize_boolean_config(r, c.hostage_distance, 0x72F7760Du);
     initialize_color_config(r, c.hostage_distance_color, 0x72F7760Eu, 0xC8FFFFFFu);
+    initialize_boolean_config(r, c.weather, 0x72F7760Fu);
+    initialize_integer_config(r, c.weather_type, 0x72F77610u, 0);
 }
 
 void initialize_extra_weapon_colors(ConfigLink& registry, WorldEspConfig& c) noexcept {

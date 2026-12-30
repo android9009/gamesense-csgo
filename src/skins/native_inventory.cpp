@@ -1,5 +1,6 @@
 #include "skeet/skins/native_inventory.hpp"
 #include "skeet/engine/interface_call.hpp"
+#include "skeet/engine/debug_log.hpp"
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -138,7 +139,27 @@ void NativeInventoryRuntime::process(void* local_player, std::uintptr_t incoming
                 continue;
         }
         const auto definition_offset = offset(0x4346908C, 0x43468BA0, 0x5C9F0FBB);
-        const auto definition = field<std::uint16_t>(item, definition_offset);
+        auto definition = field<std::uint16_t>(item, definition_offset);
+        // Paired pistols share one loadout cell (Deagle/R8 slot 6,
+        // USP-S/P2000 slot 2): the game builds the held weapon's view
+        // from the equipped pair member, so the view's definition can
+        // name the OTHER pistol of the pair. The weapon entity itself
+        // always carries the true definition; prefer it for pairs so
+        // each pistol keeps its own skin instead of the partner's.
+        if (base && static_cast<const void*>(base) != static_cast<const void*>(item)) {
+            const auto entity_definition = field<std::uint16_t>(base, definition_offset);
+            const bool paired = (definition == 1 && entity_definition == 64) ||
+                                (definition == 64 && entity_definition == 1) ||
+                                (definition == 32 && entity_definition == 61) ||
+                                (definition == 61 && entity_definition == 32);
+            if (paired) {
+                static int pair_logs = 0;
+                if (pair_logs++ < 8)
+                    engine::debug_log_line("skins: cp pairdiag viewdef=%u entdef=%u",
+                                           unsigned(definition), unsigned(entity_definition));
+                definition = entity_definition;
+            }
+        }
         const auto team = field<std::int32_t>(local_player, offset(0x434688B0, 0x4346A518, 0x8B5586F6));
         const auto slot = weapon_config_slot(definition, team);
         if (slot < 0)
