@@ -93,6 +93,8 @@ PreambleScanTemplate prepare_template(const PreambleState& state, const client::
     result.chance = float((state.flags & 0x20U) ? b.settings.double_tap_hit_chance.value
                                                 : w.minimum_hit_chance.value) *
                     0.01f;
+    if (hit_chance_override_active(w, b.input))
+        result.chance = float(w.override_hit_chance.value) * 0.01f;
     result.minimum_cosine =
         b.trigonometry.cosine(float(w.maximum_fov.value) * 0.01745329238474369049f);
     result.options[0] = g.prefer_safe_point.value;
@@ -195,8 +197,9 @@ PreambleResult prepare_rage_command(PreambleState& state, client::CommandFrame& 
     state.flags = (original.flags & 0x8000000U) ? 0x20U : 0;
     if (original.flags & 0x4000U)
         state.flags |= 4;
-    else if ((state.flags & 0x20U) ? b.settings.double_tap_hit_chance.value > 0
-                                   : b.weapon_settings.minimum_hit_chance.value > 0)
+    else if (hit_chance_override_active(b.weapon_settings, b.input) ||
+             ((state.flags & 0x20U) ? b.settings.double_tap_hit_chance.value > 0
+                                    : b.weapon_settings.minimum_hit_chance.value > 0))
         state.flags |= 0x10;
     if (original.flags & 8U)
         state.flags |= 0x200;

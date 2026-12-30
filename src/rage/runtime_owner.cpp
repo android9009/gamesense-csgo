@@ -522,7 +522,7 @@ RuntimeOwner::Data::Frame::Frame(Data& d, client::CommandFrame& frame, void* pla
               std::bit_cast<float>(frame.field_160),
               frame.pellet_count_19c,
               std::bit_cast<std::int32_t>(frame.field_1d0),
-              preamble.weapon_settings.minimum_hit_chance.value,
+              effective_minimum_hit_chance(preamble.weapon_settings, d.input),
               d.state_.flags,
               d.state_.previous_targets,
               samples,

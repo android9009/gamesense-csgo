@@ -84,6 +84,20 @@ struct AimbotSettings {
     HotkeyConfig delay_shot_key; // "Delay shot key"
     BooleanConfig force_body_aim_on_peek; // +15C
 };
+// The minimum-hit-chance override replaces the weapon's base minimum (and
+// the double-tap chance in the scan template) while its key is held. The
+// condition mirrors the HUD indicator exactly: checkbox on, value > 0
+// (0 = Off), key active. The aimbot paths previously never consulted these
+// fields at all - only the indicator lit up while the key was held.
+inline bool hit_chance_override_active(const AimbotSettings& settings, InputBitmap input) noexcept {
+    return settings.hit_chance_override.value && settings.override_hit_chance.value > 0 &&
+           hotkey_active(settings.hit_chance_override_key.value.binding, input);
+}
+inline std::int32_t effective_minimum_hit_chance(const AimbotSettings& settings,
+                                                 InputBitmap input) noexcept {
+    return hit_chance_override_active(settings, input) ? settings.override_hit_chance.value
+                                                      : settings.minimum_hit_chance.value;
+}
 
 // One native owner (0x4347DEEC) supplies both RAGE tick-shift settings and the AA
 // on-shot/fake-peek controls. These shared descriptors must be registered once.
