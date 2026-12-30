@@ -349,6 +349,7 @@ void WorldConvarOverride::restore() {
 WorldRuntime::~WorldRuntime() {
     for (auto& entry : removal_convars)
         entry.override.restore();
+    post_processing.restore(); // fix76
 }
 void WorldRuntime::apply_removal_convars() {
     const bool enabled[10]{settings.remove_blood.value != 0, settings.remove_bloom.value != 0,
@@ -382,6 +383,14 @@ void WorldRuntime::apply_removal_convars() {
         } else if (override.active) {
             override.restore();
         }
+    }
+    // fix76: post-processing removal drives the owner-init resolved
+    // mat_postprocess_enable override (cell 43468F44); 0 disables it.
+    if (settings.remove_post_processing.value != 0) {
+        if (!post_processing.active && post_processing.variable)
+            post_processing.set(0);
+    } else if (post_processing.active) {
+        post_processing.restore();
     }
 }
 void WorldRuntime::begin_render() {

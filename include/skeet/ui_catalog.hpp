@@ -9,7 +9,7 @@ struct ConfigName {
     std::u16string_view label;
 };
 // Recovered text/config identities. This does not reconstruct control construction.
-inline constexpr std::array<ConfigName, 168> config_names = {{
+inline constexpr std::array<ConfigName, 169> config_names = {{
     {0x23060EC5u, u"Enabled"},
     {0x65E86322u, u"Target selection"},
     {0x5B900854u, u"Target hitbox"},
@@ -135,6 +135,7 @@ inline constexpr std::array<ConfigName, 168> config_names = {{
     {0x72F77B27u, u"Remove dynamic lights"},
     {0x72F77B28u, u"Remove map details"},
     {0x72F77B29u, u"Remove weapon effects"},
+    {0x72F77B2Au, u"Remove post-processing"},
     {0x70BA27E0u, u"Visual recoil adjustment"},
     {0x9B4090D9u, u"Transparent walls"},
     {0x8BED781Eu, u"Transparent props"},
@@ -188,7 +189,7 @@ inline constexpr std::array<ConfigName, 168> config_names = {{
     {0xB6218FECu, u"Model options"},
     {0x9AB5333Cu, u"Filter by weapon"},
 }};
-inline constexpr std::array<std::u16string_view, 392> text_catalog = {{
+inline constexpr std::array<std::u16string_view, 393> text_catalog = {{
     u"RAGE",
     u"Weapon type",
     u"Aimbot",
@@ -413,6 +414,7 @@ inline constexpr std::array<std::u16string_view, 392> text_catalog = {{
     u"Remove dynamic lights",
     u"Remove map details",
     u"Remove weapon effects",
+    u"Remove post-processing",
     u"Visual recoil adjustment",
     u"Remove shake",
     u"Remove all",

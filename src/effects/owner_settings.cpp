@@ -76,5 +76,6 @@ void initialize_model_effects_owner_settings(ConfigRegistries& registries, esp::
     initialize_boolean_config(r, e.remove_dynamic_lights, 0x72F77B27u);
     initialize_boolean_config(r, e.remove_map_details, 0x72F77B28u);
     initialize_boolean_config(r, e.remove_weapon_effects, 0x72F77B29u);
+    initialize_boolean_config(r, e.remove_post_processing, 0x72F77B2Au); // fix76
 }
 } // namespace skeet::effects

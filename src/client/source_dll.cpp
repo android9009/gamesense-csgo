@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix75 (bullet tracers fix: segment start nudged off camera plane so projection accepts it, endpoint at first surface - enemy body on direct hit)");
+    skeet::engine::debug_log_line("build: inventory-fix76 (removals: Remove post-processing toggle added - mat_postprocess_enable override wired to menu/config/world)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;

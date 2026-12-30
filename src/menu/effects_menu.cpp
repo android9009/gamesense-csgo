@@ -63,6 +63,7 @@ EffectsMenu::EffectsMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentities&
     checkbox(0x72F77B27, u"Remove dynamic lights");
     checkbox(0x72F77B28, u"Remove map details");
     checkbox(0x72F77B29, u"Remove weapon effects");
+    checkbox(0x72F77B2A, u"Remove post-processing");
     auto& recoil = add<ComboBox>(category_, 0x70BA27E0, u"Visual recoil adjustment",
                                  value<IntegerConfig>(settings, 0x70BA27E0), false, identities);
     recoil.set_options({{u"Off", 0}, {u"Remove shake", 1}, {u"Remove all", 2}});
