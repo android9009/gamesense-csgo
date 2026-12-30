@@ -103,7 +103,7 @@ void EspOwnerRuntime::initialize_configuration() {
     integer(p.arrow_distance, 0x09CBEDAEu, 100);
     color(p.arrow_color, 0x7D18A71Fu, 0xFFFFFFFFu);
     boolean(w.hostages.enabled, 0x559F78DCu);
-    color(w.hostages.color, 0xA6B878A8u, 0xC8FC9F38u);
+    color(w.hostages.color, 0xA6B878A8u, 0xC8FFFFFFu);
     boolean(w.bomb.enabled, 0xF2937E07u);
     color(w.bomb.color, 0x2ADA481Bu, 0xFF3CC896u);
     boolean(p.dormant, 0xC410C5D3u);
