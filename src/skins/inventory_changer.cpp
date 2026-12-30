@@ -131,7 +131,7 @@ bool operator==(const FakeInventoryItem& a, const FakeInventoryItem& b) noexcept
     return a.item_id == b.item_id && a.definition == b.definition &&
            a.paintkit == b.paintkit && a.seed == b.seed && a.wear == b.wear &&
            a.stattrak == b.stattrak && a.team == b.team && a.agent == b.agent &&
-           a.rarity == b.rarity;
+           a.rarity == b.rarity && a.shared == b.shared;
 }
 std::uint64_t fake_inventory_item_id(std::uint16_t definition, std::int32_t paintkit,
                                      std::int32_t seed, float wear, bool stattrak,
@@ -153,11 +153,17 @@ std::vector<FakeInventoryItem> plan_fake_inventory_items(const Settings& setting
     std::vector<FakeInventoryItem> items;
     const auto push = [&](std::uint16_t definition, std::int32_t paintkit, std::int32_t seed,
                           float wear, bool stattrak, std::int32_t team, bool agent = false) {
-        for (const auto& existing : items) {
+        for (auto& existing : items) {
             if (existing.definition == definition && existing.paintkit == paintkit &&
                 existing.seed == seed && existing.wear == wear &&
-                existing.stattrak == stattrak)
-                return; // same item from the other side's identical record
+                existing.stattrak == stattrak) {
+                // Same item from the other side's identical record: one
+                // shared item, but it must be equipped on BOTH teams or
+                // the loadout wheel shows the default item on the side
+                // that was not planned first.
+                existing.shared = true;
+                return;
+            }
         }
         FakeInventoryItem item;
         item.definition = definition;
@@ -826,6 +832,20 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
         if (definition)
             bindings_->set_dynamic_attribute_value(item, definition, value);
     };
+    // Shared items (identical record for T and CT, collapsed into one by
+    // the planner) are equipped on both teams; everything else equips on
+    // its planned team, falling back to the other side only when the
+    // planned side has no loadout slot for the definition (side-restricted
+    // weapons carried by a legacy shared record).
+    const auto equip_spec = [&](void* view, const FakeInventoryItem& spec) {
+        const auto other = spec.team == 2 ? 3 : 2;
+        bool ok = equip_in_loadout(inventory, view, spec.item_id, spec.team, spec.agent);
+        if (spec.shared && !spec.agent)
+            ok = equip_in_loadout(inventory, view, spec.item_id, other, spec.agent) || ok;
+        else if (!ok)
+            ok = equip_in_loadout(inventory, view, spec.item_id, other, spec.agent);
+        return ok;
+    };
     std::size_t present = 0, added = 0, failed = 0, equipped = 0;
     for (const auto& spec : plan) {
         if (void* const existing = bindings_->get_inventory_item_by_id(inventory, spec.item_id)) {
@@ -848,9 +868,7 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
             // loadout slot for the planner's team (FAMAS on T and the
             // like): equip on the other side instead of silently leaving
             // the item unequipped in the game loadout UI.
-            if (equip_in_loadout(inventory, existing, spec.item_id, spec.team, spec.agent) ||
-                equip_in_loadout(inventory, existing, spec.item_id, spec.team == 2 ? 3 : 2,
-                                 spec.agent))
+            if (equip_spec(existing, spec))
                 ++equipped;
             ++present;
             continue;
@@ -917,8 +935,7 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
                     unsigned(spec.definition), spec.team,
                     view ? loadout_slot_for(view, spec.team) : -2,
                     view ? loadout_slot_for(view, spec.team == 2 ? 3 : 2) : -2, view);
-        if (equip_in_loadout(inventory, view, spec.item_id, spec.team, spec.agent) ||
-            equip_in_loadout(inventory, view, spec.item_id, spec.team == 2 ? 3 : 2, spec.agent))
+        if (equip_spec(view, spec))
             ++equipped;
         ++added;
     }

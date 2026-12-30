@@ -23,6 +23,7 @@ struct FakeInventoryItem {
     std::int32_t team = 0; // 2 = T, 3 = CT, 0 = shared legacy record
     bool agent = false; // agent items occupy loadout slot 56 (definition slot 55)
     std::uint16_t rarity = 0; // econ rarity for the packed fields word (bits 11-14)
+    bool shared = false; // identical record on both teams: equip on T and CT
 };
 bool operator==(const FakeInventoryItem&, const FakeInventoryItem&) noexcept;
 std::uint64_t fake_inventory_item_id(std::uint16_t definition, std::int32_t paintkit,
