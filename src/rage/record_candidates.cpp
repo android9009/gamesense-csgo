@@ -129,6 +129,26 @@ void append_masked_ticks(const lagcomp::RecordRing& ring, std::uint32_t mask, st
                 emit(i);
                 return;
             }
+    // fix87: одиночная запись - самая безопасная из маски окна
+    // (стоячая стабильная поза), а не просто новейшая.
+    if (maximum == 1) {
+        float best = std::numeric_limits<float>::max();
+        std::uint32_t chosen = 0;
+        bool found = false;
+        for (std::uint32_t i = 0; i < ring.count; ++i)
+            if (mask & (1U << (i & 31U))) {
+                const float penalty = record_safety_penalty(ring, i);
+                if (!found || penalty < best) {
+                    best = penalty;
+                    chosen = i;
+                    found = true;
+                }
+            }
+        if (found) {
+            emit(chosen);
+            return;
+        }
+    }
     // The first eligible tick is emitted even for maximum==0.
     for (std::uint32_t i = 0; i < ring.count; ++i)
         if (mask & (1U << (i & 31U))) {
@@ -151,6 +171,44 @@ void append_masked_ticks(const lagcomp::RecordRing& ring, std::uint32_t mask, st
         }
 }
 }
+// fix87: «безопасность» рекорда для бэктрека — чем меньше штраф, тем легче
+// попасть: стоячая стабильная поза (низкая скорость, малые сдвиги origin и
+// yaw к соседям) выигрывает у свежего спринта и у джиттер-флипов. Возраст
+// рекорда — только слабый тай-брейк в пользу свежести.
+float record_safety_penalty(const lagcomp::RecordRing& ring, std::uint32_t age) noexcept {
+    const auto& header = ring.at(age).header;
+    const float vx = header.velocity[0], vy = header.velocity[1];
+    float penalty = std::sqrt(vx * vx + vy * vy) * 0.15f;
+    if (!std::isfinite(penalty))
+        penalty = 1.0e6f;
+    const auto newest = ring.at(0).header.simulation_tick;
+    penalty += float(std::uint32_t(newest) - std::uint32_t(header.simulation_tick)) * 0.6f;
+    if (header.flick != 0)
+        penalty += 50.0f;
+    float displacement = -1.0f, yaw_instability = -1.0f;
+    const auto consider = [&](const lagcomp::LagRecordHeader& other) {
+        const float dx = other.origin[0] - header.origin[0];
+        const float dy = other.origin[1] - header.origin[1];
+        const float dz = other.origin[2] - header.origin[2];
+        const float dist = std::sqrt((dy * dy + dx * dx) + dz * dz);
+        if (std::isfinite(dist) && (displacement < 0.0f || dist < displacement))
+            displacement = dist;
+        const float yaw_delta =
+            std::fabs(std::remainder(header.animation_yaw - other.animation_yaw, 360.0f));
+        if (std::isfinite(yaw_delta) && (yaw_instability < 0.0f || yaw_delta < yaw_instability))
+            yaw_instability = yaw_delta;
+    };
+    if (age > 0)
+        consider(ring.at(age - 1).header);
+    if (age + 1u < ring.count)
+        consider(ring.at(age + 1).header);
+    if (displacement >= 0.0f)
+        penalty += displacement * 4.0f;
+    if (yaw_instability >= 0.0f)
+        penalty += yaw_instability * 1.2f;
+    return penalty;
+}
+
 void append_target_record_ticks(const client::CommandFrame& frame, void* target,
                                 client::PlayerState& player, std::uint32_t maximum,
                                 const RecordCandidateBindings& bindings,

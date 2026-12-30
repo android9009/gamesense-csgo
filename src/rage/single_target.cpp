@@ -279,13 +279,24 @@ AcquisitionTargetTicks acquisition_target_ticks(const client::CommandFrame& fram
     if (settings.words[0]) {
         append_target_record_ticks(frame, target, player, maximum, timing, result.values);
         if (!result.values.empty()) {
-            if (result.values.size() >= 2)
-                std::qsort(result.values.data(), result.values.size(), sizeof(std::int32_t),
-                           [](const void* left, const void* right) {
-                               return std::bit_cast<std::int32_t>(
-                                   std::uint32_t(*static_cast<const std::int32_t*>(right)) -
-                                   std::uint32_t(*static_cast<const std::int32_t*>(left)));
-                           });
+            if (result.values.size() >= 2) {
+                // fix87: сначала самые безопасные рекорды (по ним проще всего
+                // попасть в сейф-пойнт), при равенстве штрафа - свежее.
+                const auto penalty_of = [&](std::int32_t tick) {
+                    for (std::uint32_t age = 0; age < player.history.count; ++age)
+                        if (player.history.at(age).header.simulation_tick == tick)
+                            return record_safety_penalty(player.history, age);
+                    return std::numeric_limits<float>::max();
+                };
+                std::sort(result.values.begin(), result.values.end(),
+                          [&](std::int32_t left, std::int32_t right) {
+                              const float left_penalty = penalty_of(left);
+                              const float right_penalty = penalty_of(right);
+                              if (left_penalty != right_penalty)
+                                  return left_penalty < right_penalty;
+                              return std::uint32_t(left) > std::uint32_t(right);
+                          });
+            }
             result.descriptor_flags = 4;
         } else {
             if (!player.history.count)
