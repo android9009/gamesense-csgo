@@ -1609,7 +1609,14 @@ struct SkinWeaponBrowser final : Widget {
         // an item equipped on the other side alone is not listed here.
         std::vector<skins::BrowserItem> result;
         for (const auto& item : inventory.value)
+            // Side-restricted weapons (SCAR-20/FAMAS/USP-S on CT, AK-47/
+            // Glock/Tec-9 on T, ...) are not listed on the wrong side at
+            // all: the legacy shared record would otherwise report them
+            // equipped everywhere. Knives, gloves and agents pass
+            // weapon_allowed by definition and are filtered by the
+            // equipped check below.
             if (item.definition > 0 && !skins::browser_is_mask(item.definition) &&
+                weapon_allowed(item.definition, selected_side) &&
                 menu.browser_item_equipped(item, selected_side))
                 result.push_back(item);
         return result;
