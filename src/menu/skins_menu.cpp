@@ -402,6 +402,15 @@ bool SkinsMenu::equip_browser_item(const skins::BrowserItem& item, std::int32_t 
         auto& record = teams->value[skins::team_weapon_index(item.definition, team)];
         record = {1, std::uint8_t(item.stattrak != 0), 1, std::clamp(item.quality, 0, 100),
                   std::clamp(item.seed, 0, 1000), item.paint};
+        // Same-paint legacy fallback on the other side keeps the same
+        // finish settings, so both sides plan one shared item instead
+        // of two copies differing only by StatTrak/quality/seed.
+        auto& shared = records[std::size_t(slot)];
+        if (shared.paintkit == item.paint) {
+            shared.quality = std::clamp(item.quality, 0, 100);
+            shared.seed = std::clamp(item.seed, 0, 1000);
+            shared.stattrak = item.stattrak != 0;
+        }
         if (selected_weapon_ == item.definition && selected_weapon_team_ == team) select_weapon(item.definition, team);
         refresh();
         return true;
@@ -484,6 +493,17 @@ void SkinsMenu::update_equipped_browser_item(const skins::BrowserItem& item, std
     record->quality=std::clamp(item.quality,0,100);
     record->seed=std::clamp(item.seed,0,1000);
     record->stattrak=item.stattrak != 0;
+    // Mirror onto the shared legacy fallback while the other side still
+    // uses it for the same paint: editing only this team's override
+    // (StatTrak toggle included) would split one weapon into two fake
+    // items differing only by these fields, which the planner can no
+    // longer dedupe into a single shared item.
+    auto& shared=legacy[std::size_t(slot)];
+    if (record != &shared && shared.paintkit == item.paint) {
+        shared.quality=record->quality;
+        shared.seed=record->seed;
+        shared.stattrak=record->stattrak;
+    }
     if (selected_weapon_==item.definition && selected_weapon_team_==team) select_weapon(item.definition,team);
     refresh();
 }

@@ -21,10 +21,15 @@ struct PaintPalette {
 struct DecalKit {
     std::string name, item_name, material;
     bool patch = false;
+    std::string image; // inventory_image_path(image_inventory), empty when absent
 };
 struct StickerAttributeIds {
     // Zero means missing; IDs are resolved from this installation's schema.
     std::array<std::array<std::uint32_t, 4>, 6> slots{};
+    // Diagnostics: sequential indices of well-known attributes. The game
+    // assigns paintkit=6, seed=7, wear=8, stattrak=80, so a correct parse
+    // must reproduce those numbers (checked once in the debug log).
+    std::uint32_t paintkit = 0, seed = 0, wear = 0, kill_eater = 0, total = 0;
 };
 struct ImageCatalog {
     std::map<std::uint32_t, std::string> items, paints;
@@ -147,12 +152,14 @@ inline void read_section(SchemaScanner& scanner, std::map<std::uint32_t, std::st
                          StickerAttributeIds* attributes = nullptr,
                          std::map<std::uint32_t, std::string>* rarities = nullptr,
                          ItemMetadata* metadata = nullptr, bool named_keys = false) {
+    std::uint32_t entry_index = 0;
     for (;;) {
         const auto key = scanner.next();
         if (key.empty() || key == "}") return;
         const auto value = scanner.next();
         if (value.empty()) return;
         if (value != "{") continue;
+        const std::uint32_t index = entry_index++;
         std::uint32_t id = 0;
         const auto parsed = std::from_chars(key.data(), key.data() + key.size(), id);
         const bool valid_id = parsed.ec == std::errc{} && parsed.ptr == key.data() + key.size();
@@ -213,19 +220,31 @@ inline void read_section(SchemaScanner& scanner, std::map<std::uint32_t, std::st
             }
         }
         if (valid_id && valid_image_name(name)) out.insert_or_assign(id, std::string(name));
-        if (valid_id && id && attributes && name.starts_with("sticker slot ")) {
-            // Require exact names, classes and storage type; reject similarly
-            // named unrelated attributes instead of relying on fixed IDs.
-            static constexpr std::array<std::string_view, 4> kinds{"id", "wear", "scale", "rotation"};
-            static constexpr std::array<std::string_view, 4> classes{
-                "sticker_slot_id", "sticker_slot_wear", "sticker_slot_scale", "sticker_slot_rotation"};
-            const auto suffix = name.substr(13);
-            if (suffix.size() >= 3 && suffix[0] >= '0' && suffix[0] <= '5' && suffix[1] == ' ') {
-                const auto slot = std::size_t(suffix[0] - '0');
-                for (std::size_t i = 0; i < kinds.size(); ++i)
-                    if (suffix.substr(2) == kinds[i] && attribute_class == classes[i] &&
-                        stored_integer == (i == 0 ? "1" : "0"))
-                        attributes->slots[slot][i] = id;
+        if (attributes) {
+            // Attribute keys in items_game.txt are names, not numbers: the
+            // game assigns definition indices sequentially in file order,
+            // so the entry position IS the id. (The previous numeric-key
+            // match could never fire here, leaving every sticker slot
+            // unresolved and stickers silently unwritten.)
+            attributes->total = index + 1;
+            if (key == "paintkit") attributes->paintkit = index;
+            else if (key == "set item texture seed") attributes->seed = index;
+            else if (key == "wear rating") attributes->wear = index;
+            else if (key == "kill eater") attributes->kill_eater = index;
+            else if (key.starts_with("sticker slot ")) {
+                // Require exact names, classes and storage type; reject similarly
+                // named unrelated attributes instead of relying on fixed IDs.
+                static constexpr std::array<std::string_view, 4> kinds{"id", "wear", "scale", "rotation"};
+                static constexpr std::array<std::string_view, 4> classes{
+                    "sticker_slot_id", "sticker_slot_wear", "sticker_slot_scale", "sticker_slot_rotation"};
+                const auto suffix = key.substr(13);
+                if (suffix.size() >= 3 && suffix[0] >= '0' && suffix[0] <= '5' && suffix[1] == ' ') {
+                    const auto slot = std::size_t(suffix[0] - '0');
+                    for (std::size_t i = 0; i < kinds.size(); ++i)
+                        if (suffix.substr(2) == kinds[i] && attribute_class == classes[i] &&
+                            stored_integer == (i == 0 ? "1" : "0"))
+                            attributes->slots[slot][i] = index;
+                }
             }
         }
         if (valid_id && palettes && palette_present) palettes->insert_or_assign(id, palette);
@@ -237,7 +256,8 @@ inline void read_section(SchemaScanner& scanner, std::map<std::uint32_t, std::st
             // unsafe paths, but never interpret localization tokens as paths.
             if (valid_schema_path(material) && item_name.size() <= 256)
                 decals->insert_or_assign(id, DecalKit{std::string(name), std::string(item_name),
-                                                       std::string(material), !patch_material.empty()});
+                                                       std::string(material), !patch_material.empty(),
+                                                       inventory_image_path(image)});
         }
         if (valid_id && model_images) {
             const auto path = inventory_image_path(image);

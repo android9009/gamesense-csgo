@@ -1797,7 +1797,16 @@ struct SkinWeaponBrowser final : Widget {
         const auto it = choices.find(id);
         if (it == choices.end()) return;
         const auto& d = it->second;
-        const std::string path = std::string("resource/flash/econ/patches/") + d.material + ".png";
+        // Patches historically resolved through econ/patches/<material>;
+        // stickers carry an econ/stickers inventory image instead (the
+        // hardcoded patches path made every sticker tile blank).
+        std::string path;
+        if (!d.image.empty())
+            path = d.image;
+        else if (d.patch)
+            path = std::string("resource/flash/econ/patches/") + d.material + ".png";
+        else
+            path = std::string("resource/flash/econ/stickers/") + d.name + ".png";
         CachedIcon image;
         if (!icons.load_skin_image(path, budget, image) || image.width <= 0 || image.height <= 0) return;
         const auto factor = std::min(float(std::max(1,width))/float(image.width), float(std::max(1,height))/float(image.height));

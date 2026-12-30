@@ -943,6 +943,15 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
             const auto attr_ids = catalog
                                       ? const_cast<Catalog&>(*catalog).sticker_attribute_ids()
                                       : std::array<std::array<std::uint32_t, 4>, 6>{};
+            static bool sticker_ids_logged = false;
+            if (!sticker_ids_logged) {
+                sticker_ids_logged = true;
+                engine::debug_log_line(
+                    "inventory changer: cp sticker-ids id=[%u %u %u %u %u %u] slot0 wear=%u "
+                    "scale=%u rotation=%u",
+                    attr_ids[0][0], attr_ids[1][0], attr_ids[2][0], attr_ids[3][0], attr_ids[4][0],
+                    attr_ids[5][0], attr_ids[0][1], attr_ids[0][2], attr_ids[0][3]);
+            }
             for (std::size_t slot = 0; slot < spec.stickers.size(); ++slot) {
                 const std::uint32_t kit = spec.stickers[slot];
                 if (!kit)
