@@ -12,6 +12,11 @@ void preserved_integer(ConfigLink& registry, IntegerConfig& d, std::uint32_t has
 void Settings::initialize_shared(ConfigRegistries& registries) {
     // 43492E21 only appends the image-initialized 4346A488 descriptor.
     append_config_link(registries.descriptors, filter_by_weapon);
+    // Shared skins descriptors live here: Settings::initialize() is a
+    // fixture-only path with no production callers (same trap as fix56).
+    initialize_boolean_config(registries.descriptors, shared_skins, 0x5AA3ED5Cu);
+    shared_skins.value = 1; // on by default, like the Lua script
+    initialize_boolean_config(registries.descriptors, shared_skins_test, 0x7E570001u);
 }
 void Settings::initialize(ConfigRegistries& registries) {
     auto& r = registries.descriptors;
@@ -35,9 +40,6 @@ void Settings::initialize(ConfigRegistries& registries) {
     preserved_integer(r, knife_model_ct, 0xB3C4B6CA);
     initialize_boolean_config(r, filter_by_weapon, 0x9AB5333C);
     initialize_boolean_config(r, inventory_changer, inventory_changer_hash);
-    initialize_boolean_config(r, shared_skins, 0x5AA3ED5Cu);
-    initialize_boolean_config(r, shared_skins_test, 0x7E570001u);
-    shared_skins.value = 1; // on by default, like the Lua script
     weapons.hash = 0xB6218FEC;
     weapons.type = ConfigType::integer_array;
     weapons.serialized_size = 0x410;
