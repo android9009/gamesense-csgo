@@ -7,6 +7,7 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <ctime>
 #include <fstream>
@@ -174,7 +175,10 @@ void WaitForRemoteRefresh() {
 std::time_t FetchSkeetLastUpdateTime() {
     const net::TextResult text =
         net::GetText(net::Widen(kSkeetCommitsApiUrl), 1024u * 1024u);
-    if (!text.ok) return 0;
+    if (!text.ok) {
+        Log("skeet update probe: commits fetch failed ({})", text.error);
+        return 0;
+    }
     const std::string_view body = text.body;
     // The commits list is newest first; its first "date" is the commit time
     // of the latest build push (author and committer stamps agree here).
@@ -194,6 +198,7 @@ std::time_t FetchSkeetLastUpdateTime() {
         if (const std::time_t when = ParseIso8601Utc(body.substr(open + 1, close - open - 1)))
             return when;
     }
+    Log("skeet update probe: no parseable date in commits response");
     return 0;
 }
 
@@ -225,14 +230,20 @@ void StartSkeetUpdateProbe(std::filesystem::path lastUpdateFile) {
     {
         std::lock_guard<std::mutex> lock(state.mutex);
         const std::time_t cached = ReadSkeetLastUpdateFile(lastUpdateFile);
-        if (cached != 0) {
+        // On a re-probe the in-memory value may already be fresher than the
+        // cache; never regress it back to the seeded stamp.
+        if (cached != 0 && state.when == 0) {
             state.when = cached;
             state.ready = true;
         }
     }
 
     state.worker = std::thread([&state, lastUpdateFile = std::move(lastUpdateFile)] {
-        const std::time_t fetched = FetchSkeetLastUpdateTime();
+        std::time_t fetched = 0;
+        for (int attempt = 0; attempt < 3 && fetched == 0; ++attempt) {
+            if (attempt > 0) std::this_thread::sleep_for(std::chrono::seconds(1));
+            fetched = FetchSkeetLastUpdateTime();
+        }
         if (fetched != 0) {
             SaveSkeetLastUpdateFile(lastUpdateFile, fetched);
             std::lock_guard<std::mutex> lock(state.mutex);

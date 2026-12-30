@@ -226,8 +226,20 @@ void AppFrame::RenderUi(float dt, AppWindow& window) {
     // Skeet has no manifest to refresh; its probe only carries the moment
     // the branch build last moved, for the "Updated: ... ago" field.
     {
+        // The probe also runs once at startup; re-ask periodically so a
+        // loader left open across a push picks up the new build time itself
+        // instead of showing the stamp from when it was launched.
+        static std::time_t nextSkeetProbe = 0;
+        const std::time_t nowUnix = time(nullptr);
+        if (nowUnix >= nextSkeetProbe) {
+            catalog::StartSkeetUpdateProbe(VersionsDir() / "skeet" / "last_update.txt");
+            nextSkeetProbe = nowUnix + 45;
+        }
+        static std::time_t appliedSkeetUpdate = 0;
         std::time_t skeetUpdated = 0;
-        if (catalog::ApplySkeetUpdateProbe(skeetUpdated) && skeetUpdated != 0) {
+        if (catalog::ApplySkeetUpdateProbe(skeetUpdated) && skeetUpdated != 0 &&
+            skeetUpdated != appliedSkeetUpdate) {
+            appliedSkeetUpdate = skeetUpdated;
             catalog::Catalog& skeetCatalog = catalog::For("skeet");
             for (auto& version : skeetCatalog.versions) version.buildDate = skeetUpdated;
             catalog::PopulateStore(skeetCatalog, store_);
