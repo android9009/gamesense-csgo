@@ -107,15 +107,10 @@ void HitLog::player_hurt(GameEventReader& event, HitLogPlayerInfo& players, misc
                 entry.damage_total = dmg;
                 entry.meta_updated = now;
             }
-        } else {
-            std::string group_text = hitgroup;
-            if (group_text.rfind("the ", 0) == 0)
-                group_text.erase(0, 4);
-            hud::add_notification(hud::NotificationKind::hit,
-                {{"Hit "}, {name.data(), true}, {" in the "}, {group_text, true}, {" for "},
-                 {std::to_string(dmg), true}, {" damage ("}, {std::to_string(hp), true},
-                 {" health remaining)"}});
         }
+        // Bullet hits notify through the shot-feedback path (the aim_hit
+        // equivalent, with hitchance/history); player_hurt only merges
+        // grenade/knife damage above.
     }
     log.format(decoded_format.data(), name.data(), hitgroup,
                std::bit_cast<std::int32_t>(damage.integer),

@@ -189,13 +189,12 @@ OtherEspMenu::OtherEspMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentitie
     indicators.add_option("Fake lag", 2048);
     indicators.add_option("Desync circle", 4096);
     indicators.add_option("Bomb", 16384);
-    indicators.add_option("LC", 32768);
     auto& watermark = add<MultiSelect>(category_, 0x72F77F03u, u"Watermark options",
                                        &watermark_options_.value, identities, false);
     watermark.script_skip = true;
     for (auto [name, mask] : {std::pair{"Logo", 1u}, {"Username", 2u}, {"FPS", 4u},
                               {"Frametime variance", 8u}, {"Ping", 16u}, {"Server IP", 32u},
-                              {"Speed", 64u}, {"Clock", 256u}, {"Clock (24h)", 512u}})
+                              {"Speed", 64u}, {"K/D ratio", 128u}, {"Clock", 256u}, {"Clock (24h)", 512u}})
         watermark.add_option(name, mask);
     group.watermark_color_label = &add<Label>(category_, 0, u"Watermark color", identities);
     group.watermark_color = &add<ColorPicker>(category_, 0x72F77F06u, &watermark_color_.value, identities);

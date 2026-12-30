@@ -13,12 +13,6 @@ struct ExtraIndicatorState {
     std::int32_t last_command = -1;
     float desync = 0;
     bool valid = false;
-    std::array<float,3> lc_origin{};
-    float lc_simtime = 0;
-    bool lc_simtime_valid = false;
-    bool lc_teleport = false;
-    std::int32_t lc_max_tickbase = 0;
-    bool lc_defensive = false;
     void reset() noexcept { *this = {}; last_command=-1; }
     void record(std::int32_t command, int choke, std::uint32_t buttons, float pose) noexcept {
         if (command == last_command) return;

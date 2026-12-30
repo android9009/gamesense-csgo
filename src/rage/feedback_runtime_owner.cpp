@@ -13,7 +13,9 @@
 #include "skeet/esp/runtime_owner.hpp"
 #include "skeet/script/api_runtime_owner.hpp"
 #include <algorithm>
+#include <array>
 #include <cstring>
+#include <string>
 #include <stdexcept>
 
 namespace skeet::rage {
@@ -87,6 +89,23 @@ public:
     std::int32_t local_player_index() override {
         auto* local = storage_.data().native_cell<std::byte*>(0x43475808u);
         return engine::invoke<std::int32_t>(local + 8, 10);
+    }
+    std::string player_name(std::int32_t index) override {
+        auto* engine = storage_.data().native_cell<void*>(0x4346A514u);
+        if (!engine || index < 1 || index > 64)
+            return {};
+        std::array<std::byte, 0x158> info{};
+        if (!engine::invoke<bool>(engine, 8, index, info.data()))
+            return {};
+        std::array<char, 129> buffer{};
+        std::memcpy(buffer.data(), info.data() + 0x10, 128);
+        for (auto& character : buffer) {
+            if (!character)
+                break;
+            if (character == '\a' || character == '\t' || character == '\n' || character == '\r')
+                character = ' ';
+        }
+        return {buffer.data()};
     }
     float engine_time() override {
         return engine::invoke<float>(storage_.data().native_cell<void*>(0x4346A514u), 14);

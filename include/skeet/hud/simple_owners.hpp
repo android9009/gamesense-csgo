@@ -22,6 +22,7 @@ struct SimpleHudOwnersContext {
     void* const& cvar; //4346A87C, loaded again for the second lookup
     const engine::NativeOffsetStorage& offsets;
     const std::uint8_t& suspended; //43468E58
+    void* const& player_resource; //43468FF0
 };
 void bind_simple_hud_owners_context(const SimpleHudOwnersContext&);
 inline constexpr std::size_t ping_hud_native_owner_size = 0x0c;

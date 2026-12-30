@@ -229,7 +229,7 @@ void draw_extra_windows(ui::RenderQueue& q, const SimpleHudOwnersContext& c) {
             const float progress=animate(wm.var_anim,wm.var_value>0);
             const auto value_text=std::to_string(int(wm.var_value+0.5f));
             const int value_w=ui::measure_text(q,utf16(value_text.c_str()),0).x;
-            const int label_w=ui::measure_text(q,utf16("VAR"),0).x;
+            const int label_w=ui::measure_text(q,utf16("VAR"),4).x;
             const float width=float(value_w+1+label_w)*progress;
             if (width>1) {
                 separator(progress);
@@ -267,7 +267,7 @@ void draw_extra_windows(ui::RenderQueue& q, const SimpleHudOwnersContext& c) {
             const auto value_text=std::to_string(speed);
             const float progress=animate(wm.speed_anim,have_speed&&value_text!="0");
             const int value_w=ui::measure_text(q,utf16(value_text.c_str()),0).x;
-            const int label_w=ui::measure_text(q,utf16("SPEED"),0).x;
+            const int label_w=ui::measure_text(q,utf16("SPEED"),4).x;
             const float width=float(value_w+1+label_w)*progress;
             if (width>1) {
                 separator(progress);
@@ -275,6 +275,19 @@ void draw_extra_windows(ui::RenderQueue& q, const SimpleHudOwnersContext& c) {
                 const int label_visible=std::min(label_w,std::max(int(width)-value_w-1,0));
                 push(value_text,k_white,false,0,progress>=0.99f?0:value_visible+2);
                 if (label_visible>0.5) push("SPEED",k_white,true,1,progress>=0.99f?0:label_visible+2);
+            }
+        }
+        if ((options&128) && connected && c.player_resource) {
+            const auto local_index=engine?engine::invoke<int>(engine,12):0;
+            const auto kills_off=offset(0x43468DF4u,0x43467168u,0x6D5B1E34u);
+            const auto deaths_off=offset(0x43467DB8u,0x4346A6A0u,0x0896CC62u);
+            if (local_index>=1&&local_index<64&&kills_off<0x10000u&&deaths_off<0x10000u) {
+                const int kills=field<std::int32_t>(c.player_resource,std::ptrdiff_t(kills_off)+std::ptrdiff_t(local_index*4));
+                const int deaths=field<std::int32_t>(c.player_resource,std::ptrdiff_t(deaths_off)+std::ptrdiff_t(local_index*4));
+                if (kills>=0&&kills<1000&&deaths>=0&&deaths<1000) {
+                    char b[16]; std::snprintf(b,sizeof b,"%.1f",deaths==0?float(kills):float(kills)/float(deaths));
+                    if (std::strcmp(b,"0.0")) { separator(); push(b,k_white); push("K/D",k_white,true,1); }
+                }
             }
         }
         if (options&256) {
@@ -290,21 +303,25 @@ void draw_extra_windows(ui::RenderQueue& q, const SimpleHudOwnersContext& c) {
             push(b,k_white);
         }
         if (!segs.empty()) {
+            const float scale=q.fonts?std::max(0.1f,q.fonts->scale):1.f;
+            const int y_small=scale<1.125f?2:scale<1.375f?1:scale<1.875f?4:5;
             const auto seg_width=[&](const Seg& s){
                 if (s.pad) return s.pad_width;
-                const int fw=ui::measure_text(q,s.text,0).x;
+                const int fw=ui::measure_text(q,s.text,s.small?4u:0u).x;
                 return s.pos_x+(s.clip?std::min(s.clip,fw):fw);
             };
             int content=0; for (const auto& s: segs) content+=seg_width(s);
-            const int width=content+40, height=20;
-            const int x=size.x-10-width, y=10;
+            const float padding=20.f*scale;
+            const int width=int(std::ceil(float(content)+padding*2.f));
+            const int height=int(std::ceil(20.f*scale));
+            const int x=size.x-int(std::ceil(10.f*scale))-width, y=int(std::ceil(10.f*scale));
             const int text_h=ui::measure_text(q,utf16("0"),0).y;
-            const int text_y=y+int(float(height-text_h)*0.4f);
+            const int text_y=y+int(float(height-text_h)*(scale==1.f?0.4f:0.5f));
             draw_faded_background(q,x,y,width,height,k_bg);
-            int cx=x+20;
+            int cx=x+int(padding);
             for (const auto& s: segs) {
                 if (s.pad) { cx+=s.pad_width; continue; }
-                q.text(cx+s.pos_x,text_y+(s.small?2:0),s.color,0,s.clip,s.text);
+                q.text(cx+s.pos_x,text_y+(s.small?y_small:0),s.color,s.small?4u:0u,s.clip,s.text);
                 cx+=seg_width(s);
             }
         }
@@ -390,40 +407,6 @@ void draw_extra_indicators(ui::RenderQueue& queue, void* local, std::int32_t& cu
         std::snprintf(text,sizeof text,"FL %d - %d - %d - %d - %d",sample.choked[0],sample.choked[1],sample.choked[2],sample.choked[3],sample.choked[4]);
         esp::draw_indicator(context.scripts,queue,cursor,text,indicator_gradient(low,high,fraction),
                             context.indicator_layout,-1,-1.f);
-    }
-    if (mask&32768u) {
-        const auto* interval_ptr=context.ping_channel.feature.interval_per_tick;
-        const float interval=interval_ptr && std::isfinite(*interval_ptr) && *interval_ptr>0.001f && *interval_ptr<1.f ? *interval_ptr : 0.015625f;
-        const auto origin=field<std::array<float,3>>(local,offset(0x43468d30u,0x43468ed4u,0x2a671b42u));
-        const auto simtime=field<float>(local,offset(0x43469198u,0x4346A538u,0xD5FD2E2Cu));
-        if (std::isfinite(simtime) && std::isfinite(origin[0]) && std::isfinite(origin[1]) && std::isfinite(origin[2])) {
-            if (sample.lc_simtime_valid) {
-                const float delta_ticks=(simtime-sample.lc_simtime)/interval;
-                if (delta_ticks<0.f || (delta_ticks>0.f && delta_ticks<=64.f)) {
-                    const float dx=origin[0]-sample.lc_origin[0], dy=origin[1]-sample.lc_origin[1], dz=origin[2]-sample.lc_origin[2];
-                    sample.lc_teleport=dx*dx+dy*dy+dz*dz>64.f*64.f;
-                }
-            }
-            sample.lc_origin=origin;
-            sample.lc_simtime=simtime;
-            sample.lc_simtime_valid=true;
-        }
-        const auto tickbase=field<std::int32_t>(local,offset(0x43468BC4u,0x434693D8u,0x3D10B94Cu));
-        if (std::abs(tickbase-sample.lc_max_tickbase)>64) sample.lc_max_tickbase=0;
-        if (tickbase>sample.lc_max_tickbase) sample.lc_max_tickbase=tickbase;
-        else if (tickbase<sample.lc_max_tickbase)
-            sample.lc_defensive=std::min(14,std::max(0,sample.lc_max_tickbase-tickbase-1))>0;
-        const auto velocity=field<std::array<float,3>>(local,offset(0x4346A8E4u,0x434688CCu,0x36375C23u));
-        const auto flags=field<std::uint32_t>(local,offset(0x43468C24u,0x434688D0u,0xE2FBE695u));
-        float speed_sqr=0.f;
-        if (std::isfinite(velocity[0]) && std::isfinite(velocity[1]) && std::isfinite(velocity[2]))
-            speed_sqr=velocity[0]*velocity[0]+velocity[1]*velocity[1]+velocity[2]*velocity[2];
-        const bool on_ground=(flags&1u)!=0;
-        const bool breaking=sample.lc_teleport||sample.lc_defensive;
-        const bool can_break=speed_sqr>280.f*280.f && (!on_ground || !enabled(0x8494FC0Du));
-        if (breaking || can_break)
-            esp::draw_indicator(context.scripts,queue,cursor,"LC",breaking ? 0xFF15C27Bu : 0xFF0000FFu,
-                                context.indicator_layout,-1,-1.f);
     }
 }
 void SIMPLE_HUD draw_ping(void*, ui::RenderQueue* queue, void* local, std::int32_t* cursor) {

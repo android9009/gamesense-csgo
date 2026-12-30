@@ -9,6 +9,7 @@
 #include "skeet/client/player_state.hpp"
 #include "skeet/players/state.hpp"
 #include <deque>
+#include <string>
 
 namespace skeet::rage {
 struct ShotLogSettings;
@@ -130,6 +131,7 @@ public:
     virtual std::int32_t current_command() = 0; // engine virtual +334
     virtual std::int32_t local_player_index() = 0; // local networkable +28
     virtual float engine_time() = 0; // engine virtual +38, x87 float return
+    virtual std::string player_name(std::int32_t) { return {}; }
     virtual ShotFeedbackEntity local_player() = 0;
     virtual ShotFeedbackEntity entity_by_index(std::int32_t) = 0;
     virtual ShotFeedbackEntity entity_by_handle(std::uint32_t) = 0;
