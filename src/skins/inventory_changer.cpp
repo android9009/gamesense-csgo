@@ -89,6 +89,34 @@ void inventory_log(std::string& last, const char* format, ...) {
         engine::debug_log_line("inventory changer: %s", buffer);
     }
 }
+// Buffered per-sync diagnostics: lines are collected into one string and
+// emitted only when the whole buffer changed since the previous sync, so a
+// steady-state tick logs nothing instead of re-printing the plan every
+// 15 frames (a single session produced a multi-megabyte log that way).
+void dump_append(std::string& dump, const char* format, ...) {
+    char buffer[512]{};
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(buffer, sizeof buffer, format, args);
+    va_end(args);
+    dump += buffer;
+    dump += '\n';
+}
+void dump_emit_if_changed(std::string& last, const std::string& dump) {
+    if (dump == last)
+        return;
+    last = dump;
+    std::size_t pos = 0;
+    while (pos < dump.size()) {
+        const auto nl = dump.find('\n', pos);
+        const auto line = dump.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
+        if (!line.empty())
+            engine::debug_log_line("inventory changer: %s", line.c_str());
+        if (nl == std::string::npos)
+            break;
+        pos = nl + 1;
+    }
+}
 void digest_byte(std::uint32_t& digest, std::uint8_t byte) noexcept {
     digest ^= byte;
     digest *= 16777619u; // FNV-1a
@@ -198,8 +226,8 @@ std::vector<FakeInventoryItem> plan_fake_inventory_items(const Settings& setting
         if (catalog && (ct ? settings.agent_ct.value : settings.agent_t.value) != 0) {
             const auto index = ct ? settings.agent_model_ct.value : settings.agent_model_t.value;
             if (index >= 0) {
-                static std::string agent_log;
-                inventory_log(agent_log, "cp agent-lookup team=%d index=%d catalog=%p vtable=%p",
+                static std::string agent_log[2];
+                inventory_log(agent_log[team - 2], "cp agent-lookup team=%d index=%d catalog=%p vtable=%p",
                               team, index, static_cast<const void*>(catalog),
                               reinterpret_cast<const void*>(field<std::uintptr_t>(catalog, 0)));
                 for (const auto& choice : const_cast<Catalog&>(*catalog).agent_models(team)) {
@@ -332,7 +360,30 @@ std::int32_t NativeInventoryChanger::loadout_slot_for(void* view, std::int32_t t
                           ? bindings_->get_definition_loadout_slot(definition, team)
                           : field<std::int32_t>(definition,
                                                 kDefinitionLoadoutSlots + std::ptrdiff_t(team) * 4);
-    return slot >= 0 && slot < kLoadoutSlotsPerTeam ? slot : -1;
+    if (slot >= 0 && slot < kLoadoutSlotsPerTeam)
+        return slot;
+    // Some definitions carry -1 for a team in the slot array even for
+    // weapons usable on that side (and genuinely for side-restricted ones
+    // like FAMAS on T). Dump the raw array once per (definition, team) so
+    // the log shows whether the other team's entry exists to fall back to.
+    void* const econ = field<void*>(view, kViewSocData);
+    const auto defindex =
+        plausible_pointer(econ) ? field<std::uint16_t>(econ, kDefinition) : std::uint16_t(0);
+    static std::string slot_diag_seen;
+    char key[64]{};
+    std::snprintf(key, sizeof key, "%p:%d;", definition, team);
+    if (slot_diag_seen.find(key) == std::string::npos) {
+        slot_diag_seen += key;
+        engine::debug_log_line(
+            "inventory changer: cp slotdiag def=%u team=%d raw=%d s1=%d s2=%d s3=%d s268=%d "
+            "defptr=%p view=%p",
+            unsigned(defindex), team, slot,
+            field<std::int32_t>(definition, kDefinitionLoadoutSlots + 4),
+            field<std::int32_t>(definition, kDefinitionLoadoutSlots + 8),
+            field<std::int32_t>(definition, kDefinitionLoadoutSlots + 12),
+            field<std::int32_t>(definition, 0x268), definition, view);
+    }
+    return -1;
 }
 bool NativeInventoryChanger::equip_in_loadout(void* inventory, void* view, std::uint64_t item_id,
                                               std::int32_t team, bool agent) {
@@ -551,14 +602,16 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
     // Plan before touching any game inventory API: the frame tick runs this
     // every 15 frames, and with nothing selected and nothing tracked there is
     // no reason to call FindSOCache/CreateBaseTypeCache/GetItemSchema at all.
-    static std::string checkpoint_log;
-    inventory_log(checkpoint_log, "cp plan-begin catalog=%p", static_cast<const void*>(catalog));
+    std::string plan_dump;
+    dump_append(plan_dump, "cp plan-begin catalog=%p", static_cast<const void*>(catalog));
     const auto plan = plan_fake_inventory_items(settings, overrides, catalog);
-    inventory_log(checkpoint_log, "cp plan-done n=%zu", plan.size());
+    dump_append(plan_dump, "cp plan-done n=%zu", plan.size());
     for (const auto& spec : plan)
-        inventory_log(checkpoint_log, "cp plan-item def=%u paint=%d team=%d agent=%d id=%llx",
-                      unsigned(spec.definition), spec.paintkit, spec.team, spec.agent ? 1 : 0,
-                      static_cast<unsigned long long>(spec.item_id));
+        dump_append(plan_dump, "cp plan-item def=%u paint=%d team=%d agent=%d id=%llx",
+                    unsigned(spec.definition), spec.paintkit, spec.team, spec.agent ? 1 : 0,
+                    static_cast<unsigned long long>(spec.item_id));
+    static std::string last_plan_dump;
+    dump_emit_if_changed(last_plan_dump, plan_dump);
     // Reconcile on every tick: the fake items are a mirror of the current
     // selections, so anything the plan no longer contains (re-picked or
     // disabled skins) leaves the inventory again instead of accumulating
@@ -568,19 +621,22 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
                       created_.size());
         return;
     }
+    std::string slot_dump;
+    static std::string last_slot_dump;
     void* const cache = base_type_cache(inventory);
     const auto removed = prune_stale(inventory, cache, plan);
-    inventory_log(checkpoint_log, "cp prune-done removed=%zu tracked=%zu", removed,
-                  created_.size());
+    dump_append(slot_dump, "cp prune-done removed=%zu tracked=%zu", removed, created_.size());
     enabled_ = !plan.empty() || !created_.empty();
     if (plan.empty()) {
         inventory_log(last_log_, "sync plan=0 present=0 added=0 failed=0 removed=%zu tracked=%zu",
                       removed, created_.size());
+        dump_emit_if_changed(last_slot_dump, slot_dump);
         return;
     }
     if (!cache) {
         inventory_log(last_log_, "stop=no-type-cache inv=%p steam=%llx", inventory,
                       static_cast<unsigned long long>(steam_id));
+        dump_emit_if_changed(last_slot_dump, slot_dump);
         return; // inventory not subscribed yet; next tick retries
     }
     void* const schema = bindings_->get_item_schema();
@@ -596,18 +652,42 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
         std::vector<std::uint32_t> real_tokens;
         auto** const elements = field<void**>(inventory, kInventoryViewVector);
         const auto count = field<std::int32_t>(inventory, kInventoryViewVectorSize);
+        // One-time vector census: distinguishes "account has no real econ
+        // items" (reals legitimately 0, tokens 1..N are correct) from a
+        // scan that misses real views (soc-data field wrong for them).
+        const auto expect_vt =
+            bindings_->text_begin
+                ? reinterpret_cast<std::uintptr_t>(bindings_->text_begin) - 0x1000 + 0xCBA120
+                : std::uintptr_t(0);
+        std::int32_t diag_views = 0, diag_vt = 0, diag_econs = 0, diag_fakes = 0;
+        std::uint64_t diag_first_real_id = 0;
+        std::uint16_t diag_first_real_def = 0;
+        std::uint32_t diag_first_real_tok = 0;
+        bool diag_have_real = false;
         if (plausible_pointer(elements) && count > 0 && count < 8192) {
             for (std::int32_t i = 0; i < count; ++i) {
                 void* const view = elements[i];
                 if (!plausible_pointer(view))
                     continue;
+                ++diag_views;
+                if (expect_vt && field<std::uintptr_t>(view, 0) == expect_vt)
+                    ++diag_vt;
                 void* const econ = field<void*>(view, kViewSocData);
                 if (!plausible_pointer(econ))
                     continue;
+                ++diag_econs;
                 const auto id = field<std::uint64_t>(econ, kItemId);
-                if ((id & 0xE000000000000000ULL) == 0xE000000000000000ULL)
+                if ((id & 0xE000000000000000ULL) == 0xE000000000000000ULL) {
+                    ++diag_fakes;
                     continue; // one of ours; its token is not a real one
+                }
                 const auto tok = field<std::uint32_t>(econ, kInventoryToken);
+                if (!diag_have_real) {
+                    diag_have_real = true;
+                    diag_first_real_id = id;
+                    diag_first_real_def = field<std::uint16_t>(econ, kDefinition);
+                    diag_first_real_tok = tok;
+                }
                 if (tok)
                     real_tokens.push_back(tok);
             }
@@ -616,8 +696,18 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
             std::sort(real_tokens.begin(), real_tokens.end());
             token_base = real_tokens[real_tokens.size() / 2];
         }
-        inventory_log(checkpoint_log, "cp token-base=%u reals=%zu", token_base,
-                      real_tokens.size());
+        dump_append(slot_dump, "cp token-base=%u reals=%zu", token_base, real_tokens.size());
+        static void* tokdiag_inventory = nullptr;
+        if (tokdiag_inventory != inventory) {
+            tokdiag_inventory = inventory;
+            engine::debug_log_line(
+                "inventory changer: cp tokdiag inv=%p count=%d views=%d vtviews=%d econs=%d "
+                "fakes=%d reals=%zu expectvt=%llx firstreal id=%llx def=%u tok=%u",
+                inventory, count, diag_views, diag_vt, diag_econs, diag_fakes, real_tokens.size(),
+                static_cast<unsigned long long>(expect_vt),
+                static_cast<unsigned long long>(diag_first_real_id), unsigned(diag_first_real_def),
+                diag_first_real_tok);
+        }
     }
     const auto set_attribute = [&](void* item, std::int32_t index, void* value) {
         if (!schema)
@@ -636,10 +726,16 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
     for (const auto& spec : plan) {
         if (void* const existing = bindings_->get_inventory_item_by_id(inventory, spec.item_id)) {
             created_.try_emplace(spec.item_id, nullptr);
-            inventory_log(checkpoint_log, "cp slot-present def=%u team=%d slot=%d view=%p",
-                          unsigned(spec.definition), spec.team,
-                          loadout_slot_for(existing, spec.team), existing);
-            if (equip_in_loadout(inventory, existing, spec.item_id, spec.team, spec.agent))
+            dump_append(slot_dump, "cp slot-present def=%u team=%d slot=%d alt=%d view=%p",
+                        unsigned(spec.definition), spec.team, loadout_slot_for(existing, spec.team),
+                        loadout_slot_for(existing, spec.team == 2 ? 3 : 2), existing);
+            // Side-restricted weapons from a legacy shared record carry no
+            // loadout slot for the planner's team (FAMAS on T and the
+            // like): equip on the other side instead of silently leaving
+            // the item unequipped in the game loadout UI.
+            if (equip_in_loadout(inventory, existing, spec.item_id, spec.team, spec.agent) ||
+                equip_in_loadout(inventory, existing, spec.item_id, spec.team == 2 ? 3 : 2,
+                                 spec.agent))
                 ++equipped;
             ++present;
             continue;
@@ -690,14 +786,17 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
         }
         created_[spec.item_id] = item;
         void* const view = bindings_->get_inventory_item_by_id(inventory, spec.item_id);
-        inventory_log(checkpoint_log, "cp slot-added def=%u team=%d slot=%d view=%p",
-                      unsigned(spec.definition), spec.team,
-                      view ? loadout_slot_for(view, spec.team) : -2, view);
-        if (equip_in_loadout(inventory, view, spec.item_id, spec.team, spec.agent))
+        dump_append(slot_dump, "cp slot-added def=%u team=%d slot=%d alt=%d view=%p",
+                    unsigned(spec.definition), spec.team,
+                    view ? loadout_slot_for(view, spec.team) : -2,
+                    view ? loadout_slot_for(view, spec.team == 2 ? 3 : 2) : -2, view);
+        if (equip_in_loadout(inventory, view, spec.item_id, spec.team, spec.agent) ||
+            equip_in_loadout(inventory, view, spec.item_id, spec.team == 2 ? 3 : 2, spec.agent))
             ++equipped;
         ++added;
     }
     inventory_log(last_log_, "sync plan=%zu present=%zu added=%zu failed=%zu equipped=%zu removed=%zu tracked=%zu",
                   plan.size(), present, added, failed, equipped, removed, created_.size());
+    dump_emit_if_changed(last_slot_dump, slot_dump);
 }
 } // namespace skeet::skins
