@@ -77,5 +77,8 @@ struct JitterTracking {
         return delta <= kJitterUnconfirmedMissTicks && delta >= -kJitterUnconfirmedMissTicks;
     }
 };
+// fix89: устойчивая сторона по применённым оценкам последних тиков
+// (Lua resolver repeats), -1 если серии нет.
+std::int8_t jitter_repeat_attempt(const JitterTracking&, std::int32_t latest_tick) noexcept;
 void correct_jitter_history(lagcomp::RecordRing&, JitterTracking&) noexcept;
 } // namespace skeet::resolver_runtime

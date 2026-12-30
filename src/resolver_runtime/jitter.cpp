@@ -72,6 +72,26 @@ JitterPoseEstimate estimate_jitter_pose(float eye_yaw, float animation_yaw,
         return {anchor};
     return closest_pose(anchor, {eye, eye - maximum_yaw, eye + maximum_yaw}, confidence_margin);
 }
+std::int8_t jitter_repeat_attempt(const JitterTracking& tracking,
+                                  std::int32_t latest_tick) noexcept {
+    std::int32_t counts[3]{};
+    std::int32_t applied = 0;
+    for (const auto& evidence : tracking.records) {
+        if (!evidence.applied() || evidence.tick < 0)
+            continue;
+        if (latest_tick >= 0 &&
+            (evidence.tick > latest_tick || latest_tick - evidence.tick > 16))
+            continue;
+        ++counts[evidence.estimate.attempt];
+        ++applied;
+    }
+    if (applied < 5)
+        return -1;
+    for (std::int32_t attempt = 0; attempt < 3; ++attempt)
+        if (counts[attempt] >= 5 && counts[attempt] * 2 > applied)
+            return std::int8_t(attempt);
+    return -1;
+}
 const char* jitter_decision_name(JitterDecision decision) noexcept {
     switch (decision) {
     case JitterDecision::animation_yaw: return "animation-yaw-prior";

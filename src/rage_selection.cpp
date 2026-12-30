@@ -92,6 +92,30 @@ RagePointSelection select_rage_points(std::span<const RagePointScore> points,
             }
         }
     }
+    if (prefer_safe && !(points[result.primary].flags & 1U)) {
+        // fix89: сейф-поинт, почти не уступающий основной точке по урону и
+        // шансу (>=90%), становится основной — центр хитбокса прощает ошибку
+        // позы резолвера. Старая основная уходит в alternate, если есть место.
+        std::size_t safe = no_rage_point;
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            if (!(points[i].flags & 1U))
+                continue;
+            if (safe == no_rage_point || points[i].priority > points[safe].priority)
+                safe = i;
+        }
+        const auto& current = points[result.primary];
+        if (safe != no_rage_point && points[safe].damage * 10 >= current.damage * 9 &&
+            points[safe].chance * 10.0f >= current.chance * 9.0f) {
+            if (result.alternate_first == no_rage_point) {
+                result.alternate_first = result.primary;
+                result.candidate_flags |= 8U;
+            } else if (result.alternate_second == no_rage_point) {
+                result.alternate_second = result.primary;
+                result.candidate_flags |= 0x10U;
+            }
+            result.primary = safe;
+        }
+    }
     return result;
 }
 
