@@ -428,6 +428,11 @@ InventoryChangerBindings inventory_bindings(const ClientImage& image) {
             image, "55 8B EC 8B 55 08 83 EC 10 8B C2");
     bindings.get_soc_data = optional_function<InventoryChangerBindings::GetSOCData>(
         image, "55 8B EC 83 E4 F0 83 EC 18 56 8B F1 57 8B 86");
+    bindings.get_item_definition = optional_function<InventoryChangerBindings::GetItemDefinition>(
+        image, "55 8B EC 51 53 8B D9 8B 0D ? ? ? ? 56 57 8B B9 0C 10 00 00 85 FF");
+    bindings.get_definition_loadout_slot =
+        optional_function<InventoryChangerBindings::GetDefinitionLoadoutSlot>(
+            image, "55 8B EC 8B 45 08 8D 50 FF 83 EA 01 83 FA 02 77 0B 8B 84 81 8C 02 00 00 5D C2 04 00");
     bindings.text_begin = image.base + 0x1000u;
     bindings.text_end = image.base + 0xB39409u;
     bindings.rdata_begin = image.base + 0xB3A000u;
@@ -539,7 +544,7 @@ InventoryChangerBindings inventory_bindings(const ClientImage& image) {
     // which signature missed instead of disabling the feature silently.
     debug_log_line(
         "inventory bindings: create_match=%p candidate=%p setattr=%p schema=%p add=%p "
-        "findso=%p basecache=%p byid=%p socdata=%p localinv=%p gc=%p ready=%d "
+        "findso=%p basecache=%p byid=%p socdata=%p loadef=%p loadslot=%p localinv=%p gc=%p ready=%d "
         "create_variant=%d create_matches=%zu add_variant=%d add_matches=%zu",
         static_cast<const void*>(create_match), static_cast<const void*>(create_candidate),
         reinterpret_cast<const void*>(bindings.set_dynamic_attribute_value),
@@ -549,6 +554,8 @@ InventoryChangerBindings inventory_bindings(const ClientImage& image) {
         reinterpret_cast<const void*>(bindings.create_base_type_cache),
         reinterpret_cast<const void*>(bindings.get_inventory_item_by_id),
         reinterpret_cast<const void*>(bindings.get_soc_data),
+        reinterpret_cast<const void*>(bindings.get_item_definition),
+        reinterpret_cast<const void*>(bindings.get_definition_loadout_slot),
         static_cast<const void*>(bindings.local_inventory_global),
         static_cast<const void*>(bindings.gc_client_system_global), bindings.ready() ? 1 : 0,
         create_variant, create_matches, add_variant, add_matches);

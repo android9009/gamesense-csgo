@@ -33,6 +33,14 @@ constexpr std::ptrdiff_t kInventoryViewVector = 0x2C;
 // C_EconItemView's SO-data pointer: what the game's GetSOCData returns
 // (fast path reads exactly this field).
 constexpr std::ptrdiff_t kViewSocData = 0x210;
+// CPlayerInventory loadout item-ID array: one uint64 per (team, slot) at
+// kLoadoutItemIds + (team*57 + slot)*8. Teams are raw CS team numbers
+// (2 = T, 3 = CT), slots run 0..56. The game's loadout getter reads this
+// array (and validates the item's own per-team slot against it), so writing
+// a fake item's ID here is what makes the inventory UI show the item as
+// equipped for that team.
+constexpr std::ptrdiff_t kLoadoutItemIds = 0xD8;
+constexpr std::int32_t kLoadoutSlotsPerTeam = 57;
 // Econ attribute definition indices (items_game.txt): 6 set item texture
 // prefab (paint kit), 7 paint seed, 8 wear, 80 kill eater (StatTrak count).
 constexpr std::int32_t kPaintAttribute = 6;
@@ -191,6 +199,8 @@ bool NativeInventoryChanger::remove_one(void* inventory, void* cache, std::uint6
     void* econ_item = created;
     if (view && bindings_->get_soc_data)
         econ_item = bindings_->get_soc_data(view);
+    if (view)
+        unequip_in_loadout(inventory, view, item_id);
     if (view) {
         // Unlink the view first so the UI cannot follow it into the
         // removed shared object. The view allocation itself is left
@@ -263,6 +273,42 @@ std::size_t NativeInventoryChanger::prune_stale(void* inventory, void* cache,
         created_.erase(id);
     }
     return removed;
+}
+std::int32_t NativeInventoryChanger::loadout_slot_for(void* view, std::int32_t team) {
+    if (!bindings_ || !view || !bindings_->get_item_definition ||
+        !bindings_->get_definition_loadout_slot)
+        return -1;
+    void* const definition = bindings_->get_item_definition(view, team);
+    if (!definition)
+        return -1;
+    const auto slot = bindings_->get_definition_loadout_slot(definition, team);
+    return slot >= 0 && slot < kLoadoutSlotsPerTeam ? slot : -1;
+}
+bool NativeInventoryChanger::equip_in_loadout(void* inventory, void* view, std::uint64_t item_id,
+                                              std::int32_t team) {
+    if (!inventory || !view || (team != 2 && team != 3))
+        return false;
+    const auto slot = loadout_slot_for(view, team);
+    if (slot < 0)
+        return false;
+    assign<std::uint64_t>(inventory,
+                          kLoadoutItemIds +
+                              (std::ptrdiff_t(team) * kLoadoutSlotsPerTeam + slot) * 8,
+                          item_id);
+    return true;
+}
+void NativeInventoryChanger::unequip_in_loadout(void* inventory, void* view, std::uint64_t item_id) {
+    if (!inventory || !view)
+        return;
+    for (const std::int32_t team : {2, 3}) {
+        const auto slot = loadout_slot_for(view, team);
+        if (slot < 0)
+            continue;
+        const auto offset = kLoadoutItemIds +
+                            (std::ptrdiff_t(team) * kLoadoutSlotsPerTeam + slot) * 8;
+        if (field<std::uint64_t>(inventory, offset) == item_id)
+            assign<std::uint64_t>(inventory, offset, 0);
+    }
 }
 std::size_t NativeInventoryChanger::remove_tracked(void* inventory) {
     std::size_t removed = 0;
@@ -481,10 +527,12 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
         if (definition)
             bindings_->set_dynamic_attribute_value(item, definition, value);
     };
-    std::size_t present = 0, added = 0, failed = 0;
+    std::size_t present = 0, added = 0, failed = 0, equipped = 0;
     for (const auto& spec : plan) {
-        if (bindings_->get_inventory_item_by_id(inventory, spec.item_id)) {
+        if (void* const existing = bindings_->get_inventory_item_by_id(inventory, spec.item_id)) {
             created_.try_emplace(spec.item_id, nullptr);
+            if (equip_in_loadout(inventory, existing, spec.item_id, spec.team))
+                ++equipped;
             ++present;
             continue;
         }
@@ -533,9 +581,13 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
             continue;
         }
         created_[spec.item_id] = item;
+        if (equip_in_loadout(inventory,
+                             bindings_->get_inventory_item_by_id(inventory, spec.item_id),
+                             spec.item_id, spec.team))
+            ++equipped;
         ++added;
     }
-    inventory_log(last_log_, "sync plan=%zu present=%zu added=%zu failed=%zu removed=%zu tracked=%zu",
-                  plan.size(), present, added, failed, removed, created_.size());
+    inventory_log(last_log_, "sync plan=%zu present=%zu added=%zu failed=%zu equipped=%zu removed=%zu tracked=%zu",
+                  plan.size(), present, added, failed, equipped, removed, created_.size());
 }
 } // namespace skeet::skins

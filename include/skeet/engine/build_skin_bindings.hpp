@@ -23,6 +23,8 @@ struct InventoryChangerBindings {
     using CreateBaseTypeCache = void*(__thiscall*)(void*, std::int32_t);
     using GetInventoryItemByID = void*(__thiscall*)(void*, std::uint64_t);
     using GetSOCData = void*(__thiscall*)(void*);
+    using GetItemDefinition = void*(__thiscall*)(void*, std::int32_t);
+    using GetDefinitionLoadoutSlot = std::int32_t(__thiscall*)(void*, std::int32_t);
 #else
     using CreateEconItem = void* (*)();
     using SetDynamicAttributeValue = int (*)(void*, void*, void*);
@@ -32,6 +34,8 @@ struct InventoryChangerBindings {
     using CreateBaseTypeCache = void* (*)(void*, std::int32_t);
     using GetInventoryItemByID = void* (*)(void*, std::uint64_t);
     using GetSOCData = void* (*)(void*);
+    using GetItemDefinition = void* (*)(void*, std::int32_t);
+    using GetDefinitionLoadoutSlot = std::int32_t (*)(void*, std::int32_t);
 #endif
     CreateEconItem create_econ_item = nullptr;
     SetDynamicAttributeValue set_dynamic_attribute_value = nullptr;
@@ -41,6 +45,10 @@ struct InventoryChangerBindings {
     CreateBaseTypeCache create_base_type_cache = nullptr;
     GetInventoryItemByID get_inventory_item_by_id = nullptr;
     GetSOCData get_soc_data = nullptr; // removal only; not required to inject
+    // Loadout-equip chain (view -> definition -> per-team loadout slot);
+    // optional: without them items are created but not auto-equipped.
+    GetItemDefinition get_item_definition = nullptr;
+    GetDefinitionLoadoutSlot get_definition_loadout_slot = nullptr;
     // Addresses of the game's pointer globals (contents are read live):
     // g_pLocalInventory-style cell and the GC client system singleton cell.
     void** local_inventory_global = nullptr;

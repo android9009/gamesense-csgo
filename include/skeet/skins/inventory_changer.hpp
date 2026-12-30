@@ -62,6 +62,13 @@ private:
     // injection) fake items whose IDs are absent from the plan.
     std::size_t prune_stale(void* inventory, void* cache,
                             const std::vector<FakeInventoryItem>& plan);
+    // Loadout equip: resolves the item's per-team loadout slot through the
+    // game's own definition chain and writes the fake item's ID into the
+    // inventory loadout array, so the game itself treats the item as
+    // equipped for that team/slot ("replace for T/CT" state).
+    std::int32_t loadout_slot_for(void* view, std::int32_t team);
+    bool equip_in_loadout(void* inventory, void* view, std::uint64_t item_id, std::int32_t team);
+    void unequip_in_loadout(void* inventory, void* view, std::uint64_t item_id);
     std::size_t remove_tracked(void* inventory);
     // One-shot reconnaissance used while the creator signature is
     // unresolved: locates the CEconItem vtable through a real inventory
