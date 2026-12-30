@@ -49,7 +49,8 @@ public:
                           NativeInventoryBindings{bindings.engine_client, resolver,
                                                   bindings.counter_rows, bindings.counters,
                                                   bindings.offsets, &registry.descriptors,
-                                                  bindings.settings, bindings.inventory_changer},
+                                                  bindings.settings, bindings.inventory_changer,
+                                                  bindings.catalog},
                           bindings.random, bindings.refresh);
         register_inventory_frame_runtime(&*inventory);
         updates.append_inventory(entity_receiver, *inventory); //434902F7 /4333BF32

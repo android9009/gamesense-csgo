@@ -9,6 +9,7 @@
 #include <vector>
 
 namespace skeet::skins {
+class Catalog;
 // One fake CEconItem derived from a skin-changer selection. Pure data: the
 // planner below never touches engine objects, so it can be exercised against
 // authored Settings fixtures without a live client.
@@ -20,6 +21,7 @@ struct FakeInventoryItem {
     float wear = 0.0f;
     bool stattrak = false;
     std::int32_t team = 0; // 2 = T, 3 = CT, 0 = shared legacy record
+    bool agent = false; // agent items occupy loadout slot 56 (definition slot 55)
 };
 bool operator==(const FakeInventoryItem&, const FakeInventoryItem&) noexcept;
 std::uint64_t fake_inventory_item_id(std::uint16_t definition, std::int32_t paintkit,
@@ -32,7 +34,8 @@ std::uint64_t fake_inventory_item_id(std::uint16_t definition, std::int32_t pain
 // nothing to the inventory); knives and gloves are emitted on their model
 // selection alone, exactly like the cosmetic changers treat them.
 std::vector<FakeInventoryItem> plan_fake_inventory_items(const Settings&,
-                                                         const TeamWeaponLoadout* overrides);
+                                                         const TeamWeaponLoadout* overrides,
+                                                         const Catalog* catalog = nullptr);
 
 // Injects the planned items into the game's own local inventory as real
 // CEconItem shared objects (type cache 1), so they show up in the CS:GO
@@ -45,12 +48,14 @@ std::vector<FakeInventoryItem> plan_fake_inventory_items(const Settings&,
 // skins) are removed from the inventory again. Sync runs whenever the
 // bindings resolve (no menu toggle); full removal is best-effort when the
 // GC cache is rebuilt.
-// Agents and masks are not emitted yet: their selections stay cosmetic-only.
+// Agents are emitted when a catalog is supplied (their schema definition
+// IDs come from it); masks stay cosmetic-only.
 class NativeInventoryChanger {
 public:
     explicit NativeInventoryChanger(const engine::InventoryChangerBindings* bindings) noexcept
         : bindings_(bindings) {}
-    void sync(const Settings&, const TeamWeaponLoadout* overrides);
+    void sync(const Settings&, const TeamWeaponLoadout* overrides,
+              const Catalog* catalog = nullptr);
 
 private:
     void* base_type_cache(void* inventory);
@@ -67,7 +72,8 @@ private:
     // inventory loadout array, so the game itself treats the item as
     // equipped for that team/slot ("replace for T/CT" state).
     std::int32_t loadout_slot_for(void* view, std::int32_t team);
-    bool equip_in_loadout(void* inventory, void* view, std::uint64_t item_id, std::int32_t team);
+    bool equip_in_loadout(void* inventory, void* view, std::uint64_t item_id, std::int32_t team,
+                          bool agent = false);
     void unequip_in_loadout(void* inventory, void* view, std::uint64_t item_id);
     std::size_t remove_tracked(void* inventory);
     // One-shot reconnaissance used while the creator signature is

@@ -222,7 +222,7 @@ struct SkinsRuntimeOwner::Data {
                      cell<const std::byte*>(storage, 0x43467EF4u),
                      cell<const std::int32_t*>(storage, 0x434670C4u), storage.offsets().globals,
                      death, death_fields, storage.event_registry(), &settings,
-                     &inventory_bindings},
+                     &inventory_bindings, &schema.catalog()},
                     {settings, cosmetics, cell<void*>(storage, 0x4346A514u),
                      cell<void*>(storage, 0x43475808u)},
                     {settings, schema.catalog(), agent, cell<void*>(storage, 0x4346A890u),

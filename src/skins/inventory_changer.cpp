@@ -2,6 +2,7 @@
 #include "skeet/engine/debug_log.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include "skeet/skins/apply.hpp"
+#include "skeet/skins/catalog.hpp"
 #include "skeet/skins/models.hpp"
 #include <algorithm>
 #include <bit>
@@ -41,6 +42,9 @@ constexpr std::ptrdiff_t kViewSocData = 0x210;
 // equipped for that team.
 constexpr std::ptrdiff_t kLoadoutItemIds = 0xD8;
 constexpr std::int32_t kLoadoutSlotsPerTeam = 57;
+// Per-team loadout slot array inside CEconItemDefinition (what the game's
+// slot getter reads); used as a fallback when its signature misses.
+constexpr std::ptrdiff_t kDefinitionLoadoutSlots = 0x28C;
 // Econ attribute definition indices (items_game.txt): 6 set item texture
 // prefab (paint kit), 7 paint seed, 8 wear, 80 kill eater (StatTrak count).
 constexpr std::int32_t kPaintAttribute = 6;
@@ -92,7 +96,7 @@ void digest_word(std::uint32_t& digest, std::uint32_t word) noexcept {
 bool operator==(const FakeInventoryItem& a, const FakeInventoryItem& b) noexcept {
     return a.item_id == b.item_id && a.definition == b.definition &&
            a.paintkit == b.paintkit && a.seed == b.seed && a.wear == b.wear &&
-           a.stattrak == b.stattrak && a.team == b.team;
+           a.stattrak == b.stattrak && a.team == b.team && a.agent == b.agent;
 }
 std::uint64_t fake_inventory_item_id(std::uint16_t definition, std::int32_t paintkit,
                                      std::int32_t seed, float wear, bool stattrak,
@@ -109,10 +113,11 @@ std::uint64_t fake_inventory_item_id(std::uint16_t definition, std::int32_t pain
     return 0xE000000000000000ULL | (std::uint64_t(definition) << 32) | digest;
 }
 std::vector<FakeInventoryItem> plan_fake_inventory_items(const Settings& settings,
-                                                         const TeamWeaponLoadout* overrides) {
+                                                         const TeamWeaponLoadout* overrides,
+                                                         const Catalog* catalog) {
     std::vector<FakeInventoryItem> items;
     const auto push = [&](std::uint16_t definition, std::int32_t paintkit, std::int32_t seed,
-                          float wear, bool stattrak, std::int32_t team) {
+                          float wear, bool stattrak, std::int32_t team, bool agent = false) {
         for (const auto& existing : items) {
             if (existing.definition == definition && existing.paintkit == paintkit &&
                 existing.seed == seed && existing.wear == wear &&
@@ -126,6 +131,7 @@ std::vector<FakeInventoryItem> plan_fake_inventory_items(const Settings& setting
         item.wear = wear;
         item.stattrak = stattrak;
         item.team = team;
+        item.agent = agent;
         item.item_id = fake_inventory_item_id(definition, paintkit, seed, wear, stattrak, team);
         items.push_back(item);
     };
@@ -164,6 +170,20 @@ std::vector<FakeInventoryItem> plan_fake_inventory_items(const Settings& setting
             const auto paint = ct ? settings.glove_paint_ct.value : settings.glove_paint_t.value;
             if (definition > 0 && definition <= 65535)
                 push(std::uint16_t(definition), paint, 0, kGloveWear, false, team);
+        }
+        // Agents: the settings store the catalog choice index; the schema
+        // definition ID comes from the catalog (zero for legacy models).
+        if (catalog && (ct ? settings.agent_ct.value : settings.agent_t.value) != 0) {
+            const auto index = ct ? settings.agent_model_ct.value : settings.agent_model_t.value;
+            if (index >= 0) {
+                for (const auto& choice : const_cast<Catalog&>(*catalog).agent_models(team)) {
+                    if (choice.value == std::uint32_t(index) && choice.item_id > 0 &&
+                        choice.item_id <= 65535) {
+                        push(std::uint16_t(choice.item_id), 0, 0, 0.0f, false, team, true);
+                        break;
+                    }
+                }
+            }
         }
     }
     return items;
@@ -275,22 +295,30 @@ std::size_t NativeInventoryChanger::prune_stale(void* inventory, void* cache,
     return removed;
 }
 std::int32_t NativeInventoryChanger::loadout_slot_for(void* view, std::int32_t team) {
-    if (!bindings_ || !view || !bindings_->get_item_definition ||
-        !bindings_->get_definition_loadout_slot)
+    if (!bindings_ || !view || !bindings_->get_item_definition)
         return -1;
     void* const definition = bindings_->get_item_definition(view, team);
     if (!definition)
         return -1;
-    const auto slot = bindings_->get_definition_loadout_slot(definition, team);
+    // The game's slot getter reads [definition + 0x28C + team*4] for
+    // team 1..3; call it when resolved and read the same field otherwise.
+    const auto slot = bindings_->get_definition_loadout_slot
+                          ? bindings_->get_definition_loadout_slot(definition, team)
+                          : field<std::int32_t>(definition,
+                                                kDefinitionLoadoutSlots + std::ptrdiff_t(team) * 4);
     return slot >= 0 && slot < kLoadoutSlotsPerTeam ? slot : -1;
 }
 bool NativeInventoryChanger::equip_in_loadout(void* inventory, void* view, std::uint64_t item_id,
-                                              std::int32_t team) {
+                                              std::int32_t team, bool agent) {
     if (!inventory || !view || (team != 2 && team != 3))
         return false;
-    const auto slot = loadout_slot_for(view, team);
+    auto slot = loadout_slot_for(view, team);
     if (slot < 0)
         return false;
+    // Agents carry definition slot 55 but occupy loadout slot 56 (the game
+    // getter special-cases exactly that pair when validating).
+    if (agent && slot == 55)
+        slot = 56;
     assign<std::uint64_t>(inventory,
                           kLoadoutItemIds +
                               (std::ptrdiff_t(team) * kLoadoutSlotsPerTeam + slot) * 8,
@@ -304,10 +332,16 @@ void NativeInventoryChanger::unequip_in_loadout(void* inventory, void* view, std
         const auto slot = loadout_slot_for(view, team);
         if (slot < 0)
             continue;
-        const auto offset = kLoadoutItemIds +
-                            (std::ptrdiff_t(team) * kLoadoutSlotsPerTeam + slot) * 8;
-        if (field<std::uint64_t>(inventory, offset) == item_id)
-            assign<std::uint64_t>(inventory, offset, 0);
+        // Clear the resolved slot and, for the 55/56 agent pair, the mapped
+        // slot too (only ever when it still holds this exact item ID).
+        for (const std::int32_t candidate : {slot, std::int32_t(56)}) {
+            if (candidate != slot && slot != 55)
+                continue;
+            const auto offset = kLoadoutItemIds +
+                                (std::ptrdiff_t(team) * kLoadoutSlotsPerTeam + candidate) * 8;
+            if (field<std::uint64_t>(inventory, offset) == item_id)
+                assign<std::uint64_t>(inventory, offset, 0);
+        }
     }
 }
 std::size_t NativeInventoryChanger::remove_tracked(void* inventory) {
@@ -451,7 +485,8 @@ void NativeInventoryChanger::diagnose_create_candidate() {
     }
     engine::debug_log_line("inventory create diag: funcs=%zu callers_logged=%zu", funcs.size(), caller_logs);
 }
-void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoadout* overrides) {
+void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoadout* overrides,
+                                  const Catalog* catalog) {
     // No menu toggle by design: the changer runs whenever the bindings are
     // ready. The legacy inventory_changer config value is kept (existing
     // configs/Lua bindings) but no longer gates anything.
@@ -490,7 +525,7 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
     // Plan before touching any game inventory API: the frame tick runs this
     // every 15 frames, and with nothing selected and nothing tracked there is
     // no reason to call FindSOCache/CreateBaseTypeCache/GetItemSchema at all.
-    const auto plan = plan_fake_inventory_items(settings, overrides);
+    const auto plan = plan_fake_inventory_items(settings, overrides, catalog);
     // Reconcile on every tick: the fake items are a mirror of the current
     // selections, so anything the plan no longer contains (re-picked or
     // disabled skins) leaves the inventory again instead of accumulating
@@ -531,7 +566,7 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
     for (const auto& spec : plan) {
         if (void* const existing = bindings_->get_inventory_item_by_id(inventory, spec.item_id)) {
             created_.try_emplace(spec.item_id, nullptr);
-            if (equip_in_loadout(inventory, existing, spec.item_id, spec.team))
+            if (equip_in_loadout(inventory, existing, spec.item_id, spec.team, spec.agent))
                 ++equipped;
             ++present;
             continue;
@@ -583,7 +618,7 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
         created_[spec.item_id] = item;
         if (equip_in_loadout(inventory,
                              bindings_->get_inventory_item_by_id(inventory, spec.item_id),
-                             spec.item_id, spec.team))
+                             spec.item_id, spec.team, spec.agent))
             ++equipped;
         ++added;
     }

@@ -75,7 +75,7 @@ void NativeInventoryRuntime::sync_inventory() {
     // inventory), so it syncs even on ticks without a local player.
     if (bindings_.settings)
         inventory_changer_.sync(*bindings_.settings,
-                                team_config ? &team_config->value : nullptr);
+                                team_config ? &team_config->value : nullptr, bindings_.catalog);
 }
 void NativeInventoryRuntime::process(void* local_player, std::uintptr_t incoming) {
     const auto* team_config =

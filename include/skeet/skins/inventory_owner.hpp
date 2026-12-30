@@ -24,6 +24,7 @@ struct InventoryOwnerBindings {
     // Optional inventory-changer inputs; null keeps the layer disabled.
     Settings* settings = nullptr;
     const engine::InventoryChangerBindings* inventory_changer = nullptr;
+    const Catalog* catalog = nullptr; // agent definition IDs for the planner
 };
 
 std::size_t inventory_owner_size() noexcept;

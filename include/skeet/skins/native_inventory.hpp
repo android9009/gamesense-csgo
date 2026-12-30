@@ -1,4 +1,5 @@
 #pragma once
+#include "skeet/skins/catalog.hpp"
 #include "skeet/skins/config.hpp"
 #include "skeet/skins/inventory_changer.hpp"
 #include "skeet/skins/browser_counters.hpp"
@@ -22,6 +23,7 @@ struct NativeInventoryBindings {
     // Optional inventory-changer inputs; null keeps the layer disabled.
     const Settings* settings = nullptr;
     const engine::InventoryChangerBindings* inventory_changer = nullptr;
+    const Catalog* catalog = nullptr; // agent definition IDs for the planner
 };
 
 // Concrete entity-update receiver for 4347030C slot1. The incoming engine

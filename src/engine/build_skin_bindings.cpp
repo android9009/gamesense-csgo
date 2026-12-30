@@ -432,7 +432,7 @@ InventoryChangerBindings inventory_bindings(const ClientImage& image) {
         image, "55 8B EC 51 53 8B D9 8B 0D ? ? ? ? 56 57 8B B9 0C 10 00 00 85 FF");
     bindings.get_definition_loadout_slot =
         optional_function<InventoryChangerBindings::GetDefinitionLoadoutSlot>(
-            image, "55 8B EC 8B 45 08 8D 50 FF 83 EA 01 83 FA 02 77 0B 8B 84 81 8C 02 00 00 5D C2 04 00");
+            image, "55 8B EC 8B 45 08 8D 50 FF 83 FA 02 77 0B 8B 84 81 8C 02 00 00 5D C2 04 00");
     bindings.text_begin = image.base + 0x1000u;
     bindings.text_end = image.base + 0xB39409u;
     bindings.rdata_begin = image.base + 0xB3A000u;
