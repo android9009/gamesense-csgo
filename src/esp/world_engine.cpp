@@ -1,5 +1,6 @@
 #include "skeet/esp/world_engine.hpp"
 #include "skeet/engine/interface_call.hpp"
+#include "skeet/engine/debug_log.hpp"
 #include "skeet/esp/player_overlay.hpp"
 #include "world_engine_detail.hpp"
 
@@ -145,6 +146,13 @@ void WorldEntityEngine::bomb_box(ui::RenderQueue& queue, const EspFrameContext& 
 void WorldEntityEngine::dropped_bomb(ui::RenderQueue& queue, EspFrameOwner& owner,
                                      const EspFrameContext& frame, void* entity) {
     const auto& config = frame.world_config;
+    {
+        static int dropped_logs = 0;
+        if (dropped_logs++ < 10)
+            engine::debug_log_line("esp: cp bombesp dropped enabled=%d box=%d text=%d dist=%d ent=%p",
+                                   config.bomb.enabled.value ? 1 : 0, config.bomb_box.value ? 1 : 0,
+                                   config.bomb_text.value ? 1 : 0, config.bomb_distance.value ? 1 : 0, entity);
+    }
     if (!config.bomb.enabled.value || !(config.bomb_box.value || config.bomb_text.value || config.bomb_distance.value))
         return;
     if (bindings_.game_rules && *bindings_.game_rules &&

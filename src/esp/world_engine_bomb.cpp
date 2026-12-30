@@ -1,5 +1,6 @@
 #include "skeet/esp/world_engine.hpp"
 #include "skeet/engine/interface_call.hpp"
+#include "skeet/engine/debug_log.hpp"
 #include "world_engine_detail.hpp"
 #include <cstdio>
 
@@ -64,6 +65,12 @@ void WorldEntityEngine::planted_bomb(ui::RenderQueue& queue, EspFrameOwner& owne
                                      std::int32_t& cursor, const EspFrameContext& frame,
                                      RuntimePlayer& view, void* entity) {
     auto* const target = view.engine_entity;
+    {
+        static int planted_logs = 0;
+        if (planted_logs++ < 10)
+            engine::debug_log_line("esp: cp bombesp planted enabled=%d ent=%p",
+                                   frame.world_config.bomb.enabled.value ? 1 : 0, entity);
+    }
     if (!frame.world_config.bomb.enabled.value) return;
     const auto& offsets = bindings_.offsets;
     // Box, text and distance are independent of the countdown and of the

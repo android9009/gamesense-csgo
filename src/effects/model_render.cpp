@@ -786,22 +786,33 @@ const char* world_model_name(const void* info) noexcept {
 void ModelRenderRuntime::draw_model(void* studio, const ModelDrawArguments& args,
                                     const ModelDrawFrame& frame) {
     {
-        // Diagnostic (fix27): world draws cham nothing while panorama
-        // buy-menu previews do. Log each distinct gate triple once so the
-        // blocking condition (suppress byte / studio+0x260 / draw flags)
-        // becomes visible per render context in the debug log.
-        static std::array<std::array<std::uint32_t, 3>, 128> seen{};
+        // Diagnostic (fix28): log each distinct (gate triple, model name)
+        // once with its classification, so world draws can be told apart
+        // from panorama-preview draws and the blocking gate identified
+        // (fix27 showed previews pass with s260=0/3 while s260=2/flags
+        // 0x220 and flags 0x804 are blocked, but not which context owns
+        // which triple).
+        static std::array<std::array<std::uint32_t, 4>, 256> seen{};
         static std::size_t seen_count = 0;
-        const std::array<std::uint32_t, 3> key{frame.suppress_effects ? 1u : 0u,
+        const auto* gate_name = world_model_name(args.info);
+        std::uint32_t name_hash = 2166136261u;
+        if (gate_name)
+            for (const auto* p = gate_name; *p; ++p) {
+                name_hash ^= std::uint8_t(*p);
+                name_hash *= 16777619u;
+            }
+        const std::array<std::uint32_t, 4> key{frame.suppress_effects ? 1u : 0u,
                                                std::uint32_t(read<std::int32_t>(studio, 0x260)),
-                                               args.flags};
+                                               args.flags, name_hash};
         bool fresh = seen_count < seen.size();
         for (std::size_t i = 0; fresh && i < seen_count; ++i)
             fresh = seen[i] != key;
         if (fresh) {
             seen[seen_count++] = key;
-            engine::debug_log_line("model_render: cp gate sup=%d s260=%d flags=0x%x",
-                                   int(key[0]), int(key[1]), unsigned(args.flags));
+            const auto gate_category = classify(args.info, frame.classification);
+            engine::debug_log_line("model_render: cp gate2 sup=%d s260=%d flags=0x%x cat=%u name=%s",
+                                   int(key[0]), int(key[1]), unsigned(args.flags),
+                                   unsigned(gate_category), gate_name ? gate_name : "(null)");
         }
     }
     const auto saved = save_state(studio);
