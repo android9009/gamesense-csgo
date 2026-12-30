@@ -31,6 +31,12 @@ constexpr std::ptrdiff_t kPackedFields = 0x26;
 // CPlayerInventory's inventory-items CUtlVector (legacy inventory-changer
 // recipe); its element count sits at vector+4 like every 32-bit CUtlVector.
 constexpr std::ptrdiff_t kInventoryViewVector = 0x2C;
+// CUtlVector size (element count) inside the header at +0x2C: array +0x2C,
+// allocation count +0x30, grow size +0x34, size +0x38. Using the allocation
+// field as the count walks the uninitialized capacity tail and corrupts the
+// header on unlink -- the first real removal then poisons the next
+// AddEconItem, which iterates the size elements and dereferences garbage.
+constexpr std::ptrdiff_t kInventoryViewVectorSize = kInventoryViewVector + 0xC;
 // C_EconItemView's SO-data pointer: what the game's GetSOCData returns
 // (fast path reads exactly this field).
 constexpr std::ptrdiff_t kViewSocData = 0x210;
@@ -230,13 +236,13 @@ bool NativeInventoryChanger::remove_one(void* inventory, void* cache, std::uint6
         // removed shared object. The view allocation itself is left
         // to the game allocator rather than freed blind.
         auto** elements = field<void**>(inventory, kInventoryViewVector);
-        const auto count = field<std::int32_t>(inventory, kInventoryViewVector + 4);
-        if (elements && count > 0 && count < 8192) {
+        const auto count = field<std::int32_t>(inventory, kInventoryViewVectorSize);
+        if (plausible_pointer(elements) && count > 0 && count < 8192) {
             for (std::int32_t i = 0; i < count; ++i) {
                 if (elements[i] != view)
                     continue;
                 elements[i] = elements[count - 1];
-                assign<std::int32_t>(inventory, kInventoryViewVector + 4, count - 1);
+                assign<std::int32_t>(inventory, kInventoryViewVectorSize, count - 1);
                 break;
             }
         }
@@ -270,7 +276,7 @@ std::size_t NativeInventoryChanger::prune_stale(void* inventory, void* cache,
     if (!swept_) {
         swept_ = true;
         auto** const elements = field<void**>(inventory, kInventoryViewVector);
-        const auto count = field<std::int32_t>(inventory, kInventoryViewVector + 4);
+        const auto count = field<std::int32_t>(inventory, kInventoryViewVectorSize);
         if (plausible_pointer(elements) && count > 0 && count < 8192) {
             for (std::int32_t i = 0; i < count; ++i) {
                 void* const view = elements[i];
@@ -372,7 +378,7 @@ void NativeInventoryChanger::diagnose_create_candidate() {
     if (!inventory)
         return;
     auto** const elements = field<void**>(inventory, kInventoryViewVector);
-    const auto count = field<std::int32_t>(inventory, kInventoryViewVector + 4);
+    const auto count = field<std::int32_t>(inventory, kInventoryViewVectorSize);
     if (!elements || count <= 0 || count >= 8192)
         return;
     void* view = nullptr;
