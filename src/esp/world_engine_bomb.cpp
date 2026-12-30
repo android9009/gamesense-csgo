@@ -77,6 +77,8 @@ void WorldEntityEngine::planted_bomb(ui::RenderQueue& queue, EspFrameOwner& owne
                 frame.world_config.bomb_timer.value ? 1 : 0, entity);
     }
     if (!frame.world_config.bomb.enabled.value) return;
+    const bool bomb_feature = frame.feature_indicators &&
+                              (std::uint32_t(frame.feature_indicators->value) & 16384u);
     const auto& offsets = bindings_.offsets;
     // Box, text and distance are independent of the countdown and of the
     // arming byte: a freshly planted C4 must remain visible while it is still
@@ -133,32 +135,37 @@ void WorldEntityEngine::planted_bomb(ui::RenderQueue& queue, EspFrameOwner& owne
             std::snprintf(label, sizeof label, "%c - %.1fs", site, double(remaining));
         // Optional left-stack bomb indicator, independent of the at-bomb
         // timer text below (which the Timer toggle still gates).
-        if (length > 0 && frame.world_config.bomb_indicator.value)
+        if (length > 0 && bomb_feature)
             indicator({label, std::size_t(length)}, frame.world_config.bomb_timer_color.value, -1);
-        if (!frame.world_config.bomb_timer.value) return;
-        const auto defuse_end = field<float>(entity, offsets.bomb_defuse_end);
-        if (defuse_end > 0.0f && field<std::int32_t>(entity, offsets.bomb_defuser_state) == 1) {
-            const bool in_time = !(defuse_end > detonation);
-            const auto defuse_remaining = defuse_end - now;
-            const auto height = detail::truncate(
-                (float(detail::sub(queue.screen().y, 2)) * defuse_remaining) / 10.0f);
-            const auto foreground_height = queue.screen().y;
-            const auto background_height = queue.screen().y;
-            queue.rectangle({0, 0, 20, background_height, 0x73000000u});
-            const auto color = (in_time ? 0x7350FF00u : 0x73503200u) | (in_time ? 0x32u : 0xFFu);
-            queue.rectangle(
-                {1, detail::sub(detail::sub(foreground_height, height), 2), 18, height, color});
-        }
-        if (length > 0 && (have_screen || rect)) {
-            // Remaining time belongs to the bomb's own ESP, under its
-            // box/text stack; the damage entry in the left stack stays.
-            std::u16string text;
-            for (std::size_t i = 0; i < std::size_t(length); ++i)
-                text.push_back(char16_t(label[i]));
-            queue.text(center_x, stack_y, frame.world_config.bomb_timer_color.value, 0x14, 0, text);
+        if (frame.world_config.bomb_timer.value) {
+            const auto defuse_end = field<float>(entity, offsets.bomb_defuse_end);
+            if (defuse_end > 0.0f && field<std::int32_t>(entity, offsets.bomb_defuser_state) == 1) {
+                const bool in_time = !(defuse_end > detonation);
+                const auto defuse_remaining = defuse_end - now;
+                const auto height = detail::truncate(
+                    (float(detail::sub(queue.screen().y, 2)) * defuse_remaining) / 10.0f);
+                const auto foreground_height = queue.screen().y;
+                const auto background_height = queue.screen().y;
+                queue.rectangle({0, 0, 20, background_height, 0x73000000u});
+                const auto color = (in_time ? 0x7350FF00u : 0x73503200u) | (in_time ? 0x32u : 0xFFu);
+                queue.rectangle(
+                    {1, detail::sub(detail::sub(foreground_height, height), 2), 18, height, color});
+            }
+            if (length > 0 && (have_screen || rect)) {
+                // Remaining time belongs to the bomb's own ESP, under its
+                // box/text stack; the damage entry in the left stack stays.
+                std::u16string text;
+                for (std::size_t i = 0; i < std::size_t(length); ++i)
+                    text.push_back(char16_t(label[i]));
+                queue.text(center_x, stack_y, frame.world_config.bomb_timer_color.value, 0x14, 0, text);
+            }
         }
     }
     if (!(remaining > -1.0f))
+        return;
+    // Damage readout follows the at-bomb Timer toggle (legacy) or the
+    // Bomb feature indicator.
+    if (!frame.world_config.bomb_timer.value && !bomb_feature)
         return;
     if (field<std::uint8_t>(target, offsets.life_state))
         return;

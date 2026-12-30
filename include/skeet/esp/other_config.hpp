@@ -57,7 +57,7 @@ struct WorldEspConfig {
     ColorConfig dropped_weapon_text_color, dropped_weapon_glow_color;
     ColorConfig dropped_weapon_ammo_color, dropped_weapon_distance_color;
     ColoredWorldItem hostages, bomb;
-    BooleanConfig bomb_box, bomb_text, bomb_timer, bomb_glow, bomb_distance, bomb_indicator;
+    BooleanConfig bomb_box, bomb_text, bomb_timer, bomb_glow, bomb_distance;
     ColorConfig bomb_box_color, bomb_text_color, bomb_timer_color, bomb_glow_color, bomb_distance_color;
     BooleanConfig grenade_dropped_enable, grenade_dropped_icon, grenade_dropped_text, grenade_dropped_glow, grenade_dropped_distance;
     ColorConfig grenade_dropped_icon_color, grenade_dropped_text_color, grenade_dropped_glow_color, grenade_dropped_distance_color;

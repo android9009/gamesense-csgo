@@ -61,6 +61,8 @@ struct EspFrameInputs {
     PlayerEspConfig* teammate_config = nullptr;
     PlayerEspConfig* local_config = nullptr;
     void* const* camera_input = nullptr;
+    // Feature-indicator mask (OtherEspSettings); bit 16384 is the Bomb row.
+    const IntegerConfig* feature_indicators = nullptr;
 };
 struct EspFrameContext : EspFrameInputs {
     EspFrameContext(EspFrameInputs input, EnginePlayers& source, WorldEntityEngine& world)

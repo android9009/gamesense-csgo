@@ -196,6 +196,7 @@ OtherEspMenu::OtherEspMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentitie
     indicators.add_option("Fake lag", 2048);
     indicators.add_option("Desync circle", 4096);
     indicators.add_option("Fake lag circle", 8192);
+    indicators.add_option("Bomb", 16384);
     group.feature_color_controls = {
         &add<Label>(category_, 0, u"Indicator color", identities),
         &add<ColorPicker>(category_, 0x72F77F0Au, &indicator_color_.value, identities),

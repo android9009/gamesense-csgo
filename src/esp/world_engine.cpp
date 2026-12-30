@@ -179,9 +179,11 @@ void WorldEntityEngine::dropped_bomb(ui::RenderQueue& queue, EspFrameOwner& owne
                                    config.bomb.enabled.value ? 1 : 0, config.bomb_box.value ? 1 : 0,
                                    config.bomb_text.value ? 1 : 0, config.bomb_distance.value ? 1 : 0, entity);
     }
+    const bool bomb_feature = frame.feature_indicators &&
+                              (std::uint32_t(frame.feature_indicators->value) & 16384u);
     if (!config.bomb.enabled.value ||
         !(config.bomb_box.value || config.bomb_text.value || config.bomb_distance.value ||
-          config.bomb_indicator.value))
+          bomb_feature))
         return;
     if (bindings_.game_rules && *bindings_.game_rules &&
         !field<std::uint8_t>(*bindings_.game_rules, bindings_.offsets.rules_allow_bomb))
@@ -209,7 +211,7 @@ void WorldEntityEngine::dropped_bomb(ui::RenderQueue& queue, EspFrameOwner& owne
                          squared(bindings_.view_origin, origin), config.bomb_distance_color.value);
         }
     }
-    if (config.bomb_indicator.value) {
+    if (bomb_feature) {
         if (frame.draw.scripts)
             draw_indicator(*frame.draw.scripts, queue, cursor, "C4", config.bomb_text_color.value,
                            frame.indicator_layout, -1, -1.0f);
