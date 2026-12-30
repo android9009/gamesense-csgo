@@ -74,6 +74,19 @@ void StartRemoteRefresh(std::string_view cheatId, std::wstring url,
 // Joins the refresh worker. Call from the app shutdown path.
 void WaitForRemoteRefresh();
 
+// Skeet has no manifest and no version list: its build is whatever
+// binaries/skeet.dll currently is on the branch, so the only useful clock is
+// the newest branch commit that touched that file (GitHub API).
+// FetchSkeetLastUpdateTime is a plain blocking GET for the launch worker; the
+// probe pair runs the same fetch on a worker thread for the UI and persists
+// the result next to the cache, so the "last update" field is right even
+// before the network answers. All return 0/"nothing" when GitHub is silent.
+[[nodiscard]] std::time_t FetchSkeetLastUpdateTime();
+void SaveSkeetLastUpdateFile(const std::filesystem::path& path, std::time_t when);
+[[nodiscard]] std::time_t ReadSkeetLastUpdateFile(const std::filesystem::path& path);
+void StartSkeetUpdateProbe(std::filesystem::path lastUpdateFile);
+[[nodiscard]] bool ApplySkeetUpdateProbe(std::time_t& when);
+
 // Process-wide catalog of one injectable cheat, kept apart so the two products
 // never share a branch list or a local-file scan. An unknown id returns the
 // default (neverlose) catalog.

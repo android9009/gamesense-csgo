@@ -727,7 +727,7 @@ std::string BranchLabel(const data::BranchInfo& b) {
 void FillDisplayedBranch(UiState& ui, const data::CheatInfo& info, time_t now) {
     const data::BranchInfo* b = info.ActiveBranch();
     ui.modal.displayedBranch = b ? BranchLabel(*b) : "none";
-    ui.modal.displayedUpdated = FormatDate(b ? b->buildDate : 0, now);
+    ui.modal.displayedUpdated = FormatRelativeTime(b ? b->buildDate : 0, now);
     ui.modal.displayedValid = FormatValidUntil(info.lifetime, info.license);
     ui.modal.displayedLastLaunch = FormatRelativeTime(b ? b->lastLaunch : 0, now);
     ui.modal.displayedChangelogBlocks.clear();

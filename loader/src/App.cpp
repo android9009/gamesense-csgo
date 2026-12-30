@@ -145,9 +145,14 @@ bool App::Init(HINSTANCE inst) {
         Log("{} catalog: {} version(s) from {}", target.id, activeCatalog.versions.size(),
             activeCatalog.source.empty() ? std::string("no manifest") : activeCatalog.source);
 
-        if (!activeCatalog.manifestUrl.empty())
+        if (std::string_view(target.id) == "skeet") {
+            // No manifest to poll for skeet: ask GitHub when the branch build
+            // last moved, so "Updated: N seconds ago" is real.
+            catalog::StartSkeetUpdateProbe(VersionsDir() / target.id / "last_update.txt");
+        } else if (!activeCatalog.manifestUrl.empty()) {
             catalog::StartRemoteRefresh(target.id, net::Widen(activeCatalog.manifestUrl),
                                         VersionsDir() / target.id, target.dllName);
+        }
         else
             Log("{} catalog has no manifest_url; skipping remote refresh", target.id);
     }

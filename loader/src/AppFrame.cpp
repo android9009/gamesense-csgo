@@ -1,5 +1,6 @@
 #include "AppFrame.h"
 #include "Catalog.h"
+#include "Format.h"
 #include "Targets.h"
 #include "Fonts.h"
 #include "Launch.h"
@@ -220,6 +221,18 @@ void AppFrame::RenderUi(float dt, AppWindow& window) {
             continue;
         catalog::PopulateStore(refreshed, store_);
         Log("{} ({} version(s))", refreshMessage, refreshed.versions.size());
+    }
+
+    // Skeet has no manifest to refresh; its probe only carries the moment
+    // the branch build last moved, for the "Updated: ... ago" field.
+    {
+        std::time_t skeetUpdated = 0;
+        if (catalog::ApplySkeetUpdateProbe(skeetUpdated) && skeetUpdated != 0) {
+            catalog::Catalog& skeetCatalog = catalog::For("skeet");
+            for (auto& version : skeetCatalog.versions) version.buildDate = skeetUpdated;
+            catalog::PopulateStore(skeetCatalog, store_);
+            Log("skeet: last update {} ago", FormatRelativeTime(skeetUpdated));
+        }
     }
 
     const ui::FrameInput frame{GetTickCount64(), time(nullptr), dt, anim_.targetW, anim_.targetH};

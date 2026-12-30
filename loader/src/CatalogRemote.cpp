@@ -7,6 +7,9 @@
 
 #include <array>
 #include <atomic>
+#include <cstdio>
+#include <ctime>
+#include <fstream>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -38,6 +41,45 @@ std::size_t IndexOf(std::string_view cheatId) {
         if (cheatId == targets::kTargets[i].id) return static_cast<std::size_t>(i);
     }
     return 0;
+}
+
+// Skeet is published straight from the branch: there is no manifest to poll
+// and no version list, so the "last update" is simply the newest commit on
+// the branch that touched binaries/skeet.dll.
+constexpr const char* kSkeetCommitsApiUrl =
+    "https://api.github.com/repos/android9009/gamesense-csgo/commits"
+    "?sha=arena%2F676971c5-gamesense-csgo&path=binaries%2Fskeet.dll&per_page=1";
+
+std::time_t ParseIso8601Utc(std::string_view text) {
+    int year{}, mon{}, day{}, hour{}, minute{}, second{};
+    if (std::sscanf(text.data(), "%d-%d-%dT%d:%d:%d", &year, &mon, &day, &hour, &minute,
+                    &second) != 6)
+        return 0;
+    std::tm tm{};
+    tm.tm_year = year - 1900;
+    tm.tm_mon = mon - 1;
+    tm.tm_mday = day;
+    tm.tm_hour = hour;
+    tm.tm_min = minute;
+    tm.tm_sec = second;
+#ifdef _WIN32
+    return _mkgmtime(&tm);
+#else
+    return timegm(&tm);
+#endif
+}
+
+struct SkeetProbe {
+    std::mutex mutex;
+    std::thread worker;
+    std::atomic<bool> busy{false};
+    bool ready = false;
+    std::time_t when = 0;
+};
+
+SkeetProbe& ProbeState() {
+    static SkeetProbe state;
+    return state;
 }
 
 } // namespace
@@ -125,6 +167,70 @@ void WaitForRemoteRefresh() {
     for (PendingRefresh& state : State()) {
         if (state.worker.joinable()) state.worker.join();
     }
+    SkeetProbe& probe = ProbeState();
+    if (probe.worker.joinable()) probe.worker.join();
+}
+
+std::time_t FetchSkeetLastUpdateTime() {
+    const net::TextResult text =
+        net::GetText(net::Widen(kSkeetCommitsApiUrl), 1024u * 1024u);
+    if (!text.ok) return 0;
+    const std::string_view body = text.body;
+    // The commits list is newest first; its first "date" is the commit time
+    // of the latest build push (author and committer stamps agree here).
+    const std::size_t key = body.find("\"date\"");
+    if (key == std::string_view::npos) return 0;
+    const std::size_t colon = body.find(':', key + 6);
+    if (colon == std::string_view::npos) return 0;
+    const std::size_t open = body.find('"', colon + 1);
+    if (open == std::string_view::npos) return 0;
+    const std::size_t close = body.find('"', open + 1);
+    if (close == std::string_view::npos) return 0;
+    return ParseIso8601Utc(body.substr(open + 1, close - open - 1));
+}
+
+void SaveSkeetLastUpdateFile(const std::filesystem::path& path, std::time_t when) {
+    if (when == 0 || path.empty()) return;
+    std::error_code ec;
+    std::filesystem::create_directories(path.parent_path(), ec);
+    if (ec) return;
+    std::ofstream out(path, std::ios::trunc);
+    if (out.is_open()) out << static_cast<long long>(when);
+}
+
+std::time_t ReadSkeetLastUpdateFile(const std::filesystem::path& path) {
+    std::ifstream in(path);
+    if (!in.is_open()) return 0;
+    long long value = 0;
+    if (!(in >> value) || value <= 0) return 0;
+    return static_cast<std::time_t>(value);
+}
+
+void StartSkeetUpdateProbe(std::filesystem::path lastUpdateFile) {
+    SkeetProbe& state = ProbeState();
+    bool expected = false;
+    if (!state.busy.compare_exchange_strong(expected, true)) return;
+    if (state.worker.joinable()) state.worker.join();
+
+    state.worker = std::thread([&state, lastUpdateFile = std::move(lastUpdateFile)] {
+        const std::time_t when = FetchSkeetLastUpdateTime();
+        if (when != 0) SaveSkeetLastUpdateFile(lastUpdateFile, when);
+        {
+            std::lock_guard<std::mutex> lock(state.mutex);
+            state.when = when;
+            state.ready = when != 0;
+        }
+        state.busy.store(false, std::memory_order_release);
+    });
+}
+
+bool ApplySkeetUpdateProbe(std::time_t& when) {
+    SkeetProbe& state = ProbeState();
+    std::lock_guard<std::mutex> lock(state.mutex);
+    if (!state.ready) return false;
+    state.ready = false;
+    when = state.when;
+    return when != 0;
 }
 
 } // namespace nl::catalog

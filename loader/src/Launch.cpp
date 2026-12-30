@@ -2,6 +2,7 @@
 
 #include "Launch.h"
 #include "Game.h"
+#include "Format.h"
 #include "Inject.h"
 #include "Log.h"
 #include "MenuGate.h"
@@ -240,9 +241,210 @@ bool DllHasDiagnosticMarkers(const std::filesystem::path& path) {
     return contains(wide_marker.data(), wide_marker.size());
 }
 
+// Manifest-driven resolution (neverlose): prefer a hash-matching local
+// candidate, otherwise download the published build into the temp cache.
+bool ResolveCatalogDll(const Job& job, const catalog::VersionEntry& entry,
+                       std::filesystem::path& localDll, bool& downloadedNow) {
+        SetStatus(Stage::Prepare, 0.04f, "Preparing " + entry.Label());
+
+        // Resolution order, best first: the path the catalog scanned, the temp
+        // cache, then builds shipped with the loader. A candidate is only used when
+        // its hash matches the published one, so a leftover file can never reach the
+        // game; files that do not match are left where they are.
+        const char* const dllName = job.target->dllName;
+        const std::filesystem::path cacheDll = job.versionsDir / entry.id / dllName;
+        const std::filesystem::path root = LoaderRoot();
+        const std::array<std::filesystem::path, 5> candidates{
+            entry.localDll,
+            cacheDll,
+            root / dllName,
+            root / "versions" / entry.id / dllName,
+            root / "versions" / job.target->id / dllName,
+        };
+
+        // Skeet without a hash from a manifest fetched this run (startup catalog
+        // hashes are cleared for branch-published builds): never bless a cached
+        // file, go straight to downloading the current branch build below.
+        const bool skeetFreshFirst = job.target->id == std::string("skeet") &&
+                                     entry.sha256.empty() && entry.published && !job.url.empty();
+        if (skeetFreshFirst)
+            Log("skeet: no fresh manifest hash; downloading the current branch build "
+                "instead of using a cached dll");
+        for (const std::filesystem::path& candidate : candidates) {
+            if (skeetFreshFirst) break;
+            if (candidate.empty()) continue;
+            std::error_code candidateEc;
+            if (!std::filesystem::is_regular_file(candidate, candidateEc) || candidateEc) continue;
+            if (entry.sha256.empty()) {
+                localDll = candidate;
+                Log("Using the unverified dll at {}", localDll.string());
+                break;
+            }
+            std::array<std::uint8_t, 32> digest{};
+            std::string hashError;
+            if (!HashFile(candidate, digest, hashError)) continue;
+            if (!crypto::MatchesHex(digest, entry.sha256)) {
+                Log("Ignoring {}: it is not the published build, the file stays untouched",
+                    candidate.string());
+                continue;
+            }
+            localDll = candidate;
+            Log("Using the dll at {}", localDll.string());
+            break;
+        }
+
+
+        if (localDll.empty()) {
+            if (job.url.empty()) {
+                Fail("no published build for " + entry.Label(),
+                     std::string("the ") + job.target->id + " catalog gives no ref/path for '" +
+                         entry.id + "', and " + cacheDll.string() +
+                         " does not exist. Publish it or drop the DLL there.");
+                return false;
+            }
+
+            // An outdated build in the temp cache is replaced by the published one;
+            // copies the user placed himself are never deleted, only ignored above.
+            std::error_code staleEc;
+            if (!entry.sha256.empty() && std::filesystem::exists(cacheDll, staleEc)) {
+                Log("Replacing the cached build at {}", cacheDll.string());
+                std::filesystem::remove(cacheDll, staleEc);
+            }
+            localDll = cacheDll;
+
+            g_progress->received.store(0, std::memory_order_relaxed);
+            g_progress->total.store(0, std::memory_order_relaxed);
+            // The source URL lives in the log; the panel shows progress only, so a
+            // slow line does not look like a stuck loader.
+            Log("Downloading {} from {}", entry.id, net::Narrow(job.url));
+            SetStatus(Stage::Download, 0.10f, "Downloading " + entry.Label());
+
+            // The nonce keeps a cached copy of the previous build out of the way.
+            std::wstring downloadUrl = CacheBusted(job.url, L"sha=" + ShortSha(entry.sha256));
+            net::DownloadResult download =
+                net::DownloadFile(downloadUrl, localDll, g_progress, 512u * 1024u * 1024u);
+            if (!download.ok) {
+                // Fresh download was the whole point of running without a hash;
+                // only a dll placed next to the loader itself may stand in for
+                // it (never the temp cache, which is exactly the stale copy).
+                bool placed = false;
+                if (skeetFreshFirst) {
+                    const std::array<std::filesystem::path, 3> placedCandidates{
+                        root / dllName,
+                        root / "versions" / entry.id / dllName,
+                        root / "versions" / job.target->id / dllName,
+                    };
+                    for (const std::filesystem::path& candidate : placedCandidates) {
+                        std::error_code placedEc;
+                        if (std::filesystem::is_regular_file(candidate, placedEc) && !placedEc) {
+                            localDll = candidate;
+                            placed = true;
+                            Log("WARNING: download failed ({}); using the unverified dll "
+                                "placed at {} instead",
+                                download.error, localDll.string());
+                            break;
+                        }
+                    }
+                }
+                if (!placed) {
+                    Fail("download failed for " + entry.id, download.error);
+                    return false;
+                }
+            } else {
+                downloadedNow = true;
+            }
+
+            // A stale proxy or CDN entry can still slip through; one clean retry.
+            if (!entry.sha256.empty()) {
+                std::array<std::uint8_t, 32> digest{};
+                std::string hashError;
+                if (HashFile(localDll, digest, hashError) && !crypto::MatchesHex(digest, entry.sha256)) {
+                    Log("Downloaded build did not match {}; downloading it once more",
+                        entry.sha256);
+                    std::error_code retryEc;
+                    std::filesystem::remove(localDll, retryEc);
+                    downloadUrl = CacheBusted(job.url,
+                        L"sha=" + ShortSha(entry.sha256) + L"&retry=" +
+                            std::to_wstring(GetTickCount64()));
+                    download =
+                        net::DownloadFile(downloadUrl, localDll, g_progress, 512u * 1024u * 1024u);
+                    if (!download.ok) {
+                        Fail("download failed for " + entry.id, download.error);
+                        return false;
+                    }
+                }
+            }
+        } else {
+            SetStatus(Stage::Prepare, 0.35f, "Using local build " + entry.Label());
+        }
+    return true;
+}
+
+// Skeet delivery without a manifest: always pull the current branch build.
+// There is no version to pin and no fallback to a cached copy -- a failed
+// download fails the launch, because a stale dll is worse than none.
+bool FetchFreshSkeetDll(const Job& job, std::filesystem::path& outDll) {
+    static constexpr const char* kSkeetDllUrl =
+        "https://github.com/android9009/gamesense-csgo/raw/arena/676971c5-gamesense-csgo"
+        "/binaries/skeet.dll";
+
+    // Best effort (the "last update ... ago" line and the UI field); the
+    // download below is the part that must succeed.
+    const std::time_t lastUpdate = catalog::FetchSkeetLastUpdateTime();
+    if (lastUpdate != 0) {
+        catalog::SaveSkeetLastUpdateFile(job.versionsDir / "last_update.txt", lastUpdate);
+        Log("skeet: last update on GitHub was {} ago", FormatRelativeTime(lastUpdate));
+        SetStatus(Stage::Prepare, 0.05f,
+                  "Preparing skeet (updated " + FormatRelativeTime(lastUpdate) + ")");
+    } else {
+        Log("skeet: could not read the last-update time from GitHub; "
+            "downloading the latest build anyway");
+    }
+
+    outDll = job.versionsDir / job.target->dllName;
+    {
+        std::error_code dirEc;
+        std::filesystem::create_directories(outDll.parent_path(), dirEc);
+        if (dirEc) {
+            Fail("cannot create the cache folder", dirEc.message());
+            return false;
+        }
+    }
+
+    const std::wstring downloadUrl =
+        CacheBusted(net::Widen(kSkeetDllUrl), L"t=" + std::to_wstring(GetTickCount64()));
+    g_progress->received.store(0, std::memory_order_relaxed);
+    g_progress->total.store(0, std::memory_order_relaxed);
+    Log("Downloading the latest skeet.dll from {}", net::Narrow(downloadUrl));
+    SetStatus(Stage::Download, 0.10f, "Downloading the latest skeet.dll");
+
+    const net::DownloadResult download =
+        net::DownloadFile(downloadUrl, outDll, g_progress, 512u * 1024u * 1024u);
+    if (!download.ok) {
+        Fail("could not download the latest skeet.dll",
+             download.error +
+                 ". Nothing was injected: the loader never falls back to a "
+                 "cached copy. Check the connection and retry.");
+        return false;
+    }
+
+    std::array<std::uint8_t, 32> digest{};
+    std::string hashError;
+    if (HashFile(outDll, digest, hashError))
+        Log("skeet: downloaded sha256 {}", crypto::ToHex(digest));
+    return true;
+}
+
 void Run(Job job) {
-    // Fresh manifest first: the shared catalog may predate the last publish.
-    RefreshJobEntry(job);
+    // Skeet has no manifest by design: the catalog entry only carries the UI
+    // label, and the DLL is always downloaded fresh from the branch below, so
+    // neither a stale catalog nor a stale cache can ever be injected.
+    const bool skeet = job.target->id == std::string("skeet");
+    if (skeet)
+        job.entry.sha256.clear();
+    else
+        // Fresh manifest first: the shared catalog may predate the last publish.
+        RefreshJobEntry(job);
 
     const catalog::VersionEntry& entry = job.entry;
 
@@ -252,140 +454,15 @@ void Run(Job job) {
         std::filesystem::remove_all(nl::StageDir(), stageEc);
     }
 
-    SetStatus(Stage::Prepare, 0.04f, "Preparing " + entry.Label());
-
-    // Resolution order, best first: the path the catalog scanned, the temp
-    // cache, then builds shipped with the loader. A candidate is only used when
-    // its hash matches the published one, so a leftover file can never reach the
-    // game; files that do not match are left where they are.
-    const char* const dllName = job.target->dllName;
-    const std::filesystem::path cacheDll = job.versionsDir / entry.id / dllName;
-    const std::filesystem::path root = LoaderRoot();
-    const std::array<std::filesystem::path, 5> candidates{
-        entry.localDll,
-        cacheDll,
-        root / dllName,
-        root / "versions" / entry.id / dllName,
-        root / "versions" / job.target->id / dllName,
-    };
-
     std::filesystem::path localDll;
-    // Skeet without a hash from a manifest fetched this run (startup catalog
-    // hashes are cleared for branch-published builds): never bless a cached
-    // file, go straight to downloading the current branch build below.
-    const bool skeetFreshFirst = job.target->id == std::string("skeet") &&
-                                 entry.sha256.empty() && entry.published && !job.url.empty();
-    if (skeetFreshFirst)
-        Log("skeet: no fresh manifest hash; downloading the current branch build "
-            "instead of using a cached dll");
-    for (const std::filesystem::path& candidate : candidates) {
-        if (skeetFreshFirst) break;
-        if (candidate.empty()) continue;
-        std::error_code candidateEc;
-        if (!std::filesystem::is_regular_file(candidate, candidateEc) || candidateEc) continue;
-        if (entry.sha256.empty()) {
-            localDll = candidate;
-            Log("Using the unverified dll at {}", localDll.string());
-            break;
-        }
-        std::array<std::uint8_t, 32> digest{};
-        std::string hashError;
-        if (!HashFile(candidate, digest, hashError)) continue;
-        if (!crypto::MatchesHex(digest, entry.sha256)) {
-            Log("Ignoring {}: it is not the published build, the file stays untouched",
-                candidate.string());
-            continue;
-        }
-        localDll = candidate;
-        Log("Using the dll at {}", localDll.string());
-        break;
-    }
-
-    std::error_code ec;
     bool downloadedNow = false;
-
-    if (localDll.empty()) {
-        if (job.url.empty()) {
-            Fail("no published build for " + entry.Label(),
-                 std::string("the ") + job.target->id + " catalog gives no ref/path for '" +
-                     entry.id + "', and " + cacheDll.string() +
-                     " does not exist. Publish it or drop the DLL there.");
-            return;
-        }
-
-        // An outdated build in the temp cache is replaced by the published one;
-        // copies the user placed himself are never deleted, only ignored above.
-        std::error_code staleEc;
-        if (!entry.sha256.empty() && std::filesystem::exists(cacheDll, staleEc)) {
-            Log("Replacing the cached build at {}", cacheDll.string());
-            std::filesystem::remove(cacheDll, staleEc);
-        }
-        localDll = cacheDll;
-
-        g_progress->received.store(0, std::memory_order_relaxed);
-        g_progress->total.store(0, std::memory_order_relaxed);
-        // The source URL lives in the log; the panel shows progress only, so a
-        // slow line does not look like a stuck loader.
-        Log("Downloading {} from {}", entry.id, net::Narrow(job.url));
-        SetStatus(Stage::Download, 0.10f, "Downloading " + entry.Label());
-
-        // The nonce keeps a cached copy of the previous build out of the way.
-        std::wstring downloadUrl = CacheBusted(job.url, L"sha=" + ShortSha(entry.sha256));
-        net::DownloadResult download =
-            net::DownloadFile(downloadUrl, localDll, g_progress, 512u * 1024u * 1024u);
-        if (!download.ok) {
-            // Fresh download was the whole point of running without a hash;
-            // only a dll placed next to the loader itself may stand in for
-            // it (never the temp cache, which is exactly the stale copy).
-            bool placed = false;
-            if (skeetFreshFirst) {
-                const std::array<std::filesystem::path, 3> placedCandidates{
-                    root / dllName,
-                    root / "versions" / entry.id / dllName,
-                    root / "versions" / job.target->id / dllName,
-                };
-                for (const std::filesystem::path& candidate : placedCandidates) {
-                    std::error_code placedEc;
-                    if (std::filesystem::is_regular_file(candidate, placedEc) && !placedEc) {
-                        localDll = candidate;
-                        placed = true;
-                        Log("WARNING: download failed ({}); using the unverified dll "
-                            "placed at {} instead",
-                            download.error, localDll.string());
-                        break;
-                    }
-                }
-            }
-            if (!placed) {
-                Fail("download failed for " + entry.id, download.error);
-                return;
-            }
-        } else {
-            downloadedNow = true;
-        }
-
-        // A stale proxy or CDN entry can still slip through; one clean retry.
-        if (!entry.sha256.empty()) {
-            std::array<std::uint8_t, 32> digest{};
-            std::string hashError;
-            if (HashFile(localDll, digest, hashError) && !crypto::MatchesHex(digest, entry.sha256)) {
-                Log("Downloaded build did not match {}; downloading it once more",
-                    entry.sha256);
-                std::error_code retryEc;
-                std::filesystem::remove(localDll, retryEc);
-                downloadUrl = CacheBusted(job.url,
-                    L"sha=" + ShortSha(entry.sha256) + L"&retry=" +
-                        std::to_wstring(GetTickCount64()));
-                download =
-                    net::DownloadFile(downloadUrl, localDll, g_progress, 512u * 1024u * 1024u);
-                if (!download.ok) {
-                    Fail("download failed for " + entry.id, download.error);
-                    return;
-                }
-            }
-        }
-    } else {
-        SetStatus(Stage::Prepare, 0.35f, "Using local build " + entry.Label());
+    std::error_code ec;
+    if (skeet) {
+        SetStatus(Stage::Prepare, 0.04f, "Preparing skeet (latest build)");
+        if (!FetchFreshSkeetDll(job, localDll)) return;
+        downloadedNow = true;
+    } else if (!ResolveCatalogDll(job, entry, localDll, downloadedNow)) {
+        return;
     }
 
     if (!entry.sha256.empty()) {

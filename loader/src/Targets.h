@@ -23,8 +23,9 @@ inline constexpr TargetInfo kTargets[] = {
     {"neverlose", "Neverlose", "CS:GO", "neverlose.dll", "android9009/csgo", true, true, false},
     // gamesense refuses to be injected into a game that is still loading, so the
     // loader waits for the main menu exactly like skeet-loader.exe does. The
-    // skeet build itself is published from android9009/gamesense-csgo (see
-    // data/skeet.json); neverlose keeps coming from android9009/csgo.
+    // skeet build is published straight from this branch with no manifest at
+    // all: the loader always downloads the current binaries/skeet.dll;
+    // neverlose keeps coming from android9009/csgo through its manifest.
     {"skeet", "Skeet", "CS:GO", "skeet.dll", "android9009/gamesense-csgo", false, true, true},
 };
 

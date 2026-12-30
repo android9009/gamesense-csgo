@@ -60,7 +60,8 @@ inline std::string FormatRelativeTime(time_t timestamp, time_t now) {
     long long diff = static_cast<long long>(now) - static_cast<long long>(timestamp);
     if (diff < 0) diff = 0;
 
-    if (diff < kSecondsPerMinute) return "Just now";
+    if (diff < 2) return "Just now";
+    if (diff < kSecondsPerMinute) return std::format("{} seconds ago", diff);
     if (diff < kSecondsPerHour) {
         const int m = static_cast<int>(diff / kSecondsPerMinute);
         return std::format("{} minute{} ago", m, m == 1 ? "" : "s");
