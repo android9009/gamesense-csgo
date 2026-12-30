@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix87 (backtrack prefers safest records: stationary stable poses before fresh sprint/jitter ones; single-record mode picks the safest valid record in the window)");
+    skeet::engine::debug_log_line("build: inventory-fix88 (delay shot: safest backtrack records only, safe points forced, lethal damage required, multipoint pulled to hitbox center)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;

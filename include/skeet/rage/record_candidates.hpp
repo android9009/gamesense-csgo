@@ -29,9 +29,11 @@ struct RecordCandidateBindings {
 // safe-point hit). Shared by candidate selection and tick ordering.
 float record_safety_penalty(const lagcomp::RecordRing&, std::uint32_t age) noexcept;
 void append_target_record_ticks(const client::CommandFrame&, void* target, client::PlayerState&,
-                                std::uint32_t maximum, const RecordCandidateBindings&,
+                                std::uint32_t maximum, bool delay_shot,
+                                const RecordCandidateBindings&,
                                 std::vector<std::int32_t>& output);
 std::vector<std::int32_t> collect_target_record_ticks(const client::CommandFrame&, void* target,
                                                       client::PlayerState&, std::uint32_t maximum,
+                                                      bool delay_shot,
                                                       const RecordCandidateBindings&);
 } // namespace skeet::rage

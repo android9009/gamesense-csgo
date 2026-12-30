@@ -5,6 +5,8 @@
 #include "skeet/rage/feedback_owner.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include "skeet/movement/extrapolation.hpp"
+#include <algorithm>
+#include <bit>
 #include <cstring>
 
 namespace skeet::rage {
@@ -120,6 +122,18 @@ void prepare_and_submit_target_records(PreambleState& state, PreambleResult& pre
             slot.settings.option(0xE1, 0);
         candidate.prefer_body = scan.prefer_body;
         candidate.prefer_safe = scan.prefer_safe;
+        if (scan.additional_hypotheses) {
+            // fix88: delay shot — только сейфовые точки, урон не ниже
+            // здоровья цели (летальная точка по всем гипотезам), мультипойнт
+            // подтянут к центру хитбокса. Хитшанс-пол и пик-шанс (fix77/82)
+            // работают как обычно поверх этого.
+            slot.settings.option(0xDC, 1);
+            slot.settings.words[5] = std::uint32_t(
+                std::max<std::int32_t>(scan.minimum_damage, candidate.health));
+            slot.settings.words[3] = std::bit_cast<std::uint32_t>(
+                std::min(scan.point_scale, 0.55f));
+            candidate.prefer_safe = true;
+        }
         candidate.weapon_priority_enabled = (slot.record.header.player_flags & 1U) != 0;
         candidate.target_state_flags = slot.record.header.flags;
         const auto queued_before = storage.queued.count;
