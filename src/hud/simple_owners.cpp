@@ -10,6 +10,7 @@
 #include <windows.h>
 #include <algorithm>
 #include <cmath>
+#include <chrono>
 #include <string>
 #include <map>
 #include <cstdio>
@@ -423,7 +424,17 @@ void draw_extra_indicators(ui::RenderQueue& queue, void* local, std::int32_t& cu
     }
     const bool fake_lag_on=enabled(0xF9BBEC7Bu) && active(0x27D21BD4u);
     const bool dt_defensive=enabled(0x0889939Fu) && active(0x67C9986Du) && integer(0x31E2D7DDu)==1;
-    if ((mask&2048u) && (fake_lag_on || dt_defensive)) {
+    // fix63: 300ms hysteresis. With On-shot AA (tick-shift mode 2) the
+    // choke cycle flushes every couple of ticks and the live gates above
+    // toggle per command, which made the FL row blink on/off. Latch the
+    // last "on" frame and hold the row briefly instead of strobing.
+    static std::chrono::steady_clock::time_point fl_last_on{};
+    const auto fl_now=std::chrono::steady_clock::now();
+    const bool fl_want=fake_lag_on || dt_defensive;
+    if (fl_want) fl_last_on=fl_now;
+    const bool fl_show=fl_want || (fl_last_on.time_since_epoch() != std::chrono::steady_clock::duration{} &&
+                                   fl_now-fl_last_on < std::chrono::milliseconds(300));
+    if ((mask&2048u) && fl_show) {
         const auto limit=dt_defensive && !fake_lag_on ? std::clamp(sample.dt_limit,1,15) : std::clamp(integer(0xF17FEF11u),1,15);
         const auto fraction=std::clamp(float(sample.choked[0])/float(limit),0.f,1.f);
         char text[80]{};

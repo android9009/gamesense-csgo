@@ -3,6 +3,7 @@
 #include "skeet/engine/interface_call.hpp"
 #include <immintrin.h>
 #include <cstring>
+#include <chrono>
 
 namespace skeet::hud {
 void draw_freestanding_indicator(ui::RenderQueue& queue, script::Bridge& scripts,
@@ -100,8 +101,6 @@ void draw_tick_shift_indicators(ui::RenderQueue& queue, script::Bridge& scripts,
                              std::int32_t& cursor, const esp::IndicatorLayout& layout) {
     state.timer_124 = maximum_number(0.0f, state.timer_124 - frame_time);
     shared_timer = maximum_number(0.0f, shared_timer - frame_time);
-    if (!state.mode)
-        return;
     std::uint8_t life;
     std::memcpy(&life, static_cast<std::byte*>(local) + bindings.life_state, sizeof(life));
     if (life) {
@@ -127,8 +126,20 @@ void draw_tick_shift_indicators(ui::RenderQueue& queue, script::Bridge& scripts,
         }
         esp::draw_indicator(scripts, queue, cursor, "DT", unavailable ? 0xFF3200FFu : 0xC8FFFFFFu,
                             layout, -1, -1.0f);
-    } else if (state.mode == 2 && (mask & 64))
-        esp::draw_indicator(scripts, queue, cursor, "OSAA", 0xC8FFFFFFu, layout, -1, -1.0f);
+    } else {
+        // fix63: OSAA latch (same strobe as the FL row, see simple_owners):
+        // tick-shift mode is recomputed every command and its gates toggle
+        // with On-shot AA on, blinking OSAA on/off. Hold it for 300ms after
+        // the last mode-2 command instead of strobing.
+        static std::chrono::steady_clock::time_point osaa_last_on{};
+        const auto osaa_now = std::chrono::steady_clock::now();
+        if (state.mode == 2)
+            osaa_last_on = osaa_now;
+        if ((mask & 64) &&
+            osaa_last_on.time_since_epoch() != std::chrono::steady_clock::duration{} &&
+            osaa_now - osaa_last_on < std::chrono::milliseconds(300))
+            esp::draw_indicator(scripts, queue, cursor, "OSAA", 0xC8FFFFFFu, layout, -1, -1.0f);
+    }
 }
 #pragma STDC FENV_ACCESS OFF
 } // namespace skeet::hud

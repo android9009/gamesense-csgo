@@ -25,10 +25,11 @@ void process_server_impact(ServerImpactRuntime& runtime, GameEventReader& event,
     const auto index = players.player_for_user_id(user.integer);
     if (index != players.local_player_index())
         return;
-    // Bullet tracers redux (Lua port): a local bullet_impact records an
-    // eye->impact segment that lives for two seconds.
-    if (tracers_on && hud::bullet_tracer_state.eye_valid)
-        hud::bullet_tracer_state.record(hud::bullet_tracer_state.last_eye, position);
+    // fix63: bullet tracers are recorded in the effects command phase from
+    // the ballistic trace (effects/bullet_impact_command_owner.cpp); this
+    // server-event path only draws the native impact box below. Recording
+    // here too would double every line whenever the event does arrive.
+    static_cast<void>(tracers_on);
     if (!impacts_on)
         return;
     const std::array<float, 3> minimum{-1.0f, -1.0f, -1.0f};

@@ -64,14 +64,18 @@ static_assert(offsetof(ImpactTraceFilter, mask) == 0x18);
 
 void process_bullet_impacts(EffectsCommandOwner& owner, const client::CommandFrame& frame,
                             void* player, const client::Command& command) {
-    // fix57: bullet tracers redux records from server bullet_impact events
-    // (local player only, events/server_impacts.cpp); this command phase
-    // only keeps the latest local eye position for that recording.
+    // fix63: record bullet tracers from this command-phase trace (eye ->
+    // final penetration point). The fix57 server bullet_impact path never
+    // fired in practice: its engine subscription is only published through
+    // the custom-events pre-send gate, so no segment was ever recorded.
+    // The trace below already runs for bullet_impacts boxes, so tracers now
+    // share that reliable source. note_eye stays for the legacy listener.
     hud::bullet_tracer_state.note_eye(frame.origin_dc);
     auto& settings = owner.world.settings;
     const auto& bindings = owner.bindings;
     const bool impacts_on = settings.bullet_impacts.value != 0;
-    if (!impacts_on || owner.world.suspended)
+    const bool tracers_on = settings.bullet_tracers.value != 0;
+    if ((!impacts_on && !tracers_on) || owner.world.suspended)
         return;
     auto* weapon = reinterpret_cast<void*>(std::uintptr_t(frame.weapon_address));
     if (!weapon || !frame.weapon_data_address || game_rule_override(bindings))
@@ -123,6 +127,12 @@ void process_bullet_impacts(EffectsCommandOwner& owner, const client::CommandFra
     rage::trace_target_direction(bindings.ballistics,
                                  BallisticEntity(reinterpret_cast<std::uintptr_t>(player)),
                                  frame.origin_dc, direction, filter, query);
+    if (tracers_on && std::bit_cast<std::int32_t>(query.point_count) > 0) {
+        const auto& end = query.points[std::size_t(query.point_count) - 1];
+        hud::bullet_tracer_state.record(frame.origin_dc, end);
+    }
+    if (!impacts_on)
+        return;
     for (std::int32_t i = 0; i < std::bit_cast<std::int32_t>(query.point_count); ++i) {
         const auto& point = query.points[std::size_t(i)];
         const RageVector minimum{-1.0f, -1.0f, -1.0f}, maximum{1.0f, 1.0f, 1.0f}, rotation{};
