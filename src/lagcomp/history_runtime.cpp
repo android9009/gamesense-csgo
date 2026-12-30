@@ -9,6 +9,7 @@
 #include "skeet/animation/record_pose_scope.hpp"
 #include "skeet/menu/misc_menu.hpp"
 #include <bit>
+#include <cmath>
 #include <cstring>
 #include <xmmintrin.h>
 
@@ -195,7 +196,8 @@ void HistoryRecordingRuntime::build_record(client::PlayerState& owner, void* pla
 void HistoryRecordingRuntime::publish_record(client::PlayerState& owner, void* player,
                                              const CachedHistoryFrame& frame, bool active,
                                              bool enemy, bool forced_yaw, bool changed, std::uint32_t flags,
-                                             float fraction, bool animation_rebuilt, HistoryJobQueue& queue) {
+                                             float fraction, bool animation_rebuilt, bool focused,
+                                             HistoryJobQueue& queue) {
     const auto& b = bindings_;
     auto state = owner.recording_state();
     const auto slot =
@@ -235,8 +237,16 @@ void HistoryRecordingRuntime::publish_record(client::PlayerState& owner, void* p
         const auto* previous = owner.history.count > 1 ? &owner.history.at(1) : nullptr;
         publish_record_flags(*record, previous, *b.configuration.recording_enabled, flags,
                              b.globals.shot_angles_active);
-        if (!append_history_job(queue, b.globals.settings_menu.multithreading, player, fraction,
-                                *record))
+        if (!focused) {
+            // fix83: header-only record for non-target enemies. Zero matrices
+            // make scans against it yield no points (instead of stale poses
+            // from a recycled pool slot), and skip the SetupBones/matrix/
+            // hypothesis build entirely.
+            record->matrices = {};
+            for (auto& alternative : record->alternatives)
+                alternative.matrices = {};
+        } else if (!append_history_job(queue, b.globals.settings_menu.multithreading, player,
+                                       fraction, *record))
             build_record(owner, player, fraction, *record, false);
     }
     publish_live_fallback(owner, fallback, b);
@@ -261,6 +271,48 @@ void HistoryRecordingRuntime::record_players(void* local, HistoryRecordingScratc
         active = *b.activation.recording_enabled || history_configuration_active(b.activation);
     const auto local_index = engine::invoke<std::int32_t>(static_cast<std::byte*>(local) + 8, 10);
     const auto maximum = b.globals.maximum_players;
+    // fix83: the resolver/animation/record pipeline below costs a full
+    // animation rebuild per enemy per tick. It only matters for the player
+    // rage is targeting (selected handle) or about to target (the best
+    // crosshair-cosine enemy - the same cheap pick select_single_target
+    // makes, computed from origins only, no records involved). Every other
+    // enemy keeps header-only records and skips the resolver entirely.
+    void* selected_player = nullptr;
+    if (std::uint32_t(b.hypotheses.selected_handle) != UINT32_MAX)
+        selected_player = engine::invoke<void*>(
+            entity.entity_list, 4, std::uint32_t(b.hypotheses.selected_handle));
+    std::int32_t imminent_index = -1;
+    {
+        const rage::TargetBindings targeting{local,
+                                             entity.entity_list,
+                                             b.targeting.game_type,
+                                             b.targeting.teammates_are_enemies,
+                                             b.globals.adjustments,
+                                             b.targeting.offsets};
+        const auto eye = read<Vector>(local, entity.offsets.eye_angles);
+        const float pitch = eye[0] * 0.01745329238474369049f;
+        const float yaw = eye[1] * 0.01745329238474369049f;
+        const float forward[3]{std::cos(pitch) * std::cos(yaw), std::cos(pitch) * std::sin(yaw),
+                               -std::sin(pitch)};
+        float best_score = -2.0f;
+        for (std::int32_t index = 1; index <= maximum; ++index) {
+            auto* target = engine::invoke<void*>(entity.entity_list, 3, index);
+            if (!target || target == local || !rage::target_is_eligible(targeting, target))
+                continue;
+            const auto origin = read<RageVector>(target, targeting.offsets.origin);
+            const auto* collision = engine::invoke<const RageVector*>(target, 77);
+            const float x = origin[0] - b.globals.local_origin[0];
+            const float y = origin[1] - b.globals.local_origin[1];
+            const float z = (((*collision)[2] - 8.0f) + origin[2]) - b.globals.local_origin[2];
+            const float length = std::sqrt((x * x + y * y) + z * z);
+            const float score = ((forward[1] * y + x * forward[0]) + forward[2] * z) /
+                                (length + 0.00000011920928955078125f);
+            if (score > best_score) {
+                best_score = score;
+                imminent_index = index;
+            }
+        }
+    }
     HistoryJobQueue queue;
     initialize_history_job_queue(queue);
     for (std::int32_t index = 1; index <= maximum;
@@ -342,6 +394,7 @@ void HistoryRecordingRuntime::record_players(void* local, HistoryRecordingScratc
                                              b.globals.adjustments,
                                              b.targeting.offsets};
         const bool enemy = rage::target_is_enemy(targeting, player);
+        const bool focused = !enemy || player == selected_player || index == imminent_index;
         const auto current_layers = read<std::array<AnimationLayerState, 13>>(&owner.native, 0x2FC);
         const auto previous_layers =
             read<std::array<AnimationLayerState, 13>>(&owner.native, 0x468);
@@ -390,7 +443,7 @@ void HistoryRecordingRuntime::record_players(void* local, HistoryRecordingScratc
                 owner.native.resolver_slots[mode].attempt =
                     detection.selection.attempt_by_mode[mode];
             owner.native.resolver_status = detection.selection.status;
-            if (detection.enabled)
+            if (detection.enabled && focused)
                 update_history_environment(
                     owner, player, scratch.environment,
                     {b.globals.local_origin, frame.ticks.count,
@@ -412,7 +465,7 @@ void HistoryRecordingRuntime::record_players(void* local, HistoryRecordingScratc
         }
         float fraction = frame.animation_speed_fraction;
         bool animation_rebuilt = false;
-        if (animation_enabled != cached_enabled && changed) {
+        if (focused && animation_enabled != cached_enabled && changed) {
             const auto saved_origin = *engine::invoke<const Vector*>(player, 10);
             set_absolute_origin(player, read<Vector>(player, entity.offsets.origin), entity);
             update_history_yaw_side(owner, enemy, flags, b.globals.transition_enabled,
@@ -509,7 +562,7 @@ void HistoryRecordingRuntime::record_players(void* local, HistoryRecordingScratc
             }
         }
         publish_record(owner, player, frame, active, enemy, player_table[table_offset + 5] != 0,
-                       changed, flags, fraction, animation_rebuilt, queue);
+                       changed, flags, fraction, animation_rebuilt, focused, queue);
         publish_history_final_angles(player, previous_angles, entity,
                                      b.fields.angle_interpolation_fac21eaf);
     }
