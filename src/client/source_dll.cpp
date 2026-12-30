@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix79 (jump scout: air brake no longer requires holding shift - engages without slow-motion walk)");
+    skeet::engine::debug_log_line("build: inventory-fix80 (hitscan perf: clip entity enumeration hoisted out of penetration loop, light clip reader, cached offset decode, scan trace dedupe)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;

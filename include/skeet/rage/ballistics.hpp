@@ -150,7 +150,22 @@ bool handle_ballistic_penetration(BallisticEngine&, const BallisticVector& direc
                                   BallisticVector& position, BallisticEntity source,
                                   const BallisticFilter&, BallisticQuery&,
                                   const PenetrationSurface&, float& damage);
+// fix80: entities/centers accepted for clipping, collected once and reused
+// across every penetration iteration of one bullet trace instead of being
+// re-enumerated (and re-read through the engine) per surface.
+struct BallisticClipCandidate {
+    BallisticEntity entity = 0;
+    BallisticVector center{};
+};
+struct BallisticClipSet {
+    bool collected = false;
+    std::array<BallisticClipCandidate, 128> candidates{};
+    std::size_t count = 0;
+};
 void clip_ballistic_entities(BallisticEngine&, const BallisticVector& start,
+                             const BallisticVector& end, float minimum_distance,
+                             float fraction_limit, const BallisticFilter&, BallisticTrace&);
+void clip_ballistic_entities(BallisticEngine&, BallisticClipSet&, const BallisticVector& start,
                              const BallisticVector& end, float minimum_distance,
                              float fraction_limit, const BallisticFilter&, BallisticTrace&);
 std::int32_t trace_ballistic_bullet(BallisticEngine&, BallisticEntity source,

@@ -49,11 +49,10 @@ float distance_to_segment(const BallisticVector& point, const BallisticVector& s
         return -length(subtract(point, end));
     return length(subtract(point, advance(start, unit, projection)));
 }
-void clip_one(BallisticEngine& engine, BallisticEntity entity, const BallisticVector& start,
-              const BallisticVector& end, float minimum, BallisticTrace& trace, float& fraction) {
-    const auto info = engine.entity_info(entity);
-    auto center = info.origin;
-    center[2] = (info.maximum_z + info.minimum_z) * 0.5f + center[2];
+void clip_one_center(BallisticEngine& engine, BallisticEntity entity,
+                     const BallisticVector& center, const BallisticVector& start,
+                     const BallisticVector& end, float minimum, BallisticTrace& trace,
+                     float& fraction) {
     const float distance = distance_to_segment(center, start, end);
     if (distance < minimum || distance > 60.0f)
         return;
@@ -63,6 +62,13 @@ void clip_one(BallisticEngine& engine, BallisticEntity entity, const BallisticVe
         fraction = clipped.fraction;
         trace = clipped;
     }
+}
+void clip_one(BallisticEngine& engine, BallisticEntity entity, const BallisticVector& start,
+              const BallisticVector& end, float minimum, BallisticTrace& trace, float& fraction) {
+    const auto info = engine.entity_info(entity);
+    auto center = info.origin;
+    center[2] = (info.maximum_z + info.minimum_z) * 0.5f + center[2];
+    clip_one_center(engine, entity, center, start, end, minimum, trace, fraction);
 }
 }
 
@@ -231,9 +237,10 @@ bool handle_ballistic_penetration(BallisticEngine& engine, const BallisticVector
     return !continued;
 }
 
-void clip_ballistic_entities(BallisticEngine& engine, const BallisticVector& start,
-                             const BallisticVector& end, float minimum, float fraction_limit,
-                             const BallisticFilter& filter, BallisticTrace& trace) {
+void clip_ballistic_entities(BallisticEngine& engine, BallisticClipSet& set,
+                             const BallisticVector& start, const BallisticVector& end,
+                             float minimum, float fraction_limit, const BallisticFilter& filter,
+                             BallisticTrace& trace) {
     float fraction = fraction_limit;
     if (fraction_limit < 0.0f)
         fraction = trace.fraction;
@@ -241,17 +248,40 @@ void clip_ballistic_entities(BallisticEngine& engine, const BallisticVector& sta
         clip_one(engine, filter.preferred_entity, start, end, minimum, trace, fraction);
         return;
     }
-    const auto count = engine.maximum_clients();
-    for (std::int32_t index = 1; index <= count; ++index) {
-        const auto entity = engine.entity(index);
-        if (!entity)
-            continue;
-        const auto info = engine.clip_entity_info(entity);
-        if (info.virtual_278 && !info.dormant && !info.target_state &&
-            filter.kind != BallisticFilterKind::world_only &&
-            engine.accepts(filter, entity, 0x4600400bU))
-            clip_one(engine, entity, start, end, minimum, trace, fraction);
+    // fix80: enumeration is invariant for the whole bullet trace; collect the
+    // accepted entities and their centers once, then only clip per iteration.
+    if (!set.collected) {
+        set.collected = true;
+        set.count = 0;
+        if (filter.kind != BallisticFilterKind::world_only) {
+            const auto count = engine.maximum_clients();
+            for (std::int32_t index = 1; index <= count; ++index) {
+                const auto entity = engine.entity(index);
+                if (!entity)
+                    continue;
+                const auto info = engine.clip_entity_info(entity);
+                if (info.virtual_278 && !info.dormant && !info.target_state &&
+                    engine.accepts(filter, entity, 0x4600400bU)) {
+                    auto center = info.origin;
+                    center[2] = (info.maximum_z + info.minimum_z) * 0.5f + center[2];
+                    if (set.count < set.candidates.size())
+                        set.candidates[set.count++] = {entity, center};
+                }
+            }
+        }
     }
+    for (std::size_t i = 0; i != set.count; ++i) {
+        const auto& candidate = set.candidates[i];
+        clip_one_center(engine, candidate.entity, candidate.center, start, end, minimum, trace,
+                        fraction);
+    }
+}
+
+void clip_ballistic_entities(BallisticEngine& engine, const BallisticVector& start,
+                             const BallisticVector& end, float minimum, float fraction_limit,
+                             const BallisticFilter& filter, BallisticTrace& trace) {
+    BallisticClipSet set;
+    clip_ballistic_entities(engine, set, start, end, minimum, fraction_limit, filter, trace);
 }
 
 std::int32_t trace_ballistic_bullet(BallisticEngine& engine, BallisticEntity source,
@@ -275,6 +305,7 @@ std::int32_t trace_ballistic_bullet(BallisticEngine& engine, BallisticEntity sou
     const float endpoint_distance = distance - 0.1f;
     BallisticVector position = start;
     float travelled = 0.0f;
+    BallisticClipSet clip_set;
     for (;;) {
         const float remaining = query.range - travelled;
         const auto end = advance(position, direction, remaining);
@@ -284,7 +315,7 @@ std::int32_t trace_ballistic_bullet(BallisticEngine& engine, BallisticEntity sou
             const auto extended = advance(end, direction, 40.0f);
             const float fraction =
                 length(subtract(query.trace.end, position)) / length(subtract(position, extended));
-            clip_ballistic_entities(engine, position, extended, 0.0f, fraction, filter,
+            clip_ballistic_entities(engine, clip_set, position, extended, 0.0f, fraction, filter,
                                     query.trace);
         }
         if (length(subtract(query.trace.end, start)) >= endpoint_distance) {
@@ -312,16 +343,21 @@ std::int32_t trace_ballistic_bullet(BallisticEngine& engine, BallisticEntity sou
             query.remaining_penetrations = 0;
         if (!(filter.mask & 0x40000000U))
             query.trace.hitgroup = 1;
+        // fix80: one entity_info fetch per surface instead of up to three.
+        BallisticEntityInfo hit_info{};
+        const bool have_info = query.trace.entity != 0;
+        if (have_info)
+            hit_info = engine.entity_info(query.trace.entity);
         BallisticEntity hit = 0;
-        if (query.trace.entity && engine.entity_info(query.trace.entity).virtual_278)
+        if (have_info && hit_info.virtual_278)
             hit = query.trace.entity;
         engine.bind_last_hit(filter, hit);
-        if (query.trace.entity && engine.entity_info(query.trace.entity).virtual_280) {
+        if (have_info && hit_info.virtual_280) {
             if (!hit) {
                 damage = 0.0f;
                 break;
             }
-            const auto info = engine.entity_info(hit);
+            const auto& info = hit_info;
             if (!info.target_state) {
                 if (info.target_index_blocked || (source && !ballistic_enemy(engine, source, hit)))
                     damage = 0.0f;

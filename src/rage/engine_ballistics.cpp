@@ -21,7 +21,26 @@ BallisticEntity address(void* value) noexcept {
 }
 std::uint32_t offset(const EngineBallisticBindings& b, std::uint32_t slot, std::uint32_t key,
                      std::uint32_t salt) {
-    return *b.offsets.pointers.at(slot) ^ b.offsets.keys.at(key) ^ salt;
+    // fix80: the offset words are populated once at startup and never change
+    // during play, but every decode paid two unordered_map lookups. Cache the
+    // decoded value per thread (scan jobs run on worker threads); the entry
+    // is keyed by the exact triple plus the live map identity.
+    struct Entry {
+        const void* owner;
+        std::uint32_t slot, key, salt, value;
+    };
+    thread_local std::array<Entry, 24> cache{};
+    thread_local std::size_t count = 0;
+    const void* const owner = &b.offsets.pointers;
+    for (std::size_t i = 0; i != count; ++i) {
+        const auto& entry = cache[i];
+        if (entry.owner == owner && entry.slot == slot && entry.key == key && entry.salt == salt)
+            return entry.value;
+    }
+    const auto value = *b.offsets.pointers.at(slot) ^ b.offsets.keys.at(key) ^ salt;
+    if (count < cache.size())
+        cache[count++] = {owner, slot, key, salt, value};
+    return value;
 }
 std::int32_t convar_integer(const void* object) noexcept {
     for (;;) {
@@ -306,7 +325,23 @@ BallisticEntityInfo EngineBallistics::entity_info(BallisticEntity entity) {
     return read_entity(entity, false);
 }
 BallisticEntityInfo EngineBallistics::clip_entity_info(BallisticEntity entity) {
-    return read_entity(entity, true);
+    // fix80: the clip enumeration only consumes virtual_278, dormant,
+    // target_state (clipping variant) and the origin/z bounds. Read just
+    // those instead of the full entity snapshot (team/armor/index/helmet)
+    // for every client slot on every penetration iteration.
+    auto* object = pointer(entity);
+    BallisticEntityInfo result;
+    result.virtual_278 = engine::invoke<bool>(object, 158);
+    if (!result.virtual_278)
+        return result;
+    const auto networkable = static_cast<std::byte*>(object) + 8;
+    result.dormant = engine::invoke<bool>(networkable, 9);
+    result.target_state =
+        field<std::uint8_t>(object, offset(bindings_, 0x43468e78, 0x434684e4, 0x9d920e35));
+    result.origin = *engine::invoke<const BallisticVector*>(object, 10);
+    result.minimum_z = (*engine::invoke<const BallisticVector*>(object, 76))[2];
+    result.maximum_z = (*engine::invoke<const BallisticVector*>(object, 77))[2];
+    return result;
 }
 
 BallisticBreakableInfo EngineBallistics::breakable_info(BallisticEntity value) {
