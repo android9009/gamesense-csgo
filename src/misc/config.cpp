@@ -63,7 +63,6 @@ void initialize_rebuy_config(ConfigRegistries& r, RebuyConfig& c) noexcept {
 }
 void initialize_console_output_config(ConfigRegistries& r, ConsoleOutputConfig& c) noexcept {
     initialize_boolean_config(r.descriptors, c.enabled, 0x52EADF91u);
-    c.enabled.value = 0; // off by default; draw_console_output stays disabled regardless
 }
 void initialize_ping_spike_enabled(ConfigRegistries& r, PingSpikeConfig& c) noexcept {
     initialize_boolean_config(r.descriptors, c.enabled, 0x916F47DAu);
