@@ -7,6 +7,7 @@
 #include "../rage_math.hpp"
 #include "skeet/rage/spread.hpp"
 #include <cmath>
+#include <cstring>
 #include <immintrin.h>
 
 namespace skeet::rage {
@@ -156,6 +157,19 @@ void scan_candidate(ScanContext& context, ScanRequest& request) {
     auto& evaluation = request.evaluation;
     auto& candidate = evaluation.candidate;
     const auto& policy = evaluation.policy;
+    // fix84: header-only records (fix83 focus gate) have zero matrices and
+    // carry no pose. Scanning them would build degenerate capsules at the
+    // world origin and burn the whole point/trace pipeline for nothing;
+    // emit the empty candidate (fields already set at acquisition) instead.
+    {
+        static const HitboxMatrices zero_matrices{};
+        if (std::memcmp(&evaluation.record.matrices, &zero_matrices,
+                        sizeof(evaluation.record.matrices)) == 0) {
+            std::atomic_ref(request.completed[request.ordinal >> 5])
+                .fetch_or(1U << (request.ordinal & 31U), std::memory_order_seq_cst);
+            return;
+        }
+    }
     const auto local = scan_detail::model(request.target_player, context.model_offsets);
     scan_detail::Geometry geometry;
     geometry.primary = prepare_rage_scan_hitboxes(local.hitboxes, evaluation.record.matrices,
@@ -271,27 +285,12 @@ void scan_candidate(ScanContext& context, ScanRequest& request) {
                         context.target_mask[index >> 5] |= 1U << (index & 31U);
                     }
                     ++evaluation.ballistic_evaluations;
-                    if ((context.configuration_flags & 0x10U) &&
-                        point.damage >= policy.minimum_damage) {
-                        const auto minimum =
-                            scan_detail::minimum_multiplier(policy, candidate.health, point.damage,
-                                                            point.hitgroup, context.weapon_id);
-                        const auto basis = scan_detail::spread_basis(projected.direction);
-                        const auto chance =
-                            (flags & 1U)
-                                ? evaluate_scan_safe_hitchance({context.origin, basis, bullet.range,
-                                                                point.hitgroup, minimum,
-                                                                geometry.views()},
-                                                               std::span<const RageSpreadSample>(context.samples.data(), scan_quick_seed_count),
-                                                               context.complete,
-                                                               context.box_clipper)
-                                : scan_detail::normal_chance(context, candidate.entity_index, geometry,
-                                                         basis, bullet.range, point.hitgroup,
-                                                         minimum);
-                        //433604A7 writes evaluation+38. The temporary point's
-                        //chance remains1 until selection/refinement copies it.
-                        candidate.primary.chance = chance.fraction;
-                    }
+                    // fix84: the per-point scan hitchance evaluation that used
+                    // to live here was dead work: it wrote candidate.primary
+                    // .chance, which select_target_points then overwrites with
+                    // the selected point's chance (always 1.0 in scan). The
+                    // authoritative chance is computed in the final stage.
+                    // Removed: 128-seed evaluation per damaged point saved.
                     point.priority = rage_point_priority(
                         {point.damage, point.hitgroup, point.flags, point.chance, 0}, requirements);
                 }
