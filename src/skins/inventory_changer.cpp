@@ -264,6 +264,28 @@ void* NativeInventoryChanger::base_type_cache(void* inventory) {
         cached_cache_ = cache;
         cached_inventory_ = inventory;
         cached_steam_id_ = steam_id;
+        // One-time vtable census of the type cache: removal still does not
+        // take objects out of the Panorama-visible cache even with the
+        // correct econ pointer (removediag: created == socdata), so the
+        // vfunc index used for RemoveObject is suspect. Logging the raw
+        // vfunc RVAs identifies the real Add/Remove implementations
+        // offline against the pinned client build.
+        static void* vtdump_cache = nullptr;
+        const auto vtable = field<std::uintptr_t>(cache, 0);
+        if (vtdump_cache != cache && bindings_->text_begin && plausible_pointer(cache) &&
+            vtable >= reinterpret_cast<std::uintptr_t>(bindings_->text_begin)) {
+            vtdump_cache = cache;
+            void* const vt_ptr = reinterpret_cast<void*>(vtable);
+            const auto base = reinterpret_cast<std::uintptr_t>(bindings_->text_begin) - 0x1000;
+            const auto vf = [&](std::ptrdiff_t off) {
+                return static_cast<unsigned long long>(field<std::uintptr_t>(vt_ptr, off) - base);
+            };
+            engine::debug_log_line(
+                "inventory changer: cp cachevt cache=%p vt=%llx vf=%llx %llx %llx %llx %llx %llx "
+                "%llx %llx",
+                cache, static_cast<unsigned long long>(vtable - base), vf(0), vf(4), vf(8), vf(12),
+                vf(16), vf(20), vf(24), vf(28));
+        }
     }
     return cache;
 }
@@ -376,7 +398,9 @@ std::size_t NativeInventoryChanger::prune_stale(void* inventory, void* cache,
                 if (!plausible_pointer(econ_item))
                     continue;
                 const auto id = field<std::uint64_t>(econ_item, kItemId);
-                if ((id & 0xE000000000000000ULL) != 0xE000000000000000ULL || in_plan(id))
+                // Exact nibble: GC default items carry 0xF000... IDs and
+                // must never be swept (a 0xE000 mask swallowed them).
+                if ((id & 0xF000000000000000ULL) != 0xE000000000000000ULL || in_plan(id))
                     continue;
                 if (std::find(stale.begin(), stale.end(), id) == stale.end())
                     stale.push_back(id);
@@ -723,7 +747,7 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
                     continue;
                 ++diag_econs;
                 const auto id = field<std::uint64_t>(econ, kItemId);
-                if ((id & 0xE000000000000000ULL) == 0xE000000000000000ULL) {
+                if ((id & 0xF000000000000000ULL) == 0xE000000000000000ULL) {
                     ++diag_fakes;
                     continue; // one of ours; its token is not a real one
                 }
