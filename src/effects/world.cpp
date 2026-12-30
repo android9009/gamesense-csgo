@@ -52,6 +52,7 @@ void* removal_cvar_interface() {
 }
 const esp::EffectsSettings* flash_settings = nullptr;
 int sky_tinted_materials = 0;
+const char* sky_first_material = nullptr;
 bool suppress_flash(const esp::EffectsSettings& settings, void* argument) {
     if (settings.remove_flash.value && argument && (read<std::uint8_t>(argument, 0x10) & 1)) {
         void* name = read<void*>(argument, 8);
@@ -131,9 +132,48 @@ std::uint8_t classify_world_material(void* material, std::uint32_t group, bool d
     return flags | 8;
 }
 
+bool contains_ci(const char* text, const char* needle) {
+    if (!text || !needle)
+        return false;
+    const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+    const auto length = std::strlen(needle);
+    for (const char* p = text; *p; ++p) {
+        std::size_t i = 0;
+        while (i < length && p[i] && lower(p[i]) == lower(needle[i]))
+            ++i;
+        if (i == length)
+            return true;
+    }
+    return false;
+}
+// fix54: the debug log showed materials=0 — the old lowercase-only name
+// substring ran after the excluded-group early-outs and missed the sky
+// material entirely. Match case-insensitively by name or by the Sky shader,
+// and check before every other classification path.
+bool is_sky_material(void* material, const char* name) {
+    if (name && contains_ci(name, "sky"))
+        return true;
+    void* actual = invoke<void*>(material, 99);
+    if (!actual)
+        return false;
+    const char* shader = invoke<const char*>(actual, 49);
+    return shader && hash_name(shader) == hash_name("Sky");
+}
 void apply_world_material(void* material, const WorldMaterialChange& change,
                           const std::array<void*, 9>& excluded) {
     const char* name = invoke<const char*>(material, 1);
+    if (change.sky && is_sky_material(material, name)) {
+        void* actual = invoke<void*>(material, 99);
+        if (!actual)
+            return;
+        if (change.sky_enabled)
+            invoke<void>(actual, 28, change.sky_color[0], change.sky_color[1], change.sky_color[2]);
+        else
+            invoke<void>(actual, 28, 1.0f, 1.0f, 1.0f);
+        if (++sky_tinted_materials == 1)
+            sky_first_material = name;
+        return;
+    }
     const auto group = hash_name(name);
     if (group == 0x5CE5C520u || group == 0x74C16AE4u || group == 0x7E3CE5C1u ||
         group == 0xA1BEA871u || group == 0xF0813BA7u)
@@ -142,14 +182,6 @@ void apply_world_material(void* material, const WorldMaterialChange& change,
         if (owned == material)
             return;
     void* actual = invoke<void*>(material, 99);
-    if (change.sky && name && std::strstr(name, "sky")) {
-        if (change.sky_enabled)
-            invoke<void>(actual, 28, change.sky_color[0], change.sky_color[1], change.sky_color[2]);
-        else
-            invoke<void>(actual, 28, 1.0f, 1.0f, 1.0f);
-        ++sky_tinted_materials;
-        return;
-    }
     const auto flags = classify_world_material(actual, group, change.dust2);
     if (!flags)
         return;
@@ -210,8 +242,17 @@ void WorldRuntime::update() {
         changes |= 4;
     const auto sky_rgb = settings.sky_color.value & 0xFFFFFFu;
     const bool sky_enabled = settings.sky_color_enabled.value != 0;
-    if (sky_enabled != previous_sky_enabled || (sky_enabled && sky_rgb != previous_sky_rgb))
+    const bool sky_event = sky_enabled != previous_sky_enabled ||
+                             (sky_enabled && sky_rgb != previous_sky_rgb);
+    if (sky_event)
         changes |= 0x40;
+    else if (sky_enabled && ++sky_retry_counter >= 60) {
+        // fix54: toggling in the menu (or a map change) loses the tint because
+        // the apply only ran on toggle/color events. Re-apply about once a
+        // second while enabled so the sky material is tinted whenever loaded.
+        changes |= 0x40;
+        sky_retry_counter = 0;
+    }
     if (!changes)
         return;
     WorldMaterialChange change;
@@ -227,6 +268,7 @@ void WorldRuntime::update() {
             change.sky_color[i] =
                 float(std::uint8_t(sky_rgb >> (i * 8))) * 0.003921568859368563f;
     sky_tinted_materials = 0;
+    sky_first_material = nullptr;
     if (change.fullbright) {
         const char* level = invoke<const char*>(interfaces.engine, 53);
         change.dust2 = level && (hash_name(level) ^ 0x92CA5DF1u) == 0x1D7A7522u;
@@ -240,14 +282,21 @@ void WorldRuntime::update() {
     while (handle != invoke<std::uint16_t>(interfaces.material_system, 88)) {
         void* material = invoke<void*>(interfaces.material_system, 89, handle);
         if (material && invoke<std::int32_t>(material, 56) > 0 && !invoke<bool>(material, 42) &&
-            invoke<std::int32_t>(material, 69))
+            invoke<std::int32_t>(material, 69)) {
             apply_world_material(material, change, excluded_materials);
+        } else if (change.sky && material) {
+            // fix54: sky candidates bypass the generic enumeration filters.
+            const char* name = invoke<const char*>(material, 1);
+            if (name && contains_ci(name, "sky"))
+                apply_world_material(material, change, excluded_materials);
+        }
         handle = invoke<std::uint16_t>(interfaces.material_system, 87, handle);
     }
     invoke<void>(interfaces.material_system, 119, context);
-    if (change.sky && sky_enabled && !previous_sky_enabled)
-        engine::debug_log_line("sky color applied materials=%d rgb=%06x", sky_tinted_materials,
-                               sky_rgb);
+    if (change.sky && sky_event)
+        engine::debug_log_line("sky color applied materials=%d rgb=%06x first=%s",
+                               sky_tinted_materials, sky_enabled ? sky_rgb : 0xFFFFFFu,
+                               sky_first_material ? sky_first_material : "none");
     if (changes & 0xC) {
         const auto limit = read<std::int32_t>(interfaces.entity_list, 0x24);
         for (std::int32_t index = *interfaces.max_clients + 1; index < limit; ++index) {

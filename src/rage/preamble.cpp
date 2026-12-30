@@ -99,7 +99,7 @@ PreambleScanTemplate prepare_template(const PreambleState& state, const client::
         b.trigonometry.cosine(float(w.maximum_fov.value) * 0.01745329238474369049f);
     result.options[0] = g.prefer_safe_point.value;
     result.options[1] = g.prefer_body_aim.value;
-    result.options[2] = w.delay_shot.value;
+    result.options[2] = w.delay_shot.value && hotkey_active(w.delay_shot_key.value.binding, b.input) ? 1 : 0; // fix54: checkbox is the master switch, the key row must also be held
     result.options[3] = w.force_body_aim_on_peek.value;
     if (frame.weapon_id_d8 == 31) {
         if (result.damage < 105)

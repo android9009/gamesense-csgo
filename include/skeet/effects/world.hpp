@@ -112,6 +112,7 @@ public:
     std::array<WorldConvarOverride, 4> sky; // +0x700/+0x70C/+0x718/+0x724
     std::uint32_t previous_sky_rgb = 0;
     bool previous_sky_enabled = false;
+    std::int32_t sky_retry_counter = 0; // fix54 periodic sky re-apply
     std::array<RemovalConVarEntry, 22> removal_convars{{
         {"violence_hblood", 0, 0, {}},
         {"mat_disable_bloom", 1, 1, {}},
