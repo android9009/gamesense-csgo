@@ -149,7 +149,23 @@ std::vector<FakeInventoryItem> plan_fake_inventory_items(const Settings& setting
         push(definition, record.paintkit, record.seed, quality_to_wear(quality),
              record.stattrak != 0, team);
     };
+    // Old configs carry records for slots that are not skinable weapons at
+    // all: the knife pseudo-slots (42/59 in the legacy layout, handled by
+    // the knife branch below) and grenades/defuse/decoy defs no finish
+    // exists for. Fake items for those must never be created: the game adds
+    // them happily, leaving grenade "skins" and duplicate knives behind.
+    // With a warm catalog the finish list is the filter; 42/59 stay skipped
+    // even without one.
+    const auto paints_of = [&](std::uint16_t def) {
+        return catalog ? const_cast<Catalog&>(*catalog).paintkits(def)
+                       : std::span<const std::uint16_t>{};
+    };
+    const bool catalog_warm = !paints_of(7).empty(); // AK-47 always has finishes
     for (std::int32_t definition = 1; definition <= 64; ++definition) {
+        if (definition == 42 || definition == 59)
+            continue;
+        if (catalog_warm && paints_of(std::uint16_t(definition)).empty())
+            continue;
         for (const std::int32_t team : {2, 3}) {
             const auto slot = weapon_config_slot(definition, team);
             if (slot < 0)
@@ -568,6 +584,41 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
         return; // inventory not subscribed yet; next tick retries
     }
     void* const schema = bindings_->get_item_schema();
+    // Fake items must sort among the real ones, not after them: the game UI
+    // orders the inventory by type/rarity and by GC inventory token inside
+    // a group, and flags tokens past what it has seen as NEW. A hash-random
+    // token dumps every fake at the bottom of the list under a NEW ribbon.
+    // Borrow the neighbourhood of the real tokens (median of the non-fake
+    // items) and hand out sequential values from there.
+    std::uint32_t token_base = 0;
+    std::uint32_t token_seq = 0;
+    {
+        std::vector<std::uint32_t> real_tokens;
+        auto** const elements = field<void**>(inventory, kInventoryViewVector);
+        const auto count = field<std::int32_t>(inventory, kInventoryViewVectorSize);
+        if (plausible_pointer(elements) && count > 0 && count < 8192) {
+            for (std::int32_t i = 0; i < count; ++i) {
+                void* const view = elements[i];
+                if (!plausible_pointer(view))
+                    continue;
+                void* const econ = field<void*>(view, kViewSocData);
+                if (!plausible_pointer(econ))
+                    continue;
+                const auto id = field<std::uint64_t>(econ, kItemId);
+                if ((id & 0xE000000000000000ULL) == 0xE000000000000000ULL)
+                    continue; // one of ours; its token is not a real one
+                const auto tok = field<std::uint32_t>(econ, kInventoryToken);
+                if (tok)
+                    real_tokens.push_back(tok);
+            }
+        }
+        if (!real_tokens.empty()) {
+            std::sort(real_tokens.begin(), real_tokens.end());
+            token_base = real_tokens[real_tokens.size() / 2];
+        }
+        inventory_log(checkpoint_log, "cp token-base=%u reals=%zu", token_base,
+                      real_tokens.size());
+    }
     const auto set_attribute = [&](void* item, std::int32_t index, void* value) {
         if (!schema)
             return;
@@ -601,11 +652,11 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
         assign<std::uint64_t>(item, kItemId, spec.item_id);
         assign<std::uint64_t>(item, kOriginalId, 0);
         assign<std::uint32_t>(item, kAccountId, field<std::uint32_t>(inventory, 0x08));
-        // Inventory token derived from the deterministic item ID: unique per
-        // fake item and stable across plan churn (position-based tokens
-        // collide once removals and additions interleave).
-        const auto token = std::uint32_t(spec.item_id) ^ std::uint32_t(spec.item_id >> 32);
-        assign<std::uint32_t>(item, kInventoryToken, token ? token : 1u);
+        // Inventory token just above the real items' median (scan above):
+        // the fake sorts among the real items of its group instead of
+        // sinking to the bottom as a NEW arrival; the per-sync sequence
+        // keeps the values unique without a hash.
+        assign<std::uint32_t>(item, kInventoryToken, token_base + ++token_seq);
         assign<std::uint16_t>(item, kDefinition, spec.definition);
         if (spec.stattrak) {
             const auto packed = field<std::uint16_t>(item, kPackedFields);
