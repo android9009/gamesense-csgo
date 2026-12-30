@@ -9,7 +9,7 @@ struct ConfigName {
     std::u16string_view label;
 };
 // Recovered text/config identities. This does not reconstruct control construction.
-inline constexpr std::array<ConfigName, 170> config_names = {{
+inline constexpr std::array<ConfigName, 168> config_names = {{
     {0x23060EC5u, u"Enabled"},
     {0x65E86322u, u"Target selection"},
     {0x5B900854u, u"Target hitbox"},
@@ -187,10 +187,8 @@ inline constexpr std::array<ConfigName, 170> config_names = {{
     {0x740C32AEu, u"Low FPS warning"},
     {0xB6218FECu, u"Model options"},
     {0x9AB5333Cu, u"Filter by weapon"},
-    {0x5AA3ED5Cu, u"Shared skins"},
-    {0x7E570001u, u"Shared skins test"},
 }};
-inline constexpr std::array<std::u16string_view, 394> text_catalog = {{
+inline constexpr std::array<std::u16string_view, 392> text_catalog = {{
     u"RAGE",
     u"Weapon type",
     u"Aimbot",
@@ -593,7 +591,5 @@ inline constexpr std::array<std::u16string_view, 394> text_catalog = {{
     u"Unload script",
     u"A",
     u"B",
-    u"Shared skins",
-    u"Shared skins test",
 }};
 } // namespace skeet::ui

@@ -26,8 +26,6 @@ struct Settings {
     BooleanConfig filter_by_weapon{{{nullptr, nullptr, 0x9AB5333C}, 1, ConfigType::boolean, 0}, 0};
     // Registered by the inventory owner in production (see initialize()).
     BooleanConfig inventory_changer;
-    BooleanConfig shared_skins;
-    BooleanConfig shared_skins_test;
     WeaponSkinsConfig weapons;
     // Production native owners register their own mask/glove/agent/knife and
     // inventory links. The shared CRT initializer 43492E21 registers only

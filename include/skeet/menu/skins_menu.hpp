@@ -65,7 +65,7 @@ private:
     std::uint8_t knife_state_ = 0, glove_state_ = 0, mask_state_ = 0;
     Slider *team_ = nullptr, *weapon_selector_ = nullptr, *quality_ = nullptr, *seed_ = nullptr;
     Checkbox *knife_ = nullptr, *glove_ = nullptr, *mask_ = nullptr, *agent_ = nullptr,
-             *inventory_ = nullptr, *shared_skins_ = nullptr, *shared_skins_test_ = nullptr;
+             *inventory_ = nullptr;
     Checkbox *enabled_ = nullptr, *stattrak_ = nullptr, *filter_ = nullptr;
     ComboBox *knife_model_ = nullptr, *glove_model_ = nullptr, *glove_paint_ = nullptr,
              *mask_model_ = nullptr;

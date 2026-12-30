@@ -1,4 +1,3 @@
-#include "skeet/skins/shared_skins.hpp"
 #include "skeet/skins/runtime_owner.hpp"
 #include "skeet/client/runtime_storage.hpp"
 #include "skeet/client/runtime_composition.hpp"
@@ -142,7 +141,6 @@ struct SkinsRuntimeOwner::Data {
     WeaponRefresh refresh;
     NativeSchemaCatalog schema;
     NativeEntityCosmetics cosmetics;
-    SharedSkinsRuntime shared_skins;
     AgentModelReceiver agent;
     SequenceRuntime sequence;
     SequenceReceiveBindings receive;
@@ -183,11 +181,6 @@ struct SkinsRuntimeOwner::Data {
                     {cell<void*>(storage, 0x43476424u), *cell<void**>(storage, 0x43468C94u),
                      cell<engine::ClientClass*>(storage, 0x4346841Cu)},
                     cosmetic_bindings(storage)),
-          shared_skins(settings,
-                       {cell<void*>(storage, 0x434683E0u), cell<void*>(storage, 0x4346A514u),
-                        cell<void*>(storage, 0x4346A890u), cell<void*>(storage, 0x4346A614u),
-                        cell<void**>(storage, 0x43468FF0u), cell<void*>(storage, 0x43468E44u)},
-                       storage.event_registry()),
           agent(
               {cell<std::uint32_t>(storage, 0x4346D648u), cell<std::int32_t>(storage, 0x4346D650u)},
               {cell<void*>(storage, 0x4346A514u),
@@ -252,12 +245,8 @@ struct SkinsRuntimeOwner::Data {
 SkinsRuntimeOwner::SkinsRuntimeOwner(client::ClientRuntimeStorage& storage,
                                      client::ConfigurationRuntimeOwner& configuration,
                                      engine::BuildSkinBindings imports)
-    : data_(std::make_unique<Data>(storage, configuration, imports)) {
-    register_shared_skins_runtime(&data_->shared_skins);
-}
-SkinsRuntimeOwner::~SkinsRuntimeOwner() {
-    register_shared_skins_runtime(nullptr);
-}
+    : data_(std::make_unique<Data>(storage, configuration, imports)) {}
+SkinsRuntimeOwner::~SkinsRuntimeOwner() = default;
 NativeCatalog& SkinsRuntimeOwner::catalog() noexcept {
     return data_->schema.catalog();
 }

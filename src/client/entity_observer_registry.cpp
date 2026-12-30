@@ -12,7 +12,6 @@
 #include "skeet/esp/sound_overlay.hpp"
 #include "skeet/skins/native_entity_cosmetics.hpp"
 #include "skeet/skins/native_inventory.hpp"
-#include "skeet/skins/shared_skins.hpp"
 #include "skeet/skins/native_sequence_update.hpp"
 #include "skeet/skins/sequence_owner.hpp"
 #include "skeet/effects/bullet_impact_command_owner.hpp"
@@ -146,8 +145,6 @@ void ENTITY_OBSERVER_FASTCALL update_effects(void* object, void* player, std::ui
 void ENTITY_OBSERVER_FASTCALL update_inventory(void* object, void* player,
                                                std::uintptr_t incoming) {
     source<skins::NativeInventoryRuntime>(object).process(player, incoming);
-    if (auto* shared = skins::shared_skins_runtime())
-        shared->tick(player);
 }
 void ENTITY_OBSERVER_FASTCALL update_gloves(void* object, void* player, std::uintptr_t) {
     source<skins::NativeEntityCosmetics>(object).update_gloves(player);

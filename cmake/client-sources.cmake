@@ -413,7 +413,6 @@ target_sources(skeet_core PRIVATE
   src/skins/model_resources.cpp
   src/skins/native_catalog.cpp
   src/skins/sequences.cpp
-  src/skins/shared_skins.cpp
   src/weapon/fire_state.cpp
   third_party/miniz/miniz.c
   src/animation/local_layers.cpp
