@@ -131,7 +131,6 @@ inline constexpr std::array<ConfigName, 168> config_names = {{
     {0x2E5DD918u, u"Brightness adjustment"},
     {0x171EED00u, u"Remove scope overlay"},
     {0xEAFCEAD9u, u"Instant scope"},
-    {0xA8321370u, u"Disable post processing"},
     {0xD35F8540u, u"Force third person (alive)"},
     {0x264E3E21u, u"Force third person (dead)"},
     {0x4CBB0E86u, u"Disable rendering of teammates"},

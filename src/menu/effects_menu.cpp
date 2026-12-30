@@ -10,7 +10,7 @@ constexpr Requirement effects_settings[] = {
     {0x461D3721, ConfigType::boolean}, {0x623BD4F2, ConfigType::boolean},
     {0x3359E29C, ConfigType::boolean}, {0xFBD4768D, ConfigType::boolean},
     {0x171EED00, ConfigType::boolean}, {0xEAFCEAD9, ConfigType::boolean},
-    {0xA8321370, ConfigType::boolean}, {0xD35F8540, ConfigType::boolean},
+    {0xD35F8540, ConfigType::boolean},
     {0x264E3E21, ConfigType::boolean}, {0x4CBB0E86, ConfigType::boolean},
     {0xB589F662, ConfigType::boolean}, {0x3A5285A6, ConfigType::boolean},
     {0xD54A1CBD, ConfigType::boolean}, {0xC82CBD3B, ConfigType::boolean},
