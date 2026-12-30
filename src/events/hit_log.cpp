@@ -86,6 +86,7 @@ void HitLog::player_hurt(GameEventReader& event, HitLogPlayerInfo& players, misc
                     entry.parts = {{"Hit "}, {name.data(), true}, {" with "}, {weapon_label, true},
                                    {" for "}, {std::to_string(entry.damage_total), true}, {" damage ("},
                                    {std::to_string(hp), true}, {" health remaining)"}};
+                    entry.texts_dirty = true;
                     break;
                 }
             }

@@ -210,7 +210,7 @@ std::uintptr_t BuildHookCallbacks::overlay_stream(void* receiver,
     const unsigned call_index = overlay_call_count.fetch_add(1, std::memory_order_relaxed);
     const std::uintptr_t expected_return = data_.native_cell<std::uintptr_t>(0x43468D94);
     const bool matches_return = caller == expected_return;
-    if (call_index < 20 || matches_return) {
+    if (call_index < 20) { // diag only: per-call file writes here lagged the game
         debug_log_line("overlay_stream call #%u receiver=%p caller=0x%IX expected_return=0x%IX "
                        "match=%d",
                        call_index, receiver, caller, expected_return,

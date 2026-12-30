@@ -51,8 +51,7 @@ SimpleHudRuntimeOwner::SimpleHudRuntimeOwner(client::ClientRuntimeStorage& stora
                storage.data().native_cell<void*>(0x4346A890u),
                storage.data().native_cell<void*>(0x4346A87Cu),
                storage.offsets(),
-               storage.data().native_cell<std::uint8_t>(0x43468E58u),
-               storage.data().native_cell<void*>(0x43468FF0u)} {}
+               storage.data().native_cell<std::uint8_t>(0x43468E58u)} {}
 void SimpleHudRuntimeOwner::bind_initializers(client::NativeStartupSources& sources) {
     if (&sources.data() != &storage_.data())
         throw std::invalid_argument("HUD startup uses another process storage");

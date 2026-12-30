@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <map>
 #include <cstdio>
 #include "skeet/misc/reveal_ranks.hpp"
 #include <array>
@@ -84,16 +85,6 @@ std::uint32_t offset(std::uint32_t pointer, std::uint32_t key, std::uint32_t mas
     const auto& globals = process_context->offsets.globals;
     return *globals.pointers.at(pointer) ^ globals.keys.at(key) ^ mask;
 }
-// find()-based variant: a wrong/missing operand must never throw out of a
-// HUD draw (the K/D crash: swapped pointer/key operands made .at() throw).
-std::uint32_t resolve_offset(std::uint32_t pointer, std::uint32_t key, std::uint32_t mask) noexcept {
-    const auto& globals = process_context->offsets.globals;
-    const auto p = globals.pointers.find(pointer);
-    const auto k = globals.keys.find(key);
-    if (p == globals.pointers.end() || k == globals.keys.end() || !p->second)
-        return 0;
-    return *p->second ^ k->second ^ mask;
-}
 void* allocate(std::size_t size) { //complete43387448, exact native size
     const auto memory = process_context->lifecycle.memory;
     auto* raw = memory.allocate(memory.process_heap, 8, size + 0x20);
@@ -153,6 +144,10 @@ void draw_extra_windows(ui::RenderQueue& q, const SimpleHudOwnersContext& c) {
             WmAnim var_anim, speed_anim;
             std::chrono::steady_clock::time_point last_frame{};
             bool last_frame_valid=false;
+            std::string cached_name; ULONGLONG name_clock=0;
+            std::string cached_server; bool cached_connected=false, cached_local=false; ULONGLONG server_clock=0;
+            std::map<std::pair<std::u16string,bool>,int> width_cache;
+            int text_h_cached=-1;
         };
         static WmState wm;
         const auto now_ms=GetTickCount64();
@@ -182,16 +177,30 @@ void draw_extra_windows(ui::RenderQueue& q, const SimpleHudOwnersContext& c) {
             state.value=sine_in_out(std::chrono::duration<float>(frame_now-state.started).count(),state.from,state.target,0.15f);
             return state.value;
         };
+        const auto measure_cached=[&](const std::u16string& text,bool small)->int{
+            const auto key=std::make_pair(text,small);
+            const auto it=wm.width_cache.find(key);
+            if (it!=wm.width_cache.end()) return it->second;
+            const int w=ui::measure_text(q,text,small?4u:0u).x;
+            if (wm.width_cache.size()>1024) wm.width_cache.clear();
+            wm.width_cache.emplace(key,w);
+            return w;
+        };
         void* channel=engine ? engine::invoke<void*>(engine,78) : nullptr;
-        std::string server; bool connected=false, local_server=false;
-        if (channel) {
-            const char* address=engine::invoke<const char*>(channel,1);
-            if (address && *address) {
-                connected=true;
-                if (!std::strcmp(address,"loopback")) { local_server=true; server="Local Server"; }
-                else server=address;
+        if (now_ms>=wm.server_clock+1000 || wm.server_clock==0) {
+            wm.server_clock=now_ms;
+            wm.cached_server.clear(); wm.cached_connected=false; wm.cached_local=false;
+            if (channel) {
+                const char* address=engine::invoke<const char*>(channel,1);
+                if (address && *address) {
+                    wm.cached_connected=true;
+                    if (!std::strcmp(address,"loopback")) { wm.cached_local=true; wm.cached_server="Local Server"; }
+                    else wm.cached_server=address;
+                }
             }
         }
+        const bool connected=wm.cached_connected, local_server=wm.cached_local;
+        const std::string& server=wm.cached_server;
         struct Seg { std::u16string text; std::uint32_t color=0; bool small=false; int pos_x=0; int clip=0; bool pad=false; int pad_width=0; };
         std::vector<Seg> segs; int groups=0; const bool logo=(options&1)!=0;
         const auto separator=[&](float progress=1.f){
@@ -206,13 +215,16 @@ void draw_extra_windows(ui::RenderQueue& q, const SimpleHudOwnersContext& c) {
         };
         if (logo) { push("game",k_white); push("sense",accent); }
         if (options&2) {
-            std::string name;
-            if (engine) {
-                std::array<std::byte,0x158> info{};
-                const auto index=engine::invoke<int>(engine,12);
-                if (engine::invoke<bool>(engine,8,index,info.data())) { char buf[129]{}; std::memcpy(buf,info.data()+0x10,128); name=buf; }
+            if (now_ms>=wm.name_clock+1000 || wm.name_clock==0) {
+                wm.name_clock=now_ms;
+                wm.cached_name.clear();
+                if (engine) {
+                    std::array<std::byte,0x158> info{};
+                    const auto index=engine::invoke<int>(engine,12);
+                    if (engine::invoke<bool>(engine,8,index,info.data())) { char buf[129]{}; std::memcpy(buf,info.data()+0x10,128); wm.cached_name=buf; }
+                }
             }
-            if (!name.empty()) { separator(); push(name,k_white); }
+            if (!wm.cached_name.empty()) { separator(); push(wm.cached_name,k_white); }
         }
         if (options&4) {
             if (now_ms>=wm.fps_clock+1000) { wm.fps_previous=wm.fps_value; wm.fps_value=int(wm.fps_accum); wm.fps_accum=0; wm.fps_clock=now_ms; }
@@ -239,8 +251,8 @@ void draw_extra_windows(ui::RenderQueue& q, const SimpleHudOwnersContext& c) {
             if (now_ms>=wm.var_clock+1000) { wm.var_previous=wm.var_value; wm.var_value=current_var; wm.var_clock=now_ms; }
             const float progress=animate(wm.var_anim,wm.var_value>0);
             const auto value_text=std::to_string(int(wm.var_value+0.5f));
-            const int value_w=ui::measure_text(q,utf16(value_text.c_str()),0).x;
-            const int label_w=ui::measure_text(q,utf16("VAR"),4).x;
+            const int value_w=measure_cached(utf16(value_text.c_str()),false);
+            const int label_w=measure_cached(utf16("VAR"),true);
             const float width=float(value_w+1+label_w)*progress;
             if (width>1) {
                 separator(progress);
@@ -277,8 +289,8 @@ void draw_extra_windows(ui::RenderQueue& q, const SimpleHudOwnersContext& c) {
             }
             const auto value_text=std::to_string(speed);
             const float progress=animate(wm.speed_anim,have_speed&&value_text!="0");
-            const int value_w=ui::measure_text(q,utf16(value_text.c_str()),0).x;
-            const int label_w=ui::measure_text(q,utf16("SPEED"),4).x;
+            const int value_w=measure_cached(utf16(value_text.c_str()),false);
+            const int label_w=measure_cached(utf16("SPEED"),true);
             const float width=float(value_w+1+label_w)*progress;
             if (width>1) {
                 separator(progress);
@@ -286,29 +298,6 @@ void draw_extra_windows(ui::RenderQueue& q, const SimpleHudOwnersContext& c) {
                 const int label_visible=std::min(label_w,std::max(int(width)-value_w-1,0));
                 push(value_text,k_white,false,0,progress>=0.99f?0:value_visible+2);
                 if (label_visible>0.5) push("SPEED",k_white,true,1,progress>=0.99f?0:label_visible+2);
-            }
-        }
-        if ((options&128) && connected && c.player_resource &&
-            reinterpret_cast<std::uintptr_t>(c.player_resource)>0x10000u &&
-            (reinterpret_cast<std::uintptr_t>(c.player_resource)&3u)==0) {
-            const auto local_index=engine?engine::invoke<int>(engine,12):0;
-            // Netvar table rows are (key, pointer, mask); offset() takes
-            // (pointer, key, mask) like the velocity triple.
-            const auto kills_off=resolve_offset(0x43467168u,0x43468DF4u,0x6D5B1E34u);
-            const auto deaths_off=resolve_offset(0x4346A6A0u,0x43467DB8u,0x0896CC62u);
-            if (kills_off==0||deaths_off==0||kills_off>=0x10000u||deaths_off>=0x10000u) {
-                static bool kd_offset_warned=false;
-                if (!kd_offset_warned) {
-                    kd_offset_warned=true;
-                    engine::debug_log_line("watermark kd: unresolved player-resource offsets kills=0x%X deaths=0x%X",kills_off,deaths_off);
-                }
-            } else if (local_index>=1&&local_index<64) {
-                const int kills=field<std::int32_t>(c.player_resource,std::ptrdiff_t(kills_off)+std::ptrdiff_t(local_index*4));
-                const int deaths=field<std::int32_t>(c.player_resource,std::ptrdiff_t(deaths_off)+std::ptrdiff_t(local_index*4));
-                if (kills>=0&&kills<1000&&deaths>=0&&deaths<1000) {
-                    char b[16]; std::snprintf(b,sizeof b,"%.1f",deaths==0?float(kills):float(kills)/float(deaths));
-                    if (std::strcmp(b,"0.0")) { separator(); push(b,k_white); push("K/D",k_white,true,1); }
-                }
             }
         }
         if (options&256) {
@@ -328,7 +317,7 @@ void draw_extra_windows(ui::RenderQueue& q, const SimpleHudOwnersContext& c) {
             const int y_small=scale<1.125f?2:scale<1.375f?1:scale<1.875f?4:5;
             const auto seg_width=[&](const Seg& s){
                 if (s.pad) return s.pad_width;
-                const int fw=ui::measure_text(q,s.text,s.small?4u:0u).x;
+                const int fw=measure_cached(s.text,s.small);
                 return s.pos_x+(s.clip?std::min(s.clip,fw):fw);
             };
             int content=0; for (const auto& s: segs) content+=seg_width(s);
@@ -336,7 +325,8 @@ void draw_extra_windows(ui::RenderQueue& q, const SimpleHudOwnersContext& c) {
             const int width=int(std::ceil(float(content)+padding*2.f));
             const int height=int(std::ceil(20.f*scale));
             const int x=size.x-int(std::ceil(10.f*scale))-width, y=int(std::ceil(10.f*scale));
-            const int text_h=ui::measure_text(q,utf16("0"),0).y;
+            if (wm.text_h_cached<0) wm.text_h_cached=ui::measure_text(q,utf16("0"),0).y;
+            const int text_h=wm.text_h_cached;
             const int text_y=y+int(float(height-text_h)*(scale==1.f?0.4f:0.5f));
             draw_faded_background(q,x,y,width,height,k_bg);
             int cx=x+int(padding);
@@ -351,14 +341,24 @@ void draw_extra_windows(ui::RenderQueue& q, const SimpleHudOwnersContext& c) {
         const auto now=std::chrono::steady_clock::now();
         constexpr float lifetime=7.f, fade_time=0.15f, reveal_time=0.18f;
         int offset_y=0;
+        const int log_text_h=ui::measure_text(q,utf16("0"),0).y;
         for (std::size_t idx=notifications.size(); idx>0; --idx) {
             auto& entry=notifications[idx-1];
             const float age=std::chrono::duration<float>(now-entry.time).count();
             if (age>lifetime+fade_time) { notifications.erase(notifications.begin()+std::ptrdiff_t(idx-1)); continue; }
-            std::vector<std::u16string> texts; texts.reserve(entry.parts.size());
-            float text_width=0;
-            for (const auto& part: entry.parts) { texts.push_back(utf16(part.text.c_str())); text_width+=float(ui::measure_text(q,texts.back(),0).x); }
-            entry.last_width=text_width;
+            if (entry.texts_dirty) {
+                entry.cached_texts.clear(); entry.cached_widths.clear();
+                entry.cached_texts.reserve(entry.parts.size()); entry.cached_widths.reserve(entry.parts.size());
+                float tw=0;
+                for (const auto& part: entry.parts) {
+                    entry.cached_texts.push_back(utf16(part.text.c_str()));
+                    const float w=float(ui::measure_text(q,entry.cached_texts.back(),0).x);
+                    entry.cached_widths.push_back(w); tw+=w;
+                }
+                entry.last_width=tw;
+                entry.texts_dirty=false;
+            }
+            const float text_width=entry.last_width;
             const float reveal_age=std::chrono::duration<float>(now-entry.reveal_started).count();
             const float visible_width=reveal_age>=reveal_time?text_width:sine_in_out(reveal_age,entry.reveal_from,text_width,reveal_time);
             const float alpha_frac=age<=lifetime?1.f:sine_in_out(age-lifetime,1.f,0.f,fade_time);
@@ -366,14 +366,14 @@ void draw_extra_windows(ui::RenderQueue& q, const SimpleHudOwnersContext& c) {
             constexpr std::uint32_t tint_rgb=0x002BCA9Fu; // hit & purchase share the fixed accent
             const int width=int(std::ceil(text_width))+32;
             const int x=10, y=10+offset_y, height=20;
-            const int text_h=ui::measure_text(q,utf16("0"),0).y;
+            const int text_h=log_text_h;
             const int text_y=y+int(float(height-text_h)*0.4f);
             draw_faded_background(q,x,y,width,height,0x5A050505u);
             float cx=float(x+16), remaining=visible_width;
             for (std::size_t pi=0; pi<entry.parts.size() && remaining>0; ++pi) {
-                const int pw=ui::measure_text(q,texts[pi],0).x;
+                const int pw=int(entry.cached_widths[pi]);
                 const std::uint32_t color=(alpha<<24)|(entry.parts[pi].colored?tint_rgb:0x00FFFFFFu);
-                q.text(int(cx),text_y,color,0,remaining<float(pw)?int(remaining):0,texts[pi]);
+                q.text(int(cx),text_y,color,0,remaining<float(pw)?int(remaining):0,entry.cached_texts[pi]);
                 cx+=float(pw); remaining-=float(pw);
             }
             offset_y+=height+6;
@@ -421,8 +421,10 @@ void draw_extra_indicators(ui::RenderQueue& queue, void* local, std::int32_t& cu
         esp::draw_indicator(context.scripts,queue,cursor,"FAKE",indicator_gradient(low,high,fraction),
                             context.indicator_layout,-1,(mask&4096u) ? fraction : -1.f);
     }
-    if ((mask&2048u) && enabled(0xF9BBEC7Bu) && active(0x27D21BD4u)) {
-        const auto limit=std::clamp(integer(0xF17FEF11u),1,15);
+    const bool fake_lag_on=enabled(0xF9BBEC7Bu) && active(0x27D21BD4u);
+    const bool dt_defensive=enabled(0x0889939Fu) && active(0x67C9986Du) && integer(0x31E2D7DDu)==1;
+    if ((mask&2048u) && (fake_lag_on || dt_defensive)) {
+        const auto limit=std::clamp(dt_defensive && !fake_lag_on ? integer(0x2B56E048u) : integer(0xF17FEF11u),1,15);
         const auto fraction=std::clamp(float(sample.choked[0])/float(limit),0.f,1.f);
         char text[80]{};
         std::snprintf(text,sizeof text,"FL %d - %d - %d - %d - %d",sample.choked[0],sample.choked[1],sample.choked[2],sample.choked[3],sample.choked[4]);

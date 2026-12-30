@@ -20,6 +20,9 @@ struct Notification {
     int damage_total = 0;
     std::chrono::steady_clock::time_point meta_updated{};
     std::vector<PurchaseEntry> purchases;
+    std::vector<std::u16string> cached_texts;
+    std::vector<float> cached_widths;
+    bool texts_dirty = true;
 };
 inline std::vector<Notification> notifications;
 inline Notification& add_notification(NotificationKind kind, std::vector<NotificationPart> parts) {

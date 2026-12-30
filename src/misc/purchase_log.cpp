@@ -76,6 +76,7 @@ void PurchaseLogRuntime::item_purchase(events::GameEventReader& event,
             if (!found)
                 existing->purchases.push_back({key, pretty, 1});
             existing->parts = build_parts(*existing);
+            existing->texts_dirty = true;
             existing->time = now;
             existing->reveal_from = existing->last_width;
             existing->reveal_started = now;

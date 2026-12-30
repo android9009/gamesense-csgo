@@ -180,7 +180,7 @@ OtherEspMenu::OtherEspMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentitie
     watermark.script_skip = true;
     for (auto [name, mask] : {std::pair{"Logo", 1u}, {"Username", 2u}, {"FPS", 4u},
                               {"Frametime variance", 8u}, {"Ping", 16u}, {"Server IP", 32u},
-                              {"Speed", 64u}, {"K/D ratio", 128u}, {"Clock", 256u}, {"Clock (24h)", 512u}})
+                              {"Speed", 64u}, {"Clock", 256u}, {"Clock (24h)", 512u}})
         watermark.add_option(name, mask);
     auto& logs = add<LogOptions>(category_, 0, value<BooleanConfig>(settings, 0x5086BCF5), &hit_log_.value, identities);
     auto& logs_saved = add<Checkbox>(category_, 0x72F77F02u, u"", &logs_window_.value, identities);
