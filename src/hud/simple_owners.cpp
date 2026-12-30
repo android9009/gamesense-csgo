@@ -373,7 +373,7 @@ void draw_extra_windows(ui::RenderQueue& q, const SimpleHudOwnersContext& c) {
             for (std::size_t pi=0; pi<entry.parts.size() && remaining>0; ++pi) {
                 const int pw=ui::measure_text(q,texts[pi],0).x;
                 const std::uint32_t color=(alpha<<24)|(entry.parts[pi].colored?tint_rgb:0x00FFFFFFu);
-                q.text(int(cx),text_y,color,0,int(remaining),texts[pi]);
+                q.text(int(cx),text_y,color,0,remaining<float(pw)?int(remaining):0,texts[pi]);
                 cx+=float(pw); remaining-=float(pw);
             }
             offset_y+=height+6;

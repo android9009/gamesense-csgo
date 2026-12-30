@@ -57,7 +57,7 @@ struct IndicatorWindows final : MultiSelect {
         script_skip = true;
         add_option("Spectators", 1);
         add_option("Watermark", 4);
-        add_option("Hit logs", 8);
+        add_option("Logs", 8);
         config_loaded();
     }
     void config_loaded() override {
@@ -82,18 +82,21 @@ struct IndicatorWindows final : MultiSelect {
 struct LogOptions final : MultiSelect {
     std::uint32_t bits = 0;
     std::uint8_t* purchases;
-    LogOptions(Widget* owner, std::uint8_t* p, WidgetIdentities& ids)
-        : MultiSelect(owner, u"Log options", &bits, ids, false), purchases(p) {
+    std::uint8_t* hitlogs;
+    LogOptions(Widget* owner, std::uint8_t* p, std::uint8_t* h, WidgetIdentities& ids)
+        : MultiSelect(owner, u"Log options", &bits, ids, false), purchases(p), hitlogs(h) {
         script_skip = true;
         add_option("Weapon purchases", 1);
+        add_option("Hit logs", 2);
         config_loaded();
     }
     void config_loaded() override {
-        bits = *purchases ? 1u : 0u;
+        bits = (*purchases ? 1u : 0u) | (*hitlogs ? 2u : 0u);
         MultiSelect::config_loaded();
     }
     void value_changed() override {
         *purchases = (bits & 1) != 0;
+        *hitlogs = (bits & 2) != 0;
         MultiSelect::value_changed();
     }
 };
@@ -104,8 +107,9 @@ OtherEspMenu::OtherEspMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentitie
     : tab_(tab), category_(&tab, u"Other ESP", {12, 12, 0, 12}, 9, true, identities) {
     require_settings(settings, other_esp_settings);
     initialize_boolean_config(settings.descriptors, logs_window_, 0x72F77F02u);
+    initialize_boolean_config(settings.descriptors, hit_log_, 0x72F77F05u);
     initialize_boolean_config(settings.descriptors, indicators_enabled_, 0x72F77F0Cu);
-    hud::window_settings = {&logs_window_.value, &watermark_options_.value, &settings.descriptors};
+    hud::window_settings = {&logs_window_.value, &hit_log_.value, &watermark_options_.value, &settings.descriptors};
     initialize_integer_config(settings.descriptors, watermark_options_, 0x72F77F03u, 0);
     storage_.reserve(std::size(other_esp_settings) + 1);
     bindings_.reserve(std::size(other_esp_settings) + 1);
@@ -178,7 +182,7 @@ OtherEspMenu::OtherEspMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentitie
                               {"Frametime variance", 8u}, {"Ping", 16u}, {"Server IP", 32u},
                               {"Speed", 64u}, {"K/D ratio", 128u}, {"Clock", 256u}, {"Clock (24h)", 512u}})
         watermark.add_option(name, mask);
-    auto& logs = add<LogOptions>(category_, 0, value<BooleanConfig>(settings, 0x5086BCF5), identities);
+    auto& logs = add<LogOptions>(category_, 0, value<BooleanConfig>(settings, 0x5086BCF5), &hit_log_.value, identities);
     auto& logs_saved = add<Checkbox>(category_, 0x72F77F02u, u"", &logs_window_.value, identities);
     logs_saved.script_skip = true;
     group.logs_saved_control = &logs_saved;
@@ -197,7 +201,7 @@ OtherEspMenu::OtherEspMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentitie
 }
 OtherEspMenu::~OtherEspMenu() {
     hud::window_settings = {};
-    for (ConfigLink* link : {static_cast<ConfigLink*>(&logs_window_), static_cast<ConfigLink*>(&watermark_options_), static_cast<ConfigLink*>(&indicators_enabled_)})
+    for (ConfigLink* link : {static_cast<ConfigLink*>(&logs_window_), static_cast<ConfigLink*>(&hit_log_), static_cast<ConfigLink*>(&watermark_options_), static_cast<ConfigLink*>(&indicators_enabled_)})
         if (link->previous && link->next) { link->previous->next = link->next; link->next->previous = link->previous; }
     std::erase(tab_.categories, &category_);
 }

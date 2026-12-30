@@ -127,7 +127,7 @@ void notify_hit(ShotFeedbackState& state, ShotFeedbackRuntime& runtime,
     rage::log_shot_result(runtime.spread_log_settings, runtime.normal_log, shot, true, 0,
                          target, group, damage);
     rage::log_jitter_result(runtime.players, runtime.normal_log, shot, true, 0, target, group, damage);
-    if (hud::window_settings.logs && *hud::window_settings.logs) {
+    if (hud::window_settings.logs && *hud::window_settings.logs && hud::window_settings.hitlog && *hud::window_settings.hitlog) {
         constexpr const char* hitgroups[]{"generic", "head", "chest", "stomach", "left arm", "right arm", "left leg", "right leg", "neck", "?", "gear"};
         const char* const group_name = group >= 0 && group < 11 ? hitgroups[group] : "?";
         const char* const wanted_group = event.hitgroup >= 0 && event.hitgroup < 11 ? hitgroups[event.hitgroup] : "?";
@@ -151,6 +151,10 @@ void notify_hit(ShotFeedbackState& state, ShotFeedbackRuntime& runtime,
             entry.parts.push_back({wanted_group, true});
             entry.parts.push_back({")"});
         }
+        std::string plain;
+        for (const auto& part : entry.parts)
+            plain += part.text;
+        runtime.normal_log.write(plain);
     }
     script::dispatch_aim_hit(state.scripts, event, target, group, damage);
     push_notice(state, {ShotFeedbackNoticeKind::hit, event, 0, target, group, damage});

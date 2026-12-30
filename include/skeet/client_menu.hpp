@@ -125,7 +125,7 @@ private:
     Tab& tab_;
     Category category_;
     std::array<VisibilityLink, 4> dependencies_{};
-    BooleanConfig logs_window_, indicators_enabled_;
+    BooleanConfig logs_window_, hit_log_, indicators_enabled_;
     IntegerConfig watermark_options_;
 };
 

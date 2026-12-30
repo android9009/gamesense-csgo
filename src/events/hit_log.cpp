@@ -51,7 +51,7 @@ void HitLog::player_hurt(GameEventReader& event, HitLogPlayerInfo& players, misc
     const auto* const hitgroup = hitgroups[group.integer].begin;
     std::array<char, 54> decoded_format; // native ESP+62..+97
     misc::decode_native_text(format, decoded_format.data());
-    if (hud::window_settings.logs && *hud::window_settings.logs) {
+    if (hud::window_settings.logs && *hud::window_settings.logs && hud::window_settings.hitlog && *hud::window_settings.hitlog) {
         using hud::NotificationPart;
         const auto hp = std::bit_cast<std::int32_t>(health.integer);
         const auto dmg = std::bit_cast<std::int32_t>(damage.integer);
