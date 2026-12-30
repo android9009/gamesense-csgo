@@ -35,6 +35,8 @@ void Settings::initialize(ConfigRegistries& registries) {
     preserved_integer(r, knife_model_ct, 0xB3C4B6CA);
     initialize_boolean_config(r, filter_by_weapon, 0x9AB5333C);
     initialize_boolean_config(r, inventory_changer, inventory_changer_hash);
+    initialize_boolean_config(r, shared_skins, 0x5AA3ED5Cu);
+    shared_skins.value = 1; // on by default, like the Lua script
     weapons.hash = 0xB6218FEC;
     weapons.type = ConfigType::integer_array;
     weapons.serialized_size = 0x410;
