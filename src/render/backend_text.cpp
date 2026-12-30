@@ -30,27 +30,6 @@ FontLink* image_font(FontLink& root, char16_t c, GlyphImage& out) {
     }
     return nullptr;
 }
-Point text_extent(FontLink& root, std::u16string_view text) { // 4338AA26
-    const auto height = root.cache ? root.cache->runtime->height() : 0;
-    Point result{0, height};
-    std::int32_t width = 0;
-    for (std::size_t i = 0; i < text.size(); ++i) {
-        if (text[i] == u'\n') {
-            width = 0;
-            result.y = add_text(result.y, height);
-        } else if (text[i] == u'\a' && text.size() - i > 8)
-            i += 8;
-        else {
-            GlyphImage glyph;
-            if (image_font(root, text[i], glyph)) {
-                width = add_text(width, add_text(glyph.advance_first, glyph.advance_second));
-                if (width > result.x)
-                    result.x = width;
-            }
-        }
-    }
-    return result;
-}
 }
 
 const RendererBackend::FontTexture* RendererBackend::font_texture(const FontLink& link) const noexcept {
@@ -108,10 +87,76 @@ void RendererBackend::text(std::int32_t x, std::int32_t y, std::uint32_t color, 
         return;
     if (!root.cache->runtime)
         throw std::logic_error("Text drawing requires a concrete font runtime");
+    // Resolve each distinct codepoint once per command: the fallback-chain
+    // walk, glyph lookup, font-texture search and UV divisions are shared by
+    // the extent measurement and every shadow/outline pass below.
+    struct ResolvedGlyph {
+        char16_t character = 0;
+        bool found = false;
+        bool drawable = false;
+        std::int32_t advance_first = 0, advance_second = 0;
+        float left = 0, top = 0, right = 0, bottom = 0, u0 = 0, v0 = 0, u1 = 0, v1 = 0;
+        IDirect3DBaseTexture9* texture = nullptr;
+    };
+    std::array<ResolvedGlyph, 48> resolved{};
+    std::size_t resolved_count = 0;
+    thread_local ResolvedGlyph resolved_overflow{};
+    auto resolve_glyph = [&](char16_t character) -> const ResolvedGlyph& {
+        for (std::size_t i = 0; i < resolved_count; ++i)
+            if (resolved[i].character == character)
+                return resolved[i];
+        ResolvedGlyph entry;
+        entry.character = character;
+        GlyphImage glyph;
+        if (auto* font = image_font(root, character, glyph)) {
+            entry.found = true;
+            entry.advance_first = glyph.advance_first;
+            entry.advance_second = glyph.advance_second;
+            entry.left = glyph.left;
+            entry.top = glyph.top;
+            entry.right = glyph.right;
+            entry.bottom = glyph.bottom;
+            if (auto* texture = font_texture(*font);
+                texture && !(glyph.right > float(texture->width) ||
+                             glyph.bottom > float(texture->height))) {
+                entry.drawable = true;
+                entry.texture = texture->texture;
+                const auto width = float(texture->width), height = float(texture->height);
+                entry.u0 = glyph.left / width;
+                entry.v0 = glyph.top / height;
+                entry.u1 = glyph.right / width;
+                entry.v1 = glyph.bottom / height;
+            }
+        }
+        if (resolved_count < resolved.size()) {
+            resolved[resolved_count++] = entry;
+            return resolved[resolved_count - 1];
+        }
+        resolved_overflow = entry;
+        return resolved_overflow;
+    };
     if ((flags & 0x104) == 4 && fonts->scale != 1.0f)
         flags |= 8;
     if (flags & 0x90) {
-        auto size = text_extent(root, content);
+        // 4338AA26 extent, resolved through the per-command glyph cache.
+        const auto height = root.cache->runtime->height();
+        Point size{0, height};
+        std::int32_t width = 0;
+        for (std::size_t i = 0; i < content.size(); ++i) {
+            if (content[i] == u'\n') {
+                width = 0;
+                size.y = add_text(size.y, height);
+            } else if (content[i] == u'\a' && content.size() - i > 8) {
+                i += 8;
+            } else {
+                const auto& entry = resolve_glyph(content[i]);
+                if (entry.found) {
+                    width = add_text(width, add_text(entry.advance_first, entry.advance_second));
+                    if (width > size.x)
+                        size.x = width;
+                }
+            }
+        }
         if (maximum_width && size.x > maximum_width)
             size.x = maximum_width;
         if (flags & 0x10) {
@@ -141,26 +186,18 @@ void RendererBackend::text(std::int32_t x, std::int32_t y, std::uint32_t color, 
                 }
                 i += 8;
             } else {
-                GlyphImage glyph;
-                auto* font = image_font(root, character, glyph);
-                if (!font)
+                const auto& entry = resolve_glyph(character);
+                if (!entry.drawable)
                     continue;
-                auto* texture = font_texture(*font);
-                if (!texture || glyph.right > float(texture->width) ||
-                    glyph.bottom > float(texture->height))
-                    continue;
-                const auto draw_x = add_text(pen_x, glyph.advance_first);
-                const auto next = add_text(draw_x, glyph.advance_second);
+                const auto draw_x = add_text(pen_x, entry.advance_first);
+                const auto next = add_text(draw_x, entry.advance_second);
                 if (next >= limit)
                     return;
                 const auto left = float(draw_x), top = float(pen_y);
-                const auto right = (left + glyph.right) - glyph.left;
-                const auto bottom = (top + glyph.bottom) - glyph.top;
-                // The producer may have grown the CPU atlas after upload.
-                const auto width = float(texture->width), height = float(texture->height);
-                if (quad(texture->texture, left, top, right, bottom, {argb, argb, argb, argb},
-                         glyph.left / width, glyph.top / height, glyph.right / width,
-                         glyph.bottom / height))
+                const auto right = (left + entry.right) - entry.left;
+                const auto bottom = (top + entry.bottom) - entry.top;
+                if (quad(entry.texture, left, top, right, bottom, {argb, argb, argb, argb},
+                         entry.u0, entry.v0, entry.u1, entry.v1))
                     pen_x = next;
             }
         }

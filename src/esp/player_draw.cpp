@@ -253,7 +253,7 @@ void draw_prepared_player(ui::RenderQueue& queue, const PlayerEspConfig& config,
             if (config.name.value) {
                 std::string_view name;
                 if (engine.player_info(engine.context, prepared.entity_index, name)) {
-                    const auto wide = player_name(name);
+                    const auto& wide = player_name(name);
                     if (!wide.empty())
                         draw_name(queue, box, wide, config.name_color.value, normal_height);
                 }

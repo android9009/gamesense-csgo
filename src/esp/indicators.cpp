@@ -4,8 +4,12 @@
 #include "skeet/text_metrics.hpp"
 #include "detail.hpp"
 #include <array>
+#include <bit>
+#include <cstring>
 #include <limits>
 #include <stdexcept>
+#include <string>
+#include <unordered_map>
 #define NOMINMAX
 #include <windows.h>
 
@@ -24,8 +28,21 @@ void draw_indicator(ui::RenderQueue& queue, i32& cursor, std::string_view utf8, 
     if (utf8.size() > std::size_t(std::numeric_limits<int>::max()))
         throw std::length_error("Indicator UTF-8 input exceeds the native length field");
     std::array<wchar_t, 8193> wide{};
-    const auto converted = MultiByteToWideChar(CP_UTF8, 0, utf8.data(),
-                                               static_cast<int>(utf8.size()), wide.data(), 8192);
+    // Indicator labels are ASCII; widen those inline instead of paying for a
+    // MultiByteToWideChar call per row per frame.
+    bool ascii = true;
+    for (const auto byte : utf8)
+        if (static_cast<unsigned char>(byte) >= 0x80) {
+            ascii = false;
+            break;
+        }
+    const auto converted =
+        ascii ? static_cast<int>(utf8.size())
+              : MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()),
+                                    wide.data(), 8192);
+    if (ascii)
+        for (std::size_t i = 0; i < utf8.size() && i < 8192; ++i)
+            wide[i] = static_cast<wchar_t>(static_cast<unsigned char>(utf8[i]));
     if (converted <= 0)
         return;
     const auto length = std::min(converted, 8191);
@@ -36,7 +53,33 @@ void draw_indicator(ui::RenderQueue& queue, i32& cursor, std::string_view utf8, 
     const auto padding_y = rounded(layout.scale * 2.0f);
     const auto spacing = rounded(layout.scale * 4.0f);
     const auto edge = rounded(layout.scale * 25.0f);
-    const auto size = ui::measure_text(queue, text, 10);
+    // Indicator labels are the same handful of strings every frame; memoize
+    // their measured size (keyed by font backend and scale) instead of
+    // re-preparing glyphs and walking the fallback chain per row per frame.
+    Point size{};
+    {
+        static thread_local std::unordered_map<std::string, Point> measure_cache;
+        std::string key;
+        key.resize(sizeof(queue.fonts) + sizeof(std::uint32_t) + text.size() * sizeof(char16_t));
+        auto* out = reinterpret_cast<char*>(key.data());
+        const auto backend_key = reinterpret_cast<std::uintptr_t>(queue.fonts);
+        const auto scale_key = queue.fonts ? std::bit_cast<std::uint32_t>(queue.fonts->scale) : 0u;
+        std::memcpy(out, &backend_key, sizeof(backend_key));
+        out += sizeof(backend_key);
+        std::memcpy(out, &scale_key, sizeof(scale_key));
+        out += sizeof(scale_key);
+        if (!text.empty())
+            std::memcpy(out, text.data(), text.size() * sizeof(char16_t));
+        const auto found = measure_cache.find(key);
+        if (found != measure_cache.end()) {
+            size = found->second;
+        } else {
+            size = ui::measure_text(queue, text, 10);
+            if (measure_cache.size() >= 512)
+                measure_cache.clear();
+            measure_cache.emplace(std::move(key), size);
+        }
+    }
     Point texture_size{};
     if (texture != -1) {
         if (layout.texture_source)

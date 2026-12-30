@@ -1,4 +1,5 @@
 #include "skeet/render_queue.hpp"
+#include <algorithm>
 #include <bit>
 #include <cstring>
 #include <stdexcept>
@@ -50,7 +51,11 @@ std::byte* RenderQueue::append(std::uint32_t opcode, std::uint32_t payload_size)
     const auto end = offset + 4 + payload_aligned;
     if (opcode > 31 || end > 0x07ffffff)
         throw std::length_error("Render command exceeds its header format");
-    commands.resize(static_cast<std::size_t>(end), std::byte{});
+    if (end > commands.capacity()) {
+        const auto capacity = commands.capacity();
+        commands.reserve(std::max<std::size_t>(end, capacity + capacity / 2));
+    }
+    commands.resize(end, std::byte{});
     const std::uint32_t header = static_cast<std::uint32_t>(end) | (opcode << 27);
     std::memcpy(commands.data() + offset, &header, sizeof(header));
     return commands.data() + offset + 4;
@@ -104,6 +109,7 @@ void RenderQueue::polyline(std::span<const LinePoint> points, std::uint32_t colo
     if (!points.empty())
         std::memcpy(payload + 8, points.data(), points.size_bytes());
     // The original reserves eight additional zero bytes after the points.
+    std::memset(payload + 8 + points.size() * sizeof(LinePoint), 0, 8);
 }
 void RenderQueue::triangle(TriangleCommand command) { // 0x433ADAF1
     command.color = desaturate_color(command.color, desaturate);

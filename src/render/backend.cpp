@@ -407,10 +407,10 @@ void RendererBackend::consume(std::span<const std::byte> commands) { // 4338AD28
             const auto count = read<std::uint32_t>(payload, 4);
             if (std::uint64_t(count) * 12 + 8 > payload.size())
                 throw std::invalid_argument("Truncated primitive vertices");
-            std::vector<ColoredVertex> values(count);
+            vertex_scratch_.resize(count);
             if (count)
-                std::memcpy(values.data(), payload.data() + 8, count * 12);
-            colored_primitives(read<std::uint32_t>(payload), values);
+                std::memcpy(vertex_scratch_.data(), payload.data() + 8, count * 12);
+            colored_primitives(read<std::uint32_t>(payload), vertex_scratch_);
             break;
         }
         default:

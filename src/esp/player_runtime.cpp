@@ -70,8 +70,7 @@ void update_player_geometry(PlayerGeometry& g, const RuntimePlayer& player,
     g.center.z += (minimum.z + maximum.z) * 0.5f;
     g.eye_height = player.pose_parameter_1 * 18.0f + 58.0f;
     g.pose_adjustment = player.pose_parameter_12 * 6.0f;
-    const auto second_maximum = engine.maximum_bounds(engine.context, player);
-    g.lower = {g.center.x, g.center.y, g.center.z - second_maximum.z * 0.6f};
+    g.lower = {g.center.x, g.center.y, g.center.z - maximum.z * 0.6f};
     g.upper = {g.center.x, g.center.y, (g.origin.z + g.eye_height) - g.pose_adjustment};
 }
 
@@ -155,7 +154,9 @@ PreparedPlayer prepare_player(ui::RenderQueue& queue, PlayerRuntimeState& state,
         g.alpha = alpha;
     }
     queue.set_alpha(alpha);
-    auto* view = effective_view_player(engine);
+    // The frame already resolved the effective view player once; resolving
+    // it again per surviving player only repeats the observer indirection.
+    auto* view = initial_view;
     if (!view || view == player || !engine.is_player(engine.context, *view)) {
         g.alpha = 0.0f;
         finish_player_overlay(queue);

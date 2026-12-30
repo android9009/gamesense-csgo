@@ -74,7 +74,25 @@ std::int32_t health(const RuntimePlayer& player, EnginePlayers& source) {
 }
 std::int32_t threshold(const RuntimePlayer& target, const RuntimePlayer& view,
                        EnginePlayers& source, client::PlayerStateCache& cache) {
-    const auto weapon = metadata(view, source);
+    // The view weapon is identical for every target this frame; memoize its
+    // metadata (engine calls + field reads) keyed by view player and the
+    // resolved weapon entity, falling back to the full lookup otherwise.
+    PlayerWeaponMetadata weapon;
+    const auto handle = source.active_weapon(view);
+    const auto* primary = handle == -1 ? nullptr : source.weapon(handle);
+    if (primary && ammunition_weapon(source.definition(*primary))) {
+        static thread_local const RuntimePlayer* cached_view = nullptr;
+        static thread_local const RuntimeWeapon* cached_primary = nullptr;
+        static thread_local PlayerWeaponMetadata cached_weapon{};
+        if (cached_view != &view || cached_primary != primary) {
+            cached_weapon = metadata(*primary, source);
+            cached_view = &view;
+            cached_primary = primary;
+        }
+        weapon = cached_weapon;
+    } else {
+        weapon = metadata(view, source);
+    }
     if (weapon.definition != 64)
         return 92;
     const auto index = source.index(target);
@@ -117,8 +135,7 @@ std::uint32_t player_overlay_flags(const RuntimePlayer& player, const PlayerDraw
             flags |= 0x80;
         if (source.team(player) == 3 && source.defusing(player))
             flags |= 0x100;
-        const auto fake_duck_index = source.index(player);
-        const auto records = history(*c.cache.get(std::uint32_t(fake_duck_index)), false);
+        const auto records = history(*c.cache.get(std::uint32_t(index)), false);
         if (records.count >= 2 &&
             sub(records.ticks[records.first & 31], records.ticks[(records.first + 1) & 31]) > 2) {
             const auto amount = source.duck_amount(player);
@@ -135,7 +152,7 @@ std::uint32_t player_overlay_flags(const RuntimePlayer& player, const PlayerDraw
             }
     }
     const auto carrier = source.bomb_carrier();
-    if (source.index(player) == carrier)
+    if (index == carrier)
         flags |= 0x40;
     const auto time = source.time();
     const auto now = truncate(float(
@@ -240,7 +257,7 @@ void draw_live_prepared_player(ui::RenderQueue& queue, const PlayerEspConfig& co
             if (config.name.value) {
                 std::string_view name;
                 if (source.player_info(prepared.entity_index, name)) {
-                    const auto wide = player_name(name);
+                    const auto& wide = player_name(name);
                     if (!wide.empty())
                         draw_name(queue, box, wide, config.name_color.value, normal);
                 }

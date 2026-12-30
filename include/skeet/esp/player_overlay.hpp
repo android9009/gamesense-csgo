@@ -6,7 +6,7 @@
 namespace skeet::esp {
 
 // Display up to 20 Unicode code points from the engine's UTF-8 name field.
-std::u16string player_name(std::string_view utf8);
+const std::u16string& player_name(std::string_view utf8);
 
 void draw_box(ui::RenderQueue& queue, Rectangle box, std::uint32_t color);
 void draw_health(ui::RenderQueue& queue, Rectangle box, std::int32_t health,

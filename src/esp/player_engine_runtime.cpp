@@ -21,8 +21,7 @@ void update_player_geometry(PlayerGeometry& out, const RuntimePlayer& player, En
     out.center.z += (minimum.z + maximum.z) * 0.5f;
     out.eye_height = source.pose(player, 1) * 18.0f + 58.0f;
     out.pose_adjustment = source.pose(player, 12) * 6.0f;
-    const auto second_maximum = source.maximum(player);
-    out.lower = {out.center.x, out.center.y, out.center.z - second_maximum.z * 0.6f};
+    out.lower = {out.center.x, out.center.y, out.center.z - maximum.z * 0.6f};
     out.upper = {out.center.x, out.center.y, (out.origin.z + out.eye_height) - out.pose_adjustment};
 }
 RuntimePlayer* effective_view_player(EnginePlayers& source) {
@@ -152,7 +151,9 @@ PreparedPlayer prepare_live_player(ui::RenderQueue& queue, PlayerRuntimeState& s
         g.alpha = alpha;
     }
     queue.set_alpha(alpha);
-    auto* view = effective_view_player(source);
+    // The frame already resolved the effective view player once; resolving
+    // it again here only repeats the observer indirection.
+    auto* view = initial_view;
     if (!view || view == player || !source.is_player(*view)) {
         g.alpha = 0.0f;
         finish_player_overlay(queue);
@@ -170,7 +171,9 @@ void draw_live_observer(ui::RenderQueue& queue, PlayerFrameState& state, EngineP
     auto* target = source.by_handle(handle);
     if (!target)
         return;
-    auto* view = effective_view_player(source);
+    // The frame already resolved the effective view player once; resolving
+    // it again here only repeats the observer indirection.
+    auto* view = initial_view;
     if (!view)
         return;
     const auto view_index = source.index(*view), target_index = source.index(*target);
@@ -179,7 +182,7 @@ void draw_live_observer(ui::RenderQueue& queue, PlayerFrameState& state, EngineP
     hud::ObserverPlayerInfo info;
     if (!source.player_info(prepared.entity_index, info) || info.hltv || info.fake_player)
         return;
-    const auto name = player_name({info.name.data(), info.name.size()});
+    const auto& name = player_name({info.name.data(), info.name.size()});
     if (name.empty())
         return;
     const auto row = std::uint32_t(state.transient);

@@ -2,20 +2,32 @@
 #include "detail.hpp"
 #include "skeet/font_metrics.hpp"
 #include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
 #define NOMINMAX
 #include <windows.h>
 
 namespace skeet::esp {
 using namespace detail;
 
-std::u16string player_name(std::string_view utf8) {
+const std::u16string& player_name(std::string_view utf8) {
+    // Names are stable across frames: cache the wide conversion per distinct
+    // name instead of re-decoding and re-allocating for every player on
+    // every frame.
+    static thread_local std::vector<std::pair<std::string, std::u16string>> cache;
     // Even 20 four-byte characters fit in this prefix. Decode before applying
     // the display limit so the last visible character is always complete.
     wchar_t output[80];
     utf8 = utf8.substr(0, std::size(output));
     utf8 = utf8.substr(0, utf8.find('\0'));
-    if (utf8.empty())
-        return {};
+    if (utf8.empty()) {
+        static const std::u16string empty;
+        return empty;
+    }
+    for (const auto& entry : cache)
+        if (entry.first == utf8)
+            return entry.second;
     const auto count = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()),
                                            output, static_cast<int>(std::size(output)));
     int units = 0;
@@ -24,7 +36,10 @@ std::u16string player_name(std::string_view utf8) {
             ++units;
         ++units;
     }
-    return {output, output + units};
+    if (cache.size() >= 128)
+        cache.clear();
+    cache.emplace_back(std::string(utf8), std::u16string(output, output + units));
+    return cache.back().second;
 }
 
 void draw_box(ui::RenderQueue& q, Rectangle b, std::uint32_t color) { // 0x4340AB68..0x4340AC1C

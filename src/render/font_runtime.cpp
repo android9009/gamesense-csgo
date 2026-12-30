@@ -58,7 +58,11 @@ struct FontRuntime::Impl {
     std::uint32_t flags = 0;
     bool initialized = false;
     std::array<std::uint32_t, 2048> coverage{};
-    std::unordered_map<char16_t, GlyphRecord> records;
+    // Direct-indexed glyph table (sized to 65536 at creation) replaces the
+    // per-lookup hash: records are immutable once published, and the bitset
+    // doubles as a lock-free fast path for prepare()/glyph misses.
+    std::vector<GlyphRecord> records;
+    mutable std::array<std::atomic<std::uint64_t>, 2048> prepared{};
     std::vector<std::uint32_t> pixels;
     mutable SRWLOCK lock = SRWLOCK_INIT;
     std::atomic_bool dirty = false;
@@ -74,6 +78,14 @@ struct FontRuntime::Impl {
     bool covered(char16_t character) const noexcept {
         const auto c = static_cast<std::uint16_t>(character);
         return (coverage[c >> 5] & (std::uint32_t(1) << (c & 31))) != 0;
+    }
+    bool prepared_glyph(char16_t character) const noexcept {
+        const auto c = static_cast<std::uint16_t>(character);
+        return (prepared[c >> 6].load(std::memory_order_acquire) >> (c & 63)) & 1;
+    }
+    void mark_prepared(char16_t character) noexcept {
+        const auto c = static_cast<std::uint16_t>(character);
+        prepared[c >> 6].fetch_or(std::uint64_t(1) << (c & 63), std::memory_order_acq_rel);
     }
     bool failed(char16_t character) noexcept {
         const auto c = static_cast<std::uint16_t>(character);
@@ -114,7 +126,7 @@ struct FontRuntime::Impl {
         }
     }
     bool create_glyph(char16_t character) { // 4332F22F; batch 433CA690
-        if (records.contains(character))
+        if (prepared_glyph(character))
             return true;
         if (!initialized || !covered(character))
             return false;
@@ -159,9 +171,10 @@ struct FontRuntime::Impl {
                            x + column] =
                         value ? 0x00ffffffu | (std::min(std::uint32_t(value) * 4, 255u) << 24) : 0;
                 }
-            records.emplace(character, GlyphRecord{float(x), float(y), float(x + width),
-                                                   float(y + line_height), gm.gmptGlyphOrigin.x,
-                                                   gm.gmCellIncX - gm.gmptGlyphOrigin.x});
+            records[character] = GlyphRecord{float(x), float(y), float(x + width),
+                                             float(y + line_height), gm.gmptGlyphOrigin.x,
+                                             gm.gmCellIncX - gm.gmptGlyphOrigin.x};
+            mark_prepared(character);
             x += width;
         } else {
             if (!abc.abcA && !abc.abcB && !abc.abcC)
@@ -192,9 +205,10 @@ struct FontRuntime::Impl {
             }
             if (flags & 4)
                 outline(width);
-            records.emplace(character, GlyphRecord{float(x), float(y), float(x + width),
-                                                   float(y + line_height), abc.abcA,
-                                                   static_cast<std::int32_t>(abc.abcB) + abc.abcC});
+            records[character] = GlyphRecord{float(x), float(y), float(x + width),
+                                             float(y + line_height), abc.abcA,
+                                             static_cast<std::int32_t>(abc.abcB) + abc.abcC};
+            mark_prepared(character);
             x += width;
         }
         dirty.store(true, std::memory_order_seq_cst);
@@ -222,6 +236,7 @@ FontRuntime::FontRuntime(std::u16string_view face, std::int32_t height, std::uin
     };
     cache_.ascent = [](void* self) { return static_cast<FontRuntime*>(self)->ascent(); };
     cache_.runtime = this;
+    state.records.resize(65536);
     state.dc = CreateCompatibleDC(nullptr);
     if (!state.dc)
         return;
@@ -291,9 +306,13 @@ bool FontRuntime::supports(char16_t c) const noexcept {
 }
 bool FontRuntime::prepare(char16_t c) {
     auto& state = *impl_;
+    // Already-created glyphs dominate after warmup; the atomic bitset answers
+    // without taking the SRW lock for every character of every text command.
+    if (state.prepared_glyph(c))
+        return true;
     {
         SharedGlyphLock lock(state.lock);
-        if (state.records.contains(c))
+        if (state.prepared_glyph(c))
             return true;
         if (!state.covered(c))
             return false;
@@ -307,11 +326,10 @@ void FontRuntime::prepare(std::u16string_view text) {
 }
 bool FontRuntime::glyph(char16_t c, GlyphImage& out) const noexcept { // 43386484
     const auto& state = *impl_;
-    SharedGlyphLock lock(state.lock);
-    const auto found = state.records.find(c);
-    if (found == state.records.end())
+    if (!state.prepared_glyph(c))
         return false;
-    const auto& glyph = found->second;
+    SharedGlyphLock lock(state.lock);
+    const auto& glyph = state.records[c];
     out = {glyph.left,
            glyph.top,
            glyph.right,

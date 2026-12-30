@@ -22,7 +22,7 @@ void draw_observer_panel(ui::RenderQueue& queue, esp::PlayerFrameState& state,
     ObserverPlayerInfo info;
     if (!engine.player_info(engine.context, entity_index, info) || info.hltv || info.fake_player)
         return;
-    const auto name = esp::player_name({info.name.data(), info.name.size()});
+    const auto& name = esp::player_name({info.name.data(), info.name.size()});
     if (name.empty())
         return;
     const auto row = std::uint32_t(state.transient);

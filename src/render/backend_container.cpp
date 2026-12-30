@@ -102,6 +102,8 @@ RenderQueue* RendererContainer::begin() {
         if (frame.state.compare_exchange_strong(expected, 1, std::memory_order_acq_rel)) {
             frame.queue.renderer_ = this;
             frame.queue.commands.clear();
+            if (frame.queue.commands.capacity() < (1u << 18))
+                frame.queue.commands.reserve(1u << 18);
             frame.queue.desaturate = false;
             frame.queue.bounds_reset = false;
             frame.queue.depth = 0.5f;
