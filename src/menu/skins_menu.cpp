@@ -142,6 +142,17 @@ void SkinsMenu::select_weapon(std::int32_t item, std::int32_t team) {
         return;
     auto& legacy = static_cast<skins::WeaponSkinsConfig&>(descriptor(settings_, 0xB6218FEC));
     auto* teams = skins::find_team_weapon_config(settings_.descriptors);
+    // Bind the widgets to this side's own record. Without an override they
+    // would edit the shared legacy record and equip the paint on both teams,
+    // so materialize the override seeded from the legacy record first (the
+    // same detach the browser editor performs before editing one side).
+    if (teams && skins::team_weapon_supported(item, team)) {
+        auto& target = teams->value[skins::team_weapon_index(item, team)];
+        if (target.reserved != 1) {
+            target = legacy.value[std::size_t(slot)];
+            target.reserved = 1;
+        }
+    }
     auto& r = const_cast<skins::WeaponSkin&>(skins::effective_weapon_skin(
         legacy, teams ? &teams->value : nullptr, item, team, slot));
     enabled_->value = &r.enabled;
@@ -189,6 +200,12 @@ void SkinsMenu::select_team(std::int32_t team) { // 0x4334A06E
     glove_state_ = glove_->value ? *glove_->value : 0;
     mask_state_ = mask_->value ? *mask_->value : 0;
     set_agent_team(team);
+    // The weapon widgets stay bound to the record resolved for the previous
+    // team when only the tab changes; rebind them (and selected_weapon_team_,
+    // which weapon_changed falls back to) so Skin/Enabled edit the side the
+    // user actually switched to instead of silently writing the other one.
+    if (enabled_ && skin_)
+        select_weapon(selected_weapon_, team);
     const auto model = glove_model_->value ? *glove_model_->value : 0;
     rebuild_glove_paint_list(std::uint16_t(model), previous_paint);
 }

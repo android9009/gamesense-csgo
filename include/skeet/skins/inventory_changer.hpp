@@ -40,9 +40,11 @@ std::vector<FakeInventoryItem> plan_fake_inventory_items(const Settings&,
 // attribute with them. Bindings are optional at engine level: when the client
 // signatures do not resolve, sync() is a no-op and the skin changer keeps
 // working without the inventory layer. Created items are deduplicated by
-// their deterministic IDs and accumulate like real inventory items; sync
-// runs whenever the bindings resolve (no menu toggle) and removal is
-// best-effort when the GC cache is rebuilt.
+// their deterministic IDs and reconciled against the plan on every sync:
+// items the current selections no longer produce (re-picked or disabled
+// skins) are removed from the inventory again. Sync runs whenever the
+// bindings resolve (no menu toggle); full removal is best-effort when the
+// GC cache is rebuilt.
 // Agents and masks are not emitted yet: their selections stay cosmetic-only.
 class NativeInventoryChanger {
 public:
@@ -52,6 +54,14 @@ public:
 
 private:
     void* base_type_cache(void* inventory);
+    // Removes one fake item: unlinks its view from the inventory vector and
+    // drops its shared object from the type cache. Reports whether the SO
+    // was actually removed from the cache.
+    bool remove_one(void* inventory, void* cache, std::uint64_t item_id, void* created);
+    // Removes tracked (and, via a view-vector sweep, leftover from a previous
+    // injection) fake items whose IDs are absent from the plan.
+    std::size_t prune_stale(void* inventory, void* cache,
+                            const std::vector<FakeInventoryItem>& plan);
     std::size_t remove_tracked(void* inventory);
     // One-shot reconnaissance used while the creator signature is
     // unresolved: locates the CEconItem vtable through a real inventory

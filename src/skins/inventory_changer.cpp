@@ -173,36 +173,86 @@ void* NativeInventoryChanger::base_type_cache(void* inventory) {
     }
     return cache;
 }
+bool NativeInventoryChanger::remove_one(void* inventory, void* cache, std::uint64_t item_id,
+                                        void* created) {
+    void* const view = bindings_->get_inventory_item_by_id(inventory, item_id);
+    void* econ_item = created;
+    if (view && bindings_->get_soc_data)
+        econ_item = bindings_->get_soc_data(view);
+    if (view) {
+        // Unlink the view first so the UI cannot follow it into the
+        // removed shared object. The view allocation itself is left
+        // to the game allocator rather than freed blind.
+        auto** elements = field<void**>(inventory, kInventoryViewVector);
+        const auto count = field<std::int32_t>(inventory, kInventoryViewVector + 4);
+        if (elements && count > 0 && count < 8192) {
+            for (std::int32_t i = 0; i < count; ++i) {
+                if (elements[i] != view)
+                    continue;
+                elements[i] = elements[count - 1];
+                assign<std::int32_t>(inventory, kInventoryViewVector + 4, count - 1);
+                break;
+            }
+        }
+    }
+    if (cache && econ_item) {
+        engine::invoke<void*>(cache, 3, econ_item); // RemoveObject
+        return true;
+    }
+    return false;
+}
+std::size_t NativeInventoryChanger::prune_stale(void* inventory, void* cache,
+                                                const std::vector<FakeInventoryItem>& plan) {
+    if (!bindings_ || !bindings_->ready() || !inventory || !cache)
+        return 0;
+    const auto in_plan = [&](std::uint64_t id) {
+        return std::any_of(plan.begin(), plan.end(),
+                           [&](const FakeInventoryItem& spec) { return spec.item_id == id; });
+    };
+    std::vector<std::uint64_t> stale;
+    for (const auto& entry : created_)
+        if (!in_plan(entry.first))
+            stale.push_back(entry.first);
+    // Fakes left behind by a previous injection survive in the game inventory
+    // while created_ starts empty on (re)inject; sweep the view vector for
+    // our 0xE000-marked IDs the plan does not contain and collect those too.
+    if (bindings_->get_soc_data) {
+        auto** const elements = field<void**>(inventory, kInventoryViewVector);
+        const auto count = field<std::int32_t>(inventory, kInventoryViewVector + 4);
+        if (elements && count > 0 && count < 8192) {
+            for (std::int32_t i = 0; i < count; ++i) {
+                void* const view = elements[i];
+                if (!view)
+                    continue;
+                void* const econ_item = bindings_->get_soc_data(view);
+                if (!econ_item)
+                    continue;
+                const auto id = field<std::uint64_t>(econ_item, kItemId);
+                if ((id & 0xE000000000000000ULL) != 0xE000000000000000ULL || in_plan(id))
+                    continue;
+                if (std::find(stale.begin(), stale.end(), id) == stale.end())
+                    stale.push_back(id);
+            }
+        }
+    }
+    std::size_t removed = 0;
+    for (const auto id : stale) {
+        void* created = nullptr;
+        if (const auto it = created_.find(id); it != created_.end())
+            created = it->second;
+        if (remove_one(inventory, cache, id, created))
+            ++removed;
+        created_.erase(id);
+    }
+    return removed;
+}
 std::size_t NativeInventoryChanger::remove_tracked(void* inventory) {
     std::size_t removed = 0;
     if (bindings_ && bindings_->ready() && inventory) {
         void* const cache = base_type_cache(inventory);
-        for (const auto& [item_id, created] : created_) {
-            void* const view = bindings_->get_inventory_item_by_id(inventory, item_id);
-            void* econ_item = created;
-            if (view && bindings_->get_soc_data)
-                econ_item = bindings_->get_soc_data(view);
-            if (view) {
-                // Unlink the view first so the UI cannot follow it into the
-                // removed shared object. The view allocation itself is left
-                // to the game allocator rather than freed blind.
-                auto** elements = field<void**>(inventory, kInventoryViewVector);
-                const auto count = field<std::int32_t>(inventory, kInventoryViewVector + 4);
-                if (elements && count > 0 && count < 8192) {
-                    for (std::int32_t i = 0; i < count; ++i) {
-                        if (elements[i] != view)
-                            continue;
-                        elements[i] = elements[count - 1];
-                        assign<std::int32_t>(inventory, kInventoryViewVector + 4, count - 1);
-                        break;
-                    }
-                }
-            }
-            if (cache && econ_item) {
-                engine::invoke<void*>(cache, 3, econ_item); // RemoveObject
+        for (const auto& [item_id, created] : created_)
+            if (remove_one(inventory, cache, item_id, created))
                 ++removed;
-            }
-        }
     }
     created_.clear();
     cached_cache_ = nullptr;
@@ -372,16 +422,26 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
         tracked_steam_id_ = steam_id;
     }
     // Plan before touching any game inventory API: the frame tick runs this
-    // every 15 frames, and with nothing selected there is no reason to call
-    // FindSOCache/CreateBaseTypeCache/GetItemSchema at all.
+    // every 15 frames, and with nothing selected and nothing tracked there is
+    // no reason to call FindSOCache/CreateBaseTypeCache/GetItemSchema at all.
     const auto plan = plan_fake_inventory_items(settings, overrides);
-    if (plan.empty()) {
-        inventory_log(last_log_, "sync plan=0 present=0 added=0 failed=0 tracked=%zu",
+    // Reconcile on every tick: the fake items are a mirror of the current
+    // selections, so anything the plan no longer contains (re-picked or
+    // disabled skins) leaves the inventory again instead of accumulating
+    // next to its replacement.
+    if (plan.empty() && created_.empty()) {
+        inventory_log(last_log_, "sync plan=0 present=0 added=0 failed=0 removed=0 tracked=%zu",
                       created_.size());
         return;
     }
-    enabled_ = true;
     void* const cache = base_type_cache(inventory);
+    const auto removed = prune_stale(inventory, cache, plan);
+    enabled_ = !plan.empty() || !created_.empty();
+    if (plan.empty()) {
+        inventory_log(last_log_, "sync plan=0 present=0 added=0 failed=0 removed=%zu tracked=%zu",
+                      removed, created_.size());
+        return;
+    }
     if (!cache) {
         inventory_log(last_log_, "stop=no-type-cache inv=%p steam=%llx", inventory,
                       static_cast<unsigned long long>(steam_id));
@@ -401,10 +461,8 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
         if (definition)
             bindings_->set_dynamic_attribute_value(item, definition, value);
     };
-    std::uint32_t position = 0;
     std::size_t present = 0, added = 0, failed = 0;
     for (const auto& spec : plan) {
-        ++position;
         if (bindings_->get_inventory_item_by_id(inventory, spec.item_id)) {
             created_.try_emplace(spec.item_id, nullptr);
             ++present;
@@ -418,7 +476,11 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
         assign<std::uint64_t>(item, kItemId, spec.item_id);
         assign<std::uint64_t>(item, kOriginalId, 0);
         assign<std::uint32_t>(item, kAccountId, field<std::uint32_t>(inventory, 0x08));
-        assign<std::uint32_t>(item, kInventoryToken, position);
+        // Inventory token derived from the deterministic item ID: unique per
+        // fake item and stable across plan churn (position-based tokens
+        // collide once removals and additions interleave).
+        const auto token = std::uint32_t(spec.item_id) ^ std::uint32_t(spec.item_id >> 32);
+        assign<std::uint32_t>(item, kInventoryToken, token ? token : 1u);
         assign<std::uint16_t>(item, kDefinition, spec.definition);
         if (spec.stattrak) {
             const auto packed = field<std::uint16_t>(item, kPackedFields);
@@ -453,7 +515,7 @@ void NativeInventoryChanger::sync(const Settings& settings, const TeamWeaponLoad
         created_[spec.item_id] = item;
         ++added;
     }
-    inventory_log(last_log_, "sync plan=%zu present=%zu added=%zu failed=%zu tracked=%zu",
-                  plan.size(), present, added, failed, created_.size());
+    inventory_log(last_log_, "sync plan=%zu present=%zu added=%zu failed=%zu removed=%zu tracked=%zu",
+                  plan.size(), present, added, failed, removed, created_.size());
 }
 } // namespace skeet::skins
