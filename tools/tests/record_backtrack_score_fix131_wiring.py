@@ -50,8 +50,9 @@ check("const float score = record_backtrack_score(ring, i);" in cand,
 check("record_safety_penalty(ring, i)" not in cand, "raw penalty no longer picks the single record")
 
 single = read("src/rage/single_target.cpp")
-check(single.count("record_backtrack_score(player.history, age)") == 2,
-      "multi-record tick ordering uses combined score in both branches")
+check(single.count("record_backtrack_score(player.history, age)") >= 2,
+      "multi-record tick ordering uses combined score in both branches "
+      "(fix133 added a third use in the mode-0 safest-fallback tick pick)")
 check("record_safety_penalty(player.history, age)" not in single,
       "raw penalty no longer orders scanned ticks")
 

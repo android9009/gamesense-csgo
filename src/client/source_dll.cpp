@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix132 (aimed stomach but hit right leg: scan projection, scan hitchance, safe-point gate and final safe hitchance all judged hitboxes by a fixed priority order / any-capsule-on-segment instead of the nearest surface along the ray, so points occluded by a nearer leg capsule were admitted and labelled with the intended hitgroup while the server registered the leg; all four checks now take the nearest capsule along the ray, and a hit in a different hitgroup than aimed no longer confirms the resolver attempt)");
+    skeet::engine::debug_log_line("build: inventory-fix133 (aimbot waited instead of shooting when the newest lag record had no safe point: accuracy modes 0/1 scanned a single record and the candidate batch kept only the highest-priority record per enemy, so one unusable record cost the whole tick; now at least 3 records are always scanned - newest first, then safest by combined score - mode-0 fallback ticks were added, and the batch keeps per-target fallbacks (two-pass collect, stable group ordering) so selection tries newest -> safest existing in the same tick)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;

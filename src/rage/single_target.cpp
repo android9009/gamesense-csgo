@@ -260,7 +260,11 @@ AcquisitionTargetTicks acquisition_target_ticks(const client::CommandFrame& fram
                                                 AcquisitionTargetSettings& settings,
                                                 const TargetPreparationBindings& b,
                                                 const RecordCandidateBindings& timing) {
-    constexpr std::array<std::uint32_t, 5> maximum_records{1, 1, 3, 2, 5}; //43474950
+    // fix133: floor of 3 scanned records in every mode - the newest record
+    // is always scanned first and the safest remaining records are
+    // fallbacks in the same tick, so a newest record without a safe point
+    // no longer makes the aimbot wait for the next update.
+    constexpr std::array<std::uint32_t, 5> maximum_records{3, 3, 3, 3, 5}; //43474950
     const auto maximum = maximum_records[settings.words[0]];
     AcquisitionTargetTicks result;
     result.values.reserve(maximum); // fix105: bounded by maximum_records
@@ -286,6 +290,10 @@ AcquisitionTargetTicks acquisition_target_ticks(const client::CommandFrame& fram
                 // fix131: порядок по комбинированному скору (сейф +
                 // свежесть), чтобы первым сканировался новейший удобный
                 // рекорд, а не самый старый стабильный из окна.
+                // fix133: newest record always first, the rest by combined
+                // score - if the newest has no safe point the safest
+                // existing record is tried in the same tick instead of
+                // waiting for the next update.
                 // fix105: каждый штраф считается один раз на запись вместо
                 // пересчёта внутри компаратора сортировки; значения те же,
                 // порядок после сортировки идентичен.
@@ -306,8 +314,16 @@ AcquisitionTargetTicks acquisition_target_ticks(const client::CommandFrame& fram
                             }
                         scored[i] = {tick, penalty};
                     }
+                    std::int32_t newest_tick = scored[0].tick;
+                    for (std::size_t i = 1; i < count; ++i)
+                        if (std::uint32_t(scored[i].tick) > std::uint32_t(newest_tick))
+                            newest_tick = scored[i].tick;
                     std::sort(scored.begin(), scored.begin() + count,
-                              [](const ScoredTick& left, const ScoredTick& right) {
+                              [newest_tick](const ScoredTick& left, const ScoredTick& right) {
+                                  const bool left_newest = left.tick == newest_tick;
+                                  const bool right_newest = right.tick == newest_tick;
+                                  if (left_newest != right_newest)
+                                      return left_newest;
                                   if (left.penalty != right.penalty)
                                       return left.penalty < right.penalty;
                                   return std::uint32_t(left.tick) > std::uint32_t(right.tick);
@@ -321,8 +337,16 @@ AcquisitionTargetTicks acquisition_target_ticks(const client::CommandFrame& fram
                                 return record_backtrack_score(player.history, age);
                         return std::numeric_limits<float>::max();
                     };
+                    std::int32_t newest_tick = result.values[0];
+                    for (const auto tick : result.values)
+                        if (std::uint32_t(tick) > std::uint32_t(newest_tick))
+                            newest_tick = tick;
                     std::sort(result.values.begin(), result.values.end(),
                               [&](std::int32_t left, std::int32_t right) {
+                                  const bool left_newest = left == newest_tick;
+                                  const bool right_newest = right == newest_tick;
+                                  if (left_newest != right_newest)
+                                      return left_newest;
                                   const float left_penalty = penalty_of(left);
                                   const float right_penalty = penalty_of(right);
                                   if (left_penalty != right_penalty)
@@ -361,6 +385,35 @@ AcquisitionTargetTicks acquisition_target_ticks(const client::CommandFrame& fram
                     return result;
             }
             result.values.push_back(clamp_newest(first, window.last));
+            // fix133: same newest-first + safest-fallback policy as the
+            // masked path - add the safest in-window records after the
+            // newest tick so one unusable newest record does not stall
+            // the shot until the next update.
+            while (result.values.size() < maximum) {
+                float best = std::numeric_limits<float>::max();
+                std::int32_t best_tick = 0;
+                bool found = false;
+                for (std::uint32_t age = 0; age < player.history.count; ++age) {
+                    const auto& record = player.history.at(age).header;
+                    const auto tick = record.simulation_tick;
+                    if (tick < first || tick > window.last)
+                        continue;
+                    bool present = false;
+                    for (const auto value : result.values)
+                        present |= value == tick;
+                    if (present)
+                        continue;
+                    const float score = record_backtrack_score(player.history, age);
+                    if (!found || score < best) {
+                        best = score;
+                        best_tick = tick;
+                        found = true;
+                    }
+                }
+                if (!found)
+                    break;
+                result.values.push_back(best_tick);
+            }
         }
     }
     if (result.values.empty()) {

@@ -153,26 +153,33 @@ void append_masked_ticks(const lagcomp::RecordRing& ring, std::uint32_t mask, st
             return;
         }
     }
-    // The first eligible tick is emitted even for maximum==0.
+    // fix133: the newest eligible tick is always emitted (even for
+    // maximum==0), then the safest remaining masked records by combined
+    // score - fallbacks for the same tick instead of waiting for a safe
+    // newest record on a later update.
     for (std::uint32_t i = 0; i < ring.count; ++i)
         if (mask & (1U << (i & 31U))) {
             emit(i);
             break;
         }
-    if (!mask || output.size() >= maximum)
-        return;
-    for (std::uint32_t i = ring.count - 1U; i > 0; --i)
-        if (mask & (1U << (i & 31U))) {
-            emit(i);
-            break;
-        }
-    if (!mask || output.size() >= maximum)
-        return;
-    for (std::uint32_t i = 0; i < ring.count; ++i)
-        if ((mask & (1U << (i & 31U))) && (ring.at(i).header.flags & 0x20U)) {
-            emit(i);
+    while (mask && output.size() < maximum) {
+        float best = std::numeric_limits<float>::max();
+        std::uint32_t chosen = 0;
+        bool found = false;
+        for (std::uint32_t i = 0; i < ring.count; ++i)
+            if (mask & (1U << (i & 31U))) {
+                const float score = record_backtrack_score(ring, i);
+                if (!found || score < best) {
+                    best = score;
+                    chosen = i;
+                    found = true;
+                }
+            }
+        if (!found)
             return;
-        }
+        emit(chosen);
+    }
+    return;
 }
 }
 void append_target_record_ticks(const client::CommandFrame& frame, void* target,

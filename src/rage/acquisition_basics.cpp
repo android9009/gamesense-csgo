@@ -14,7 +14,9 @@ template <class T> T read(const void* object, std::size_t offset) noexcept {
 }
 }
 std::uint32_t AcquisitionTargetSettings::record_limit() const noexcept {
-    constexpr std::array<std::uint32_t, 5> limits{1, 1, 3, 2, 5}; //43474950
+    // fix133: floor of 3 submitted records per target in every mode
+    // (newest first, safest fallbacks after - see single_target.cpp).
+    constexpr std::array<std::uint32_t, 5> limits{3, 3, 3, 3, 5}; //43474950
     return limits[words[0]];
 }
 std::uint8_t AcquisitionTargetSettings::option(std::size_t native_offset) const noexcept {
