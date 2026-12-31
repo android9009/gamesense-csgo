@@ -324,6 +324,7 @@ target_sources(skeet_core PRIVATE
   src/rage/preamble.cpp
   src/rage/preamble_tail.cpp
   src/rage/record_safety.cpp
+  src/rage/dormant_aimbot.cpp
   src/rage/record_candidates.cpp
   src/rage/scan_hypotheses.cpp
   src/rage/scanning.cpp

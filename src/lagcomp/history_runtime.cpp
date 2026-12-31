@@ -342,6 +342,18 @@ void HistoryRecordingRuntime::record_players(void* local, HistoryRecordingScratc
                                              b.globals.adjustments,
                                              b.targeting.offsets};
         const bool enemy = rage::target_is_enemy(targeting, player);
+        if (enemy) {
+            // fix100: freeze the last valid record when the enemy goes
+            // dormant (event-driven, one copy per transition); cleared as
+            // soon as the player is updated again.
+            if (engine::invoke<bool>(static_cast<std::byte*>(player) + 8, 9)) {
+                if (!owner.dormant_active && owner.history.count) {
+                    copy_lag_record(owner.dormant_snapshot, owner.history.at(0));
+                    owner.dormant_active = true;
+                }
+            } else
+                owner.dormant_active = false;
+        }
         const auto current_layers = read<std::array<AnimationLayerState, 13>>(&owner.native, 0x2FC);
         const auto previous_layers =
             read<std::array<AnimationLayerState, 13>>(&owner.native, 0x468);

@@ -1,0 +1,205 @@
+#include "skeet/rage/dormant_aimbot.hpp"
+#include "skeet/anti_aim/targets.hpp"
+#include "skeet/client/player_state.hpp"
+#include "skeet/lagcomp/update_timing.hpp"
+#include "skeet/rage/targeting_commit.hpp"
+#include "skeet/rage_damage.hpp"
+#include <bit>
+#include <cmath>
+#include <cstring>
+
+namespace skeet::rage {
+namespace {
+template <class T> T field(const void* object, std::ptrdiff_t offset) noexcept {
+    T value;
+    std::memcpy(&value, static_cast<const std::byte*>(object) + offset, sizeof value);
+    return value;
+}
+bool is_sniper(std::int32_t weapon_id) noexcept {
+    // WEAPON_AWP, G3SG1, SCAR20, SSG08 item identifiers.
+    return weapon_id == 9 || weapon_id == 38 || weapon_id == 39 || weapon_id == 40;
+}
+std::int32_t dormant_hitgroup(std::uint32_t hitbox) noexcept {
+    switch (hitbox) {
+    case 0:
+    case 1:
+        return 1; // head / neck
+    case 4:
+    case 5:
+    case 6:
+        return 2; // chest family
+    case 7:
+        return 6; // left leg
+    case 8:
+        return 7; // right leg
+    case 9:
+        return 4; // left arm
+    case 10:
+        return 5; // right arm
+    default:
+        return 3; // stomach / pelvis family
+    }
+}
+float dormant_point_scale(std::uint32_t hitbox) noexcept {
+    switch (hitbox) {
+    case 0:
+        return 3.0f;
+    case 3:
+        return 5.0f;
+    case 5:
+        return 6.0f;
+    default:
+        return 4.0f;
+    }
+}
+void auto_stop(client::Command& command, float maximum_speed, bool ducking) noexcept {
+    // Lua dormant aimbot clamp: wishmove magnitude is limited to a third
+    // of the weapon maximum speed (ducking widens the wishmove limit by
+    // the inverse duck factor so the resulting speed matches).
+    float limit = maximum_speed * 0.33f;
+    if (!(limit > 0.0f))
+        limit = 260.0f * 0.33f;
+    if (ducking)
+        limit *= 2.94117647f;
+    const float forward = command.movement.forward_move;
+    const float side = command.movement.side_move;
+    const float magnitude = std::sqrt(forward * forward + side * side);
+    if (magnitude > limit && magnitude > 0.0f) {
+        const float scale = limit / magnitude;
+        command.movement.forward_move = forward * scale;
+        command.movement.side_move = side * scale;
+    }
+}
+} // namespace
+
+void process_dormant_aimbot(const DormantAimbotBindings& b) noexcept {
+    const auto& settings = b.settings;
+    if (!settings.dormant_aimbot.value || !b.weapon || !b.local_player)
+        return;
+    const auto& scanner = b.scanner;
+    const auto definition = field<std::uint16_t>(b.weapon, scanner.weapon_item_offset);
+    if (!lagcomp::history_weapon_is_firearm(definition))
+        return;
+    const auto weapon_id = b.frame.weapon_id_d8;
+    if (weapon_id == 31 || weapon_id == 64) // taser / revolver keep their own paths
+        return;
+    const auto& fire = b.fire_offsets.fire_state;
+    if (field<std::int32_t>(b.weapon, fire.ammunition) == 0)
+        return;
+    if (b.game_rules && *b.game_rules &&
+        field<std::uint8_t>(*b.game_rules, fire.rule_d720aea6) != 0)
+        return;
+    const auto next_tick = std::bit_cast<std::int32_t>(
+        std::uint32_t(field<std::int32_t>(b.local_player, b.fire_offsets.tick_base)) + 1u);
+    const float time = float(next_tick) * b.interval;
+    if (!(time >= field<float>(b.local_player, fire.player_next_attack)) ||
+        !(time >= field<float>(b.weapon, fire.next_primary)) ||
+        !(time >= field<float>(b.weapon, fire.next_secondary)))
+        return;
+
+    // Round-robin: exactly one dormant candidate is traced per command.
+    // Collecting the list is pointer checks only - no traces, no copies.
+    struct Candidate {
+        void* player;
+        const client::PlayerState* owner;
+    };
+    std::array<Candidate, 64> candidates{};
+    std::size_t count = 0;
+    for (std::uint32_t index = 1; index <= 64; ++index) {
+        const auto* owner = scanner.players.find(index);
+        if (!owner || !owner->dormant_active)
+            continue;
+        auto* target = engine::invoke<void*>(scanner.targeting.entity_list, 3,
+                                             std::int32_t(index));
+        if (!target || engine::invoke<std::int32_t>(target, 122) <= 0)
+            continue;
+        if (!engine::invoke<bool>(static_cast<std::byte*>(target) + 8, 9))
+            continue;
+        candidates[count++] = {target, owner};
+    }
+    if (!count)
+        return;
+    const auto& chosen = candidates[std::uint32_t(b.rotation_key) % count];
+    const auto& snapshot = chosen.owner->dormant_snapshot;
+    if (!(snapshot.header.flags & 4u)) // matrices were built for the frozen record
+        return;
+    const auto& eye = scanner.origin;
+    const auto& origin = snapshot.header.origin;
+    const float dx = origin[0] - eye[0], dy = origin[1] - eye[1], dz = origin[2] - eye[2];
+    if (dx * dx + dy * dy + dz * dz > 9000000.0f) // 3000u sanity bound
+        return;
+
+    const auto info = scanner.ballistics.entity_info(
+        BallisticEntity(std::uintptr_t(chosen.player)));
+    const auto minimum_damage = settings.dormant_minimum_damage.value;
+    const auto base_query = prepare_target_bullet(b.weapon, scanner.weapon_item_offset,
+                                                  scanner.allow_penetration);
+    anti_aim::TargetTraceFilter native_filter(scanner.trace_filter_vtable,
+                                              scanner.trace_entities, 0x600400bU, 0x600400bU,
+                                              float(minimum_damage));
+    const auto filter = native_filter.binding();
+    BallisticClipSet clip{};
+
+    bool locked = false;
+    BallisticVector point{};
+    for (std::uint32_t hitbox = 0; hitbox < 19 && !locked; ++hitbox) {
+        if (!(b.hitbox_mask & (1u << hitbox)))
+            continue;
+        const auto& matrix = snapshot.matrices[hitbox];
+        const BallisticVector center{matrix.rows[0][3], matrix.rows[1][3], matrix.rows[2][3]};
+        if (!std::isfinite(center[0]) || !std::isfinite(center[1]) ||
+            !std::isfinite(center[2]))
+            continue;
+        float right_x = -(center[1] - eye[1]);
+        float right_y = center[0] - eye[0];
+        const float length = std::sqrt(right_x * right_x + right_y * right_y);
+        if (!(length > 1.0f))
+            continue;
+        right_x /= length;
+        right_y /= length;
+        const float scale = dormant_point_scale(hitbox);
+        for (const float offset : {0.0f, scale, -scale}) {
+            const BallisticVector candidate{center[0] + right_x * offset,
+                                            center[1] + right_y * offset, center[2]};
+            auto query = base_query;
+            trace_ballistic_bullet(scanner.ballistics, scanner.source, eye, candidate, filter,
+                                   query, &clip);
+            if (!std::isfinite(query.damage) || !(query.damage > 0.0f))
+                continue;
+            const auto damage = final_bullet_damage(
+                query.damage, query.armor_ratio, std::bit_cast<std::int32_t>(query.reserved),
+                weapon_id, dormant_hitgroup(hitbox), info.armor, info.helmet);
+            if (damage >= minimum_damage) {
+                locked = true;
+                point = candidate;
+                break;
+            }
+        }
+    }
+    if (!locked)
+        return;
+
+    const bool ducking = (b.command.movement.buttons & 4u) != 0;
+    auto_stop(b.command, field<float>(b.local_player, b.local_maximum_speed), ducking);
+    if (is_sniper(weapon_id) && !(b.frame.flags & 0x4000U))
+        b.command.movement.buttons |= 0x800u; // scope now; the gate below decides firing
+
+    // Dormant hit chance slider -> inaccuracy budget: 100% is stricter
+    // than the Lua dormant 0.01 gate, 50% matches it roughly.
+    float chance = float(settings.dormant_hit_chance.value) * 0.01f;
+    if (chance < 0.0f)
+        chance = 0.0f;
+    if (chance > 1.0f)
+        chance = 1.0f;
+    const float budget = 0.002f + (1.0f - chance) * 0.02f;
+    if (!(b.frame.inaccuracy_c4 <= budget))
+        return;
+
+    const float tx = point[0] - eye[0], ty = point[1] - eye[1], tz = point[2] - eye[2];
+    constexpr float radians_to_degrees = 57.2957795130823208768f;
+    const float yaw = std::atan2(ty, tx) * radians_to_degrees;
+    const float pitch = -std::atan2(tz, std::sqrt(tx * tx + ty * ty)) * radians_to_degrees;
+    b.command.angles = {pitch, yaw, 0.0f};
+    b.command.movement.buttons |= 1u;
+}
+} // namespace skeet::rage

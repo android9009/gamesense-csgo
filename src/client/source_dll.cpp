@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix99 (resolver jitter: alternating eye/body yaw jumps detected, body side from jitter or LBY, interpolation/extrapolation refused while jittering, max yaw 58, record pitch in resolver builds)");
+    skeet::engine::debug_log_line("build: inventory-fix100 (dormant aimbot: traces the frozen last-valid pose of dormant enemies, round-robin one per command, auto-stop on lock, dormant hit chance/min damage sliders, hitboxes from regular weapon selection)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;

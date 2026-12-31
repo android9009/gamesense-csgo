@@ -1,4 +1,6 @@
 #include "skeet/rage/command_owner.hpp"
+#include "skeet/rage/dormant_aimbot.hpp"
+#include "skeet/rage_policy.hpp"
 #include "skeet/rage/acquisition_frame.hpp"
 #include "skeet/rage/final_target_context.hpp"
 #include "skeet/rage/post_firing.hpp"
@@ -215,6 +217,31 @@ void process_rage_command(CommandOwner& owner, client::CommandFrame& original, v
                                           scanner,
                                           single ? current.single.records.bone_runtime
                                                  : current.multiple.records.bone_runtime};
+    // fix100: dormant aimbot - only when the normal rage path did not
+    // fire this tick. Hitboxes reuse the regular weapon selection;
+    // selection/tracing itself lives in dormant_aimbot.cpp.
+    if (firing.status != TargetFiringStatus::recorded) {
+        const auto& global = owner.preamble.settings;
+        if (global.dormant_aimbot.value) {
+            const auto masks = prepare_rage_hitboxes(
+                std::uint32_t(global.target_hitboxes.value), global.prefer_safe_point.value != 0,
+                hotkey_active(global.force_safe_point.value.binding, owner.preamble.input),
+                std::uint32_t(global.avoid_unsafe_hitboxes.value), state.flags,
+                global.prefer_body_aim.value != 0, std::uint8_t(global.body_aim_disablers.value));
+            process_dormant_aimbot({global,
+                                    scanner,
+                                    frame,
+                                    player,
+                                    reinterpret_cast<void*>(std::uintptr_t(frame.weapon_address)),
+                                    selected_command,
+                                    masks.regular,
+                                    owner.phase2.offsets,
+                                    owner.phase2.game_rules,
+                                    owner.phase2.interval,
+                                    branch_prediction.local_maximum_speed,
+                                    std::bit_cast<std::int32_t>(frame.command_number_ac)});
+        }
+    }
     const auto tail =
         continue_after_target_firing(state, preamble, storage, batch, firing, player, continuation);
     finish_rage_command(state, preamble, original, player, owner.tail, tail);

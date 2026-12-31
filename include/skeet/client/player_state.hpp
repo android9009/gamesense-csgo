@@ -114,6 +114,11 @@ struct PlayerState {
     std::array<std::uint8_t, 4> miss_streak{};
     std::array<std::int8_t, 4> miss_streak_attempt{-1, -1, -1, -1};
     lagcomp::DefensiveGuard defensive_guard;
+    // fix100: last valid record frozen at the moment the enemy went
+    // dormant; dormant_aimbot traces against this pose while the server
+    // sends no updates. Cleared as soon as the player updates again.
+    lagcomp::LagRecord dormant_snapshot{};
+    bool dormant_active = false;
     resolver_runtime::EnvironmentOwner environment() const noexcept;
     void environment(const resolver_runtime::EnvironmentOwner&) noexcept;
     lagcomp::PlayerCaptureState capture_state() const noexcept;
