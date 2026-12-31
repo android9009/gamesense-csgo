@@ -254,6 +254,18 @@ void process_tick_shift_runtime(TickShiftRuntimeState& runtime, client::CommandF
     const bool revolver_shot_window_open = (frame.flags & 0x04000000U) != 0;
     const bool revolver_defensive_peek =
         revolver_defensive && (revolver_firing || revolver_moving || revolver_shot_window_open);
+    // fix127: the remaining ground-shot vector is the MAIN release
+    // command itself. On a cock-complete tick rage did not commit
+    // (no firing predicate), anti-aim has already stamped its
+    // pitch-down (89) into this command in frame4, and the defensive
+    // flush dutifully sends it - a shot into the ground. While the
+    // revolver defensive is armed, drop attack2 from exactly that
+    // command (pitch-down + uncommitted). Defensive choke/flush/shift
+    // logic is untouched, committed shots keep their attack2, and
+    // the clones stay attack-free from fix126.
+    if (revolver_defensive && !revolver_firing && (buttons_now & 0x800U) &&
+        command.angles[0] >= 88.9f)
+        command.movement.buttons &= ~0x800U;
     bool shifting = false;
     if (state.mode == 0) {
         if (state.available > 0) {

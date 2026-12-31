@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix126 (revolver defensive logic unchanged, ground shots fixed: while the defensive is armed, runtime recharge dummy commands never carry attack bits, and phase7 generated shifted commands strip attack1/attack2 unless rage committed the main command - dummy commands inherit cock/release attacks and anti-aim pitch-down angles and were firing into the ground; the main command still carries the real shot)");
+    skeet::engine::debug_log_line("build: inventory-fix127 (revolver defensive still shot into the ground from the MAIN release command: on uncommitted cock-complete ticks anti-aim stamps pitch-down 89 into the command and the defensive flush sent it as-is - while the defensive is armed, attack2 is now dropped from exactly those uncommitted pitch-down main commands; choke/flush/window logic and committed shots unchanged, fix126 clone strips retained)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;
