@@ -285,6 +285,7 @@ bool evaluate_final_target(client::CommandFrame& frame, PreambleState& state,
         .full_seed_hitchance = full_seed_hitchance,
         .damage_context = scan.damage_context,
         .complete_spread = complete.get(),
+        .delay_shot = evaluation.settings.option(0xE1) != 0,
     };
     return evaluate_target_hitchance(context, candidate, evaluation.record,
                                      std::bit_cast<std::int32_t>(evaluation.settings.words[5]),

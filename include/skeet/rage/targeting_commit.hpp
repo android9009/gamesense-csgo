@@ -149,6 +149,9 @@ struct FinalHitchanceContext {
     bool full_seed_hitchance = false;
     const ExperimentalDamageContext* damage_context = nullptr;
     const CompleteSpread* complete_spread = nullptr;
+    // fix93: delay shot active for this candidate (settings option 0xE1);
+    // enables peak-chance waiting in the final vote.
+    bool delay_shot = false;
 };
 // 4341B4C2 consumer after the actual entity/studio-model engine reads have
 // populated the typed inputs. Covers teammate rays, hitbox construction, record

@@ -692,8 +692,42 @@ bool evaluate_target_hitchance_impl(FinalHitchanceContext& context,
                                                 *context.jobs)
             : evaluate_final_hitchance_inline(context.ballistics, input, context.samples, plan);
     chance = result.fraction;
-    const bool accepted = !(minimum_chance > chance) && (!precise_samples || result.hits > 0);
-    if (!accepted) {
+    bool accepted = !(minimum_chance > chance) && (!precise_samples || result.hits > 0);
+    bool delayed = false;
+    if (producer && context.delay_shot) {
+        // fix93: delay shot peak waiting. Above the minimum but still rising
+        // tick over tick: hold fire up to 8 ticks and shoot at the peak
+        // chance instead of the first threshold crossing (was: fire at
+        // min+epsilon). Trajectory-driven, no fixed timer; instant at
+        // >= 95% chance (cannot meaningfully improve).
+        auto& track =
+            producer->state.hitchance_tracks[std::uint32_t(candidate.entity_index) & 63U];
+        const auto tick = producer->frame.tick_base_c8;
+        if (track.last_tick != tick) {
+            if (tick - track.last_tick > 32) {
+                track.last_chance = -1.0f;
+                track.wait_ticks = 0;
+            }
+            if (accepted && track.last_chance >= 0.0f &&
+                chance > track.last_chance + 0.01f && chance < 0.95f && track.wait_ticks < 8U) {
+                ++track.wait_ticks;
+                delayed = true;
+                accepted = false;
+            }
+            track.last_chance = chance;
+            track.last_tick = tick;
+            if (!accepted && !delayed) {
+                track.last_chance = -1.0f;
+                track.wait_ticks = 0;
+            } else if (accepted) {
+                track.wait_ticks = 0;
+            }
+        } else if (!accepted) {
+            track.last_chance = -1.0f;
+            track.wait_ticks = 0;
+        }
+    }
+    if (!accepted && !delayed) {
         FinalHitchanceFailure failure{context.context_flags, context.weapon_flags,
                                       context.weapon,        candidate.primary.hitgroup,
                                       context.velocity,      context.baseline,
