@@ -227,6 +227,7 @@ struct HistoryRuntimeOwner::Data {
                         &config.rage_settings().global.anti_aim_correction.value,
                         0,
                         entity.engine,
+                        true,
                         true},
           jobs(imports.thread_pool, storage.memory()), environment{&storage,
                                                                    trace,

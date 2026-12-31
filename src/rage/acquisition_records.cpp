@@ -84,11 +84,7 @@ void prepare_and_submit_target_records(PreambleState& state, PreambleResult& pre
             const auto handle = bindings.remembered_target_handle == -1
                                     ? 0x1FFFU
                                     : std::uint32_t(bindings.remembered_target_handle) & 0xFFFFU;
-            const bool forward_pose = bindings.history.extrapolation.rebuild_pose &&
-                cached.history.count && slot.requested_tick > cached.history.at(0).header.simulation_tick;
-            if (forward_pose)
-                forecast = PoseForecastStatus::rejected;
-            if (!forward_pose && !(frame.flags & 0x4000U) && candidate.entity_index != handle)
+            if (!(frame.flags & 0x4000U) && candidate.entity_index != handle)
                 options &= ~1U;
             if (!lagcomp::select_target_history_record(
                     frame, player, slot.requested_tick, options, slot.record, output_flags,
@@ -98,19 +94,6 @@ void prepare_and_submit_target_records(PreambleState& state, PreambleResult& pre
                 slot.requested_tick = -1;
                 continue;
             }
-        }
-        if (bindings.extrapolation.validate_record) {
-            const lagcomp::HistoryTickTiming timing{
-                bindings.history.current_time, field<float>(&frame, 0x198),
-                bindings.history.interpolation, bindings.interval,
-                bindings.history.maximum_unlag_ms, std::bit_cast<std::int32_t>(frame.field_d4),
-                std::bit_cast<std::int32_t>(frame.field_18c)};
-            if (!lagcomp::record_time_valid(slot.record, timing) ||
-                !lagcomp::record_geometry_valid(slot.record) ||
-                lagcomp::record_precedes_discontinuity(
-                    bindings.players.get(candidate.entity_index)->history,
-                    slot.record.header.simulation_tick))
-                continue;
         }
         slot.extrapolated = slot.extrapolation_ticks > 0;
         auto scan = slot.settings.scan_policy();
@@ -139,8 +122,6 @@ void prepare_and_submit_target_records(PreambleState& state, PreambleResult& pre
         const auto queued_before = storage.queued.count;
         submit_acquisition_scan(storage, state, bindings.scanner, player, ordinal,
                                 policy.evaluation_flags, bindings.settings_menu);
-        if (slot.rebuild_usage.extrapolated_pose)
-            forecast = PoseForecastStatus::submitted;
         slot.forecast_status = forecast;
         ++state.evaluation_count;
         // fix91 (returned optimization): the inline scan of the freshest

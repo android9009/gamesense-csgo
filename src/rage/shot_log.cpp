@@ -13,19 +13,13 @@ void log_shot_fire(const ShotLogSettings& settings, misc::NormalLog& output,
     const auto& point = candidate.primary;
     const auto& record = evaluation.record.header;
     const auto used = evaluation.rebuild_usage;
-    const char* prefix = used.animation.matrices
-        ? (used.extrapolated_pose ? "yes anim | yes extrap " : "yes anim | no extrap ")
-        : (used.extrapolated_pose ? "no anim | yes extrap " : "no anim | no extrap ");
+    const char* prefix = used.animation.matrices ? "yes anim " : "no anim ";
     constexpr std::uint32_t green = 0xFF60DC55u;
     if (!settings.detailed.value) {
-        if (used.extrapolated_pose)
-            output.console_prefixed(prefix, green, "#%d +%dt", id, evaluation.extrapolation_ticks);
-        else {
-            const auto status = evaluation.forecast_status;
-            const char* detail = status == PoseForecastStatus::rejected ? " (forecast rejected)"
-                               : status == PoseForecastStatus::submitted ? " (history selected)" : "";
-            output.console_prefixed(prefix, green, "#%d%s", id, detail);
-        }
+        const auto status = evaluation.forecast_status;
+        const char* detail = status == PoseForecastStatus::rejected ? " (forecast rejected)"
+                           : status == PoseForecastStatus::submitted ? " (history selected)" : "";
+        output.console_prefixed(prefix, green, "#%d%s", id, detail);
         return;
     }
     const auto policy = evaluation.settings.scan_policy();

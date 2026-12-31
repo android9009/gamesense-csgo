@@ -301,7 +301,6 @@ target_sources(skeet_core PRIVATE
   src/movement/command_state.cpp
   src/movement/extrapolation.cpp
   src/movement/extrapolation_command.cpp
-  src/movement/extrapolation_model.cpp
   src/movement/prediction_local.cpp
   src/movement/prediction_origin.cpp
   src/movement/simulation_collision.cpp

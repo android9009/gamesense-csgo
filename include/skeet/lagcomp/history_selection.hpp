@@ -23,8 +23,7 @@ struct HistorySelectionBindings {
     std::int32_t maximum_unlag_ms; // actual43468230
     bool jitter_fix = false, animation_rebuild = false, resolver_corrections = false;
     bool use_captured_endpoint_pose() const noexcept {
-        return extrapolation.validate_record || extrapolation.rebuild_pose || jitter_fix ||
-               animation_rebuild || resolver_corrections;
+        return jitter_fix || animation_rebuild || resolver_corrections;
     }
 };
 // Complete4336C53B for a valid nonzero player networkable index. selected_source, if requested,
