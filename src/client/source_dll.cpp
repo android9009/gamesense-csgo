@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix106 (dormant aimbot improved from rxd logic: velocity prediction of the frozen pose while dormancy is fresh (slow 0.4s / fast 8 ticks, gravity when airborne), best-damage point selection, per-weapon key gate wired, DA feature indicator actually drawn now, dead global dormant settings removed)");
+    skeet::engine::debug_log_line("build: inventory-fix107 (Lua API: ui.reference Multi-point returns its hotkey as second value again via hidden script stub - fixes aesthetic.lua crash bad argument #1 to set_callback got nil)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;

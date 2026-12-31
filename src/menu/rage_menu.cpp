@@ -100,6 +100,19 @@ RageAimbotMenu::RageAimbotMenu(Tab& tab, ConfigRegistries& settings, WidgetIdent
     // Мультипоинты больше не висят на хоткее и работают всегда, поэтому
     // клавиша из листа убрана. Дескриптор 0x29E2C8ED остаётся в конфиге,
     // чтобы не сдвигать сохранённые настройки.
+    // fix107: но в gamesense ui.reference('Rage','Aimbot','Multi-point')
+    // возвращает пару (контрол, хоткей), и скрипты кладут второй возврат
+    // в [2] (aesthetic.lua: sync_ragebot_hotkeys вешает на него
+    // ui.set_callback). Без клавиши в элементах [2] == nil и загрузка
+    // скрипта падает на set_callback(nil). Настоящий HotkeyWidget на тот
+    // же конфиг оставляем в биндингах (сохранение/загрузка и get/set
+    // работают), но убираем из элементов категории и ставим на его место
+    // пустой script_stub: reference подхватит его как безымянное
+    // продолжение и вернёт вторым значением, а строка на экране не
+    // появляется.
+    auto& multipoint_key = key(0x29E2C8ED);
+    std::erase(category_.elements, &multipoint_key);
+    category_.add_script_stub(u"", 9, true, identities, &multipoint_key);
     // Always visible: the automatic value ("Auto" = 24) already says that the
     // scale is not overridden, so hiding the row only made the sheet jump.
     multipoint_scale_ = &slider(0xA25029BA, u"", 24, 100, 0x25);
