@@ -13,22 +13,23 @@
 --      numeric handle in this API, there is no :get() method on it.)
 --   2. Turn ragebot/legit OFF (or just don't fire through them) - this
 --      script only reads weapon/player props, it changes nothing.
---   3. Equip the R8 and, for each case below, watch the game console
---      (lines prefixed [r8log]):
+--   3. Equip the R8 and fire the cases below, watching the game
+--      console: a [r8log] SHOT line is printed ONLY when a shot is
+--      fired (clip decrease), with the values captured on the tick
+--      the shot went off. Nothing else is logged - no spam.
 --        a. stand still, press and HOLD LMB: the hammer cocks and the
---           shot fires by itself while held (SHOT line with atk=1);
---           keep holding LMB, shots fire one by one
---        b. stand still, tap LMB quickly and release during the cock
---           (revolver just drops the hammer back, no shot - the log
---           line shows the cocked on/off transition without SHOT)
+--           shot fires by itself while held (atk=1 in the line)
+--        b. tap LMB quickly and release during the cock (no shot,
+--           no log line - the revolver just drops the hammer back)
 --        c. stand still, press RMB (secondary/instant shot)
 --        d. same as (a) and (c) while crouched (duck)
 --        e. same as (a) while walking/jumping, if easy
---   4. Copy the [r8log] lines and send them back.
+--   4. Copy the [r8log] SHOT lines and send them back.
 --
--- Lines are printed on any value change (and on every fired shot), so
--- the console stays readable. "nil" means the prop does not exist in
--- this build's tables - that is useful information too.
+-- sawAtk2/sawCocked tell how the shot was fired: secondary (RMB) sets
+-- sawAtk2=true; a held-LMB cocked shot has sawCocked=true.
+-- "nil" means the prop does not exist in this build's tables - that
+-- is useful information too.
 
 local r8_enabled = ui.new_checkbox("LUA", "A", "R8 spread/inaccuracy logger")
 ui.set(r8_enabled, true)
@@ -62,8 +63,10 @@ local function r8_i0(value)
     return string.format("%d", value)
 end
 
-local r8_last_key = nil
+local r8_prev = nil
 local r8_last_clip = nil
+local r8_saw_atk2 = false
+local r8_saw_cocked = false
 
 local function r8_on_setup_command(cmd)
     if not ui.get(r8_enabled) then
@@ -81,8 +84,10 @@ local function r8_on_setup_command(cmd)
     end
 
     if r8_prop(weapon, "m_iItemDefinitionIndex") ~= 64 then
-        r8_last_key = nil
+        r8_prev = nil
         r8_last_clip = nil
+        r8_saw_atk2 = false
+        r8_saw_cocked = false
         return
     end
 
@@ -105,64 +110,74 @@ local function r8_on_setup_command(cmd)
         postpone_delta = postpone - curtime
     end
 
-    local attack = cmd.in_attack and 1 or 0
-    local attack2 = cmd.in_attack2 and 1 or 0
+    local next_pri = r8_prop(weapon, "m_flNextPrimaryAttack")
+    local next_sec = r8_prop(weapon, "m_flNextSecondaryAttack")
+
     local cocked = r8_prop(weapon, "m_bCocked")
-
-    local spread = r8_prop(weapon, "m_flSpread")
-    local penalty = r8_prop(weapon, "m_fAccuracyPenalty")
-    local recoil = r8_prop(weapon, "m_flRecoilIndex")
-    local mode = r8_prop(weapon, "m_iWeaponMode")
-    local clip = r8_prop(weapon, "m_iClip1")
-
-    -- Change key: rounded floats so tiny jitter does not spam the log,
-    -- plus every discrete state that matters for the constants.
-    local key = table.concat({
-        string.format("%.0f", (type(spread) == "number" and spread * 1000000 or -1)),
-        string.format("%.0f", (type(penalty) == "number" and penalty * 1000000 or -1)),
-        string.format("%.2f", (type(recoil) == "number" and recoil or -1)),
-        tostring(mode),
-        tostring(cocked),
-        tostring(attack2),
-        tostring(ducking),
-        tostring(r8_prop(me, "m_iShotsFired")),
-        string.format("%.1f", speed2d),
-        string.format("%.3f", postpone_delta),
-    }, "|")
-
-    local fired = type(clip) == "number" and type(r8_last_clip) == "number" and clip < r8_last_clip
-    r8_last_clip = clip
-
-    if key == r8_last_key and not fired then
-        return
+    if cmd.in_attack2 then
+        r8_saw_atk2 = true
     end
-    r8_last_key = key
+    if cocked == true then
+        r8_saw_cocked = true
+    end
 
-    client.log(string.format(
-        "[r8log]%s tick=%s spread=%s penalty=%s recoil=%s mode=%s cocked=%s " ..
-        "atk=%d atk2=%d duck6=%d flags=%s duckamt=%s sf=%s speed2d=%s " ..
-        "clip=%s postponeDelta=%s nextPriDelta=%s nextSecDelta=%s",
-        fired and " SHOT" or "",
-        r8_i0(globals.tickcount()),
-        r8_f6(spread),
-        r8_f6(penalty),
-        r8_f6(recoil),
-        r8_i0(mode),
-        tostring(cocked),
-        attack,
-        attack2,
-        ducking,
-        r8_i0(flags),
-        r8_f2(r8_prop(me, "m_flDuckAmount")),
-        r8_i0(r8_prop(me, "m_iShotsFired")),
-        r8_f2(speed2d),
-        r8_i0(clip),
-        r8_f2(postpone_delta),
-        r8_f2(type(r8_prop(weapon, "m_flNextPrimaryAttack")) == "number"
-            and r8_prop(weapon, "m_flNextPrimaryAttack") - curtime or nil),
-        r8_f2(type(r8_prop(weapon, "m_flNextSecondaryAttack")) == "number"
-            and r8_prop(weapon, "m_flNextSecondaryAttack") - curtime or nil)))
+    -- Snapshot of this tick; printed on the NEXT tick if the clip
+    -- dropped, i.e. these are the values on the tick the shot fired.
+    local snap = {
+        tick = globals.tickcount(),
+        spread = r8_prop(weapon, "m_flSpread"),
+        penalty = r8_prop(weapon, "m_fAccuracyPenalty"),
+        recoil = r8_prop(weapon, "m_flRecoilIndex"),
+        mode = r8_prop(weapon, "m_iWeaponMode"),
+        cocked = cocked,
+        atk = cmd.in_attack and 1 or 0,
+        atk2 = cmd.in_attack2 and 1 or 0,
+        ducking = ducking,
+        flags = flags,
+        duckamt = r8_prop(me, "m_flDuckAmount"),
+        sf = r8_prop(me, "m_iShotsFired"),
+        speed2d = speed2d,
+        clip = r8_prop(weapon, "m_iClip1"),
+        postpone_delta = postpone_delta,
+        next_pri_delta = type(next_pri) == "number" and next_pri - curtime or nil,
+        next_sec_delta = type(next_sec) == "number" and next_sec - curtime or nil,
+    }
+
+    local clip = snap.clip
+    local fired = type(clip) == "number" and type(r8_last_clip) == "number"
+        and clip < r8_last_clip
+    if fired and r8_prev ~= nil then
+        local s = r8_prev
+        client.log(string.format(
+            "[r8log] SHOT tick=%s spread=%s penalty=%s recoil=%s mode=%s cocked=%s " ..
+            "atk=%d atk2=%d sawAtk2=%s sawCocked=%s duck6=%d flags=%s duckamt=%s sf=%s " ..
+            "speed2d=%s clip=%s postponeDelta=%s nextPriDelta=%s nextSecDelta=%s",
+            r8_i0(s.tick),
+            r8_f6(s.spread),
+            r8_f6(s.penalty),
+            r8_f6(s.recoil),
+            r8_i0(s.mode),
+            tostring(s.cocked),
+            s.atk,
+            s.atk2,
+            tostring(r8_saw_atk2),
+            tostring(r8_saw_cocked),
+            s.ducking,
+            r8_i0(s.flags),
+            r8_f2(s.duckamt),
+            r8_i0(s.sf),
+            r8_f2(s.speed2d),
+            r8_i0(s.clip),
+            r8_f2(s.postpone_delta),
+            r8_f2(s.next_pri_delta),
+            r8_f2(s.next_sec_delta)))
+        r8_saw_atk2 = false
+        r8_saw_cocked = false
+    end
+
+    r8_last_clip = clip
+    r8_prev = snap
 end
 
 client.set_event_callback("setup_command", r8_on_setup_command)
-client.log("[r8log] loaded - equip R8, hold/release LMB and RMB standing and ducking")
+client.log("[r8log] loaded - logs ONLY on fired shots; equip R8 and fire LMB held / RMB, standing and ducking")
