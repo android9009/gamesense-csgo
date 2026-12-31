@@ -181,9 +181,7 @@ struct RuntimeOwner::Data final : CommandSource {
     lagcomp::RotationMath rotation;
     esp::HitboxHighlightEngineContext highlight_context;
     OwnerBindings factory;
-    // fix109: stable prototype for predictive revolver track refresh
     // (local_player is patched per phase2 call; built lazily once).
-    mutable std::optional<TargetBindings> revolver_targeting_;
 
     Data(ClientRuntimeStorage& s, const client::EngineRuntimeBindings& e,
          client::ConfigurationRuntimeOwner& c, client::HistoryRuntimeOwner& h,
@@ -264,26 +262,13 @@ struct RuntimeOwner::Data final : CommandSource {
     CommandPhase2Bindings phase2_bindings() const {
         auto& s = storage;
         auto& data = s.data();
-        if (!revolver_targeting_) {
-            // TargetBindings holds references (no copy assignment), so
-            // construct in place instead of assigning an aggregate.
-            revolver_targeting_.emplace(TargetBindings{nullptr,
-                                                       data.native_cell<void*>(0x4346A890u),
-                                                       history.game_type(),
-                                                       history.teammates_are_enemies(),
-                                                       history.players().adjustments(),
-                                                       history.target_offsets()});
-        }
         return {configuration.rage_settings().global,
                 input,
                 data.native_cell<std::int32_t>(0x4347C9ECu),
                 engine.variables.at(0x43468EA4u),
                 data.native_cell<void**>(0x4346A3A4u),
                 pointed<float>(s, 0x4346A338u),
-                {capture_owner.firing().offsets, field(s, 0x3D10B94Cu), field(s, 0x49C770CAu)},
-                &history.players().cache(),
-                revolver_targeting_->entity_list,
-                &*revolver_targeting_};
+                {capture_owner.firing().offsets, field(s, 0x3D10B94Cu), field(s, 0x49C770CAu)}};
     }
     CommandPhase6Bindings phase6_bindings() {
         return {storage.data().native_cell<const void**>(0x4346A3A4u), field(storage, 0xD720AEA6u),
