@@ -134,9 +134,12 @@ void WorldEntityEngine::planted_bomb(ui::RenderQueue& queue, EspFrameOwner& owne
         const auto length =
             std::snprintf(label, sizeof label, "%c - %.1fs", site, double(remaining));
         // Optional left-stack bomb indicator, independent of the at-bomb
-        // timer text below (which the Timer toggle still gates).
+        // timer text below (which the Timer toggle still gates). Uses the
+        // native bomb icon texture like draw_planted_bomb/frame notice,
+        // not a text-only row.
         if (length > 0 && bomb_feature)
-            indicator({label, std::size_t(length)}, frame.world_config.bomb_timer_color.value, -1);
+            indicator({label, std::size_t(length)}, frame.world_config.bomb_timer_color.value,
+                      bindings_.bomb_label_texture);
         if (frame.world_config.bomb_timer.value) {
             const auto defuse_end = field<float>(entity, offsets.bomb_defuse_end);
             if (defuse_end > 0.0f && field<std::int32_t>(entity, offsets.bomb_defuser_state) == 1) {

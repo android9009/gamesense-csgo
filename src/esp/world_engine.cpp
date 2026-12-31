@@ -214,10 +214,10 @@ void WorldEntityEngine::dropped_bomb(ui::RenderQueue& queue, EspFrameOwner& owne
     if (bomb_feature) {
         if (frame.draw.scripts)
             draw_indicator(*frame.draw.scripts, queue, cursor, "C4", config.bomb_text_color.value,
-                           frame.indicator_layout, -1, -1.0f);
+                           frame.indicator_layout, bindings_.bomb_label_texture, -1.0f);
         else
             draw_indicator(queue, cursor, "C4", config.bomb_text_color.value, frame.indicator_layout,
-                           -1, -1.0f);
+                           bindings_.bomb_label_texture, -1.0f);
     }
 }
 void WorldEntityEngine::defuse_kit(ui::RenderQueue& queue, const EspFrameOwner& owner,

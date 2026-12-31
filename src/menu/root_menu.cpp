@@ -191,18 +191,19 @@ struct VisualGroupSelector final : Widget {
 // The displayed multiselect is an adapter over the original saved booleans.
 struct RemovalSelector final : MultiSelect {
     std::uint32_t bits = 0;
-    std::array<Checkbox*, 17> boxes{};
+    std::array<Checkbox*, 18> boxes{};
     RemovalSelector(Category& owner, WidgetIdentities& ids, EffectsMenu& effects)
         : MultiSelect(&owner, u"Removals", &bits, ids, false) {
         constexpr std::uint32_t hashes[]{0x461D3721, 0x623BD4F2, 0x3359E29C, 0xFBD4768D,
                                          0x171EED00, 0x4CBB0E86, 0xB589F662,
                                          0x72F77B20, 0x72F77B21, 0x72F77B22, 0x72F77B23,
                                          0x72F77B24, 0x72F77B25, 0x72F77B26, 0x72F77B27,
-                                         0x72F77B28, 0x72F77B29};
+                                         0x72F77B28, 0x72F77B29, 0x72F77B2A};
         constexpr const char* names[]{"Flash", "Smoke", "Fog", "Sky", "Scope",
                                       "Teammates", "Ragdolls", "Blood", "Bloom", "Decals",
                                       "Shadows", "Sprites", "Particles", "Ropes",
-                                      "Dynamic lights", "Map details", "Weapon effects"};
+                                      "Dynamic lights", "Map details", "Weapon effects",
+                                      "Post-processing"};
         for (std::size_t i = 0; i < boxes.size(); ++i) {
             boxes[i] = static_cast<Checkbox*>(effects.find(hashes[i]));
             add_option(names[i], std::uint32_t(1) << i);
