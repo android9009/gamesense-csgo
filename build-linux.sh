@@ -147,7 +147,7 @@ fi
 # ------------------------------------------------------------ client core ----
 CXXFLAGS=(
   -target x86-windows-gnu -std=c++20 -m32
-  -msse2 -mfpmath=sse -ffp-contract=off -fno-fast-math -fms-extensions -O2
+  -msse2 -mfpmath=sse -ffp-contract=off -fno-fast-math -fms-extensions -O3
   -I"$SRC/include" -I"$SRC/src" -I"$LJ_OUT/src"
   # sources are MSVC-/W4-clean; these are clang-only diagnostics
   -Wno-cast-function-type-mismatch -Wno-invalid-offsetof -Wno-unknown-pragmas

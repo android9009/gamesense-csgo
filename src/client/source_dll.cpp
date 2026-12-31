@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix104 (dropped C4 no longer draws the Bomb feature indicator - the left-stack bomb indicator with icon shows only while the bomb is planted, like reference skeet)");
+    skeet::engine::debug_log_line("build: inventory-fix105 (perf only, behavior unchanged: memoized history_tick_window and detect_view_jitter with exact keys, record-safety penalties precomputed once per sort, roll trig skipped when unused/zero, alloc-free text measure/player-name caches, stack distance labels, dead code removed, -O3)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;

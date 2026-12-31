@@ -37,7 +37,6 @@ public:
     bool move(Point cursor);
     bool change_size(Point cursor);
     std::vector<Widget*> input_order() const;
-    std::vector<Widget*> draw_order() const;
     void draw(RenderQueue& queue, Point origin, std::uint32_t accent) const override;
     std::int32_t input_priority() const override {
         return -1;

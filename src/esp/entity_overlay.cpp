@@ -2,6 +2,7 @@
 #include "skeet/esp/world_engine.hpp"
 #include "skeet/font_metrics.hpp"
 #include "detail.hpp"
+#include <charconv>
 #include <stdexcept>
 
 namespace skeet::esp {
@@ -12,9 +13,19 @@ float distance_squared(Vector3 a, Vector3 b) noexcept {
     return (y * y + x * x) + z * z;
 }
 void distance_label(ui::RenderQueue& q, Point at, std::uint32_t color, float squared) {
-    auto text = decimal(mul(sub(2, truncate(std::sqrt(squared) / -12.0f)) / 5, 5));
-    text += u" FT";
-    q.text(at.x, at.y, color, 0x14, 0, text);
+    // fix105: stack buffer instead of a u16string allocation per entity
+    // per frame; identical digits and " FT" suffix.
+    const auto value = mul(sub(2, truncate(std::sqrt(squared) / -12.0f)) / 5, 5);
+    char digits[12];
+    const auto converted = std::to_chars(digits, digits + sizeof digits, value);
+    char16_t buffer[16];
+    std::size_t length = 0;
+    for (const char* digit = digits; digit != converted.ptr; ++digit)
+        buffer[length++] = char16_t(static_cast<unsigned char>(*digit));
+    buffer[length++] = u' ';
+    buffer[length++] = u'F';
+    buffer[length++] = u'T';
+    q.text(at.x, at.y, color, 0x14, 0, std::u16string_view(buffer, length));
 }
 Vector3 transform(const Matrix3x4& m, Vector3 v, bool second = false) noexcept {
     return {((v.x * m.rows[0][0] + v.y * m.rows[0][1]) + v.z * m.rows[0][2]) + m.rows[0][3],

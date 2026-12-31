@@ -263,6 +263,7 @@ AcquisitionTargetTicks acquisition_target_ticks(const client::CommandFrame& fram
     constexpr std::array<std::uint32_t, 5> maximum_records{1, 1, 3, 2, 5}; //43474950
     const auto maximum = maximum_records[settings.words[0]];
     AcquisitionTargetTicks result;
+    result.values.reserve(maximum); // fix105: bounded by maximum_records
     const auto window = lagcomp::history_tick_window(
         {timing.current_time, field<float>(&frame, 0x198), timing.interpolation, timing.interval,
          timing.maximum_unlag_ms, field<std::int32_t>(&frame, 0xD4),
@@ -282,20 +283,50 @@ AcquisitionTargetTicks acquisition_target_ticks(const client::CommandFrame& fram
             if (result.values.size() >= 2) {
                 // fix87: сначала самые безопасные рекорды (по ним проще всего
                 // попасть в сейф-пойнт), при равенстве штрафа - свежее.
-                const auto penalty_of = [&](std::int32_t tick) {
-                    for (std::uint32_t age = 0; age < player.history.count; ++age)
-                        if (player.history.at(age).header.simulation_tick == tick)
-                            return record_safety_penalty(player.history, age);
-                    return std::numeric_limits<float>::max();
+                // fix105: каждый штраф считается один раз на запись вместо
+                // пересчёта внутри компаратора сортировки; значения те же,
+                // порядок после сортировки идентичен.
+                struct ScoredTick {
+                    std::int32_t tick;
+                    float penalty;
                 };
-                std::sort(result.values.begin(), result.values.end(),
-                          [&](std::int32_t left, std::int32_t right) {
-                              const float left_penalty = penalty_of(left);
-                              const float right_penalty = penalty_of(right);
-                              if (left_penalty != right_penalty)
-                                  return left_penalty < right_penalty;
-                              return std::uint32_t(left) > std::uint32_t(right);
-                          });
+                std::array<ScoredTick, 64> scored{};
+                const std::size_t count = result.values.size();
+                if (count <= scored.size()) {
+                    for (std::size_t i = 0; i < count; ++i) {
+                        const auto tick = result.values[i];
+                        float penalty = std::numeric_limits<float>::max();
+                        for (std::uint32_t age = 0; age < player.history.count; ++age)
+                            if (player.history.at(age).header.simulation_tick == tick) {
+                                penalty = record_safety_penalty(player.history, age);
+                                break;
+                            }
+                        scored[i] = {tick, penalty};
+                    }
+                    std::sort(scored.begin(), scored.begin() + count,
+                              [](const ScoredTick& left, const ScoredTick& right) {
+                                  if (left.penalty != right.penalty)
+                                      return left.penalty < right.penalty;
+                                  return std::uint32_t(left.tick) > std::uint32_t(right.tick);
+                              });
+                    for (std::size_t i = 0; i < count; ++i)
+                        result.values[i] = scored[i].tick;
+                } else {
+                    const auto penalty_of = [&](std::int32_t tick) {
+                        for (std::uint32_t age = 0; age < player.history.count; ++age)
+                            if (player.history.at(age).header.simulation_tick == tick)
+                                return record_safety_penalty(player.history, age);
+                        return std::numeric_limits<float>::max();
+                    };
+                    std::sort(result.values.begin(), result.values.end(),
+                              [&](std::int32_t left, std::int32_t right) {
+                                  const float left_penalty = penalty_of(left);
+                                  const float right_penalty = penalty_of(right);
+                                  if (left_penalty != right_penalty)
+                                      return left_penalty < right_penalty;
+                                  return std::uint32_t(left) > std::uint32_t(right);
+                              });
+                }
             }
             result.descriptor_flags = 4;
         } else {

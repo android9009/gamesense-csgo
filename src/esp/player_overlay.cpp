@@ -1,8 +1,10 @@
 #include "skeet/esp/player_overlay.hpp"
 #include "detail.hpp"
 #include "skeet/font_metrics.hpp"
+#include <functional>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 #define NOMINMAX
@@ -15,7 +17,20 @@ const std::u16string& player_name(std::string_view utf8) {
     // Names are stable across frames: cache the wide conversion per distinct
     // name instead of re-decoding and re-allocating for every player on
     // every frame.
-    static thread_local std::vector<std::pair<std::string, std::u16string>> cache;
+    // fix105: transparent string_view lookup (no key copy per frame);
+    // owned keys are stored only on first sight of a name.
+    struct NameHash {
+        using is_transparent = void;
+        std::size_t operator()(std::string_view value) const noexcept {
+            return std::hash<std::string_view>{}(value);
+        }
+        std::size_t operator()(const std::string& value) const noexcept {
+            return std::hash<std::string_view>{}(value);
+        }
+    };
+    static thread_local std::unordered_map<std::string, std::u16string, NameHash,
+                                           std::equal_to<>>
+        cache;
     // Even 20 four-byte characters fit in this prefix. Decode before applying
     // the display limit so the last visible character is always complete.
     wchar_t output[80];
@@ -25,9 +40,8 @@ const std::u16string& player_name(std::string_view utf8) {
         static const std::u16string empty;
         return empty;
     }
-    for (const auto& entry : cache)
-        if (entry.first == utf8)
-            return entry.second;
+    if (const auto found = cache.find(utf8); found != cache.end())
+        return found->second;
     const auto count = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()),
                                            output, static_cast<int>(std::size(output)));
     int units = 0;
@@ -38,8 +52,9 @@ const std::u16string& player_name(std::string_view utf8) {
     }
     if (cache.size() >= 128)
         cache.clear();
-    cache.emplace_back(std::string(utf8), std::u16string(output, output + units));
-    return cache.back().second;
+    const auto inserted =
+        cache.emplace(std::string(utf8), std::u16string(output, output + units));
+    return inserted.first->second;
 }
 
 void draw_box(ui::RenderQueue& q, Rectangle b, std::uint32_t color) { // 0x4340AB68..0x4340AC1C

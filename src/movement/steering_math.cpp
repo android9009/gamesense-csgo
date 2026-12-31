@@ -29,7 +29,13 @@ void movement_angle_vectors(MovementAngles angles, MovementVector* forward, Move
     const float roll = angles.roll * degrees_to_radians;
     const float sp = std::sin(pitch), cp = std::cos(pitch);
     const float sy = std::sin(yaw), cy = std::cos(yaw);
-    const float sr = std::sin(roll), cr = std::cos(roll);
+    // fix105: roll trig only feeds right/up; a zero roll (the common case)
+    // has sin == 0 and cos == 1 exactly, so skipping the calls is exact.
+    float sr = 0.0f, cr = 1.0f;
+    if ((right || up) && angles.roll != 0.0f) {
+        sr = std::sin(roll);
+        cr = std::cos(roll);
+    }
     if (forward) {
         forward->x = cy * cp;
         forward->y = sy * cp;

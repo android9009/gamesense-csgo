@@ -70,20 +70,6 @@ void draw_scrollbar(RenderQueue& queue, const Scrollbar& scroll, Point origin, f
     queue.rectangle(
         {add(origin.x, thumb.x), add(origin.y, thumb.y), thumb.width, thumb.height, thumb_color});
 }
-std::vector<Widget*> Category::draw_order() const { // 0x433FC71A
-    std::vector<Widget*> ordered;
-    ordered.reserve(std::min(elements.size(), std::size_t(1024)));
-    for (auto* child : elements) {
-        if (child->visible) {
-            ordered.push_back(child);
-            if (ordered.size() == 1024)
-                break;
-        }
-    }
-    std::vector<Widget*> temporary(ordered.size());
-    sort_draw(ordered, temporary);
-    return ordered;
-}
 void Category::draw(RenderQueue& queue, Point origin, std::uint32_t accent) const { // 0x433AE90F
     const auto& b = geometry.bounds;
     const Point position{add(origin.x, b.x), add(origin.y, b.y)};

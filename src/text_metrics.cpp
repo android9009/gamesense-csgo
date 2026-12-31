@@ -12,6 +12,62 @@ namespace {
 std::int32_t add(std::int32_t a, std::int32_t b) noexcept {
     return std::bit_cast<std::int32_t>(std::uint32_t(a) + std::uint32_t(b));
 }
+// fix105: transparent cache keys. A lookup carries only a view of the
+// content (no allocation, no key string build); the owning u16string is
+// copied only when a measurement is first stored. Equality is exact on
+// backend/scale/flags/content, so hits are identical to the old
+// serialized-string key.
+struct MeasureKey {
+    std::uintptr_t backend;
+    std::uint32_t scale;
+    std::uint32_t flags;
+    std::u16string text;
+};
+struct MeasureLookup {
+    std::uintptr_t backend;
+    std::uint32_t scale;
+    std::uint32_t flags;
+    std::u16string_view text;
+};
+struct MeasureHash {
+    using is_transparent = void;
+    static std::size_t mix(std::uintptr_t backend, std::uint32_t scale, std::uint32_t flags,
+                           std::u16string_view text) noexcept {
+        std::uint64_t h = 1469598103934665603ull;
+        const auto feed = [&h](std::uint64_t value, int bytes) noexcept {
+            for (int i = 0; i < bytes; ++i) {
+                h ^= (value >> (8 * i)) & 0xffu;
+                h *= 1099511628211ull;
+            }
+        };
+        feed(backend, int(sizeof(backend)));
+        feed(scale, int(sizeof(scale)));
+        feed(flags, int(sizeof(flags)));
+        for (const auto character : text)
+            feed(character, int(sizeof(character)));
+        return std::size_t(h);
+    }
+    std::size_t operator()(const MeasureKey& key) const noexcept {
+        return mix(key.backend, key.scale, key.flags, key.text);
+    }
+    std::size_t operator()(const MeasureLookup& key) const noexcept {
+        return mix(key.backend, key.scale, key.flags, key.text);
+    }
+};
+struct MeasureEqual {
+    using is_transparent = void;
+    bool operator()(const MeasureKey& left, const MeasureKey& right) const noexcept {
+        return left.backend == right.backend && left.scale == right.scale &&
+               left.flags == right.flags && left.text == right.text;
+    }
+    bool operator()(const MeasureKey& left, const MeasureLookup& right) const noexcept {
+        return left.backend == right.backend && left.scale == right.scale &&
+               left.flags == right.flags && std::u16string_view(left.text) == right.text;
+    }
+    bool operator()(const MeasureLookup& left, const MeasureKey& right) const noexcept {
+        return (*this)(right, left);
+    }
+};
 }
 Point measure_text(RenderQueue& queue, std::u16string_view content,
                    std::uint32_t flags) { // 0x4341825C / 0x4332B578 / 0x4338AA26
@@ -19,24 +75,14 @@ Point measure_text(RenderQueue& queue, std::u16string_view content,
     // the same strings every frame. Keyed by font backend, scale, flags and
     // content; glyph advances are immutable once prepared, and an entry is
     // only stored after a miss ran prepare_glyphs() below.
-    static thread_local std::unordered_map<std::string, Point> measure_cache;
-    std::string measure_key;
+    static thread_local std::unordered_map<MeasureKey, Point, MeasureHash, MeasureEqual>
+        measure_cache;
     const bool use_cache = queue.fonts != nullptr;
+    MeasureLookup lookup{};
     if (use_cache) {
-        measure_key.resize(sizeof(std::uintptr_t) + sizeof(std::uint32_t) * 2 +
-                           content.size() * sizeof(char16_t));
-        auto* out = reinterpret_cast<char*>(measure_key.data());
-        const auto backend_key = reinterpret_cast<std::uintptr_t>(queue.fonts);
-        const auto scale_key = std::bit_cast<std::uint32_t>(queue.fonts->scale);
-        std::memcpy(out, &backend_key, sizeof(backend_key));
-        out += sizeof(backend_key);
-        std::memcpy(out, &scale_key, sizeof(scale_key));
-        out += sizeof(scale_key);
-        std::memcpy(out, &flags, sizeof(flags));
-        out += sizeof(flags);
-        if (!content.empty())
-            std::memcpy(out, content.data(), content.size() * sizeof(char16_t));
-        const auto found = measure_cache.find(measure_key);
+        lookup = {reinterpret_cast<std::uintptr_t>(queue.fonts),
+                  std::bit_cast<std::uint32_t>(queue.fonts->scale), flags, content};
+        const auto found = measure_cache.find(lookup);
         if (found != measure_cache.end())
             return found->second;
     }
@@ -80,7 +126,8 @@ Point measure_text(RenderQueue& queue, std::u16string_view content,
     if (use_cache) {
         if (measure_cache.size() >= 2048)
             measure_cache.clear();
-        measure_cache.emplace(std::move(measure_key), size);
+        measure_cache.emplace(
+            MeasureKey{lookup.backend, lookup.scale, lookup.flags, std::u16string(content)}, size);
     }
     return size;
 }

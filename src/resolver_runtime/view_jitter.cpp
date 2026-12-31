@@ -1,5 +1,6 @@
 #include "skeet/resolver_runtime/view_jitter.hpp"
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 
@@ -51,6 +52,23 @@ struct Tracker {
         }
     }
 };
+// fix105: exact memoization. Detection reads only the fields below from
+// the first `span` records; when the ring pointer, span and every key
+// field match bitwise, the cached result is the result the scan below
+// would produce. A hit therefore changes nothing, it only skips the
+// std::remainder/std::sqrt work.
+struct JitterKeyRecord {
+    std::uint32_t tick = 0, flags = 0, eye_yaw = 0, animation_yaw = 0;
+    std::uint32_t origin_x = 0, origin_y = 0, origin_z = 0;
+    bool operator==(const JitterKeyRecord&) const noexcept = default;
+};
+struct JitterCacheEntry {
+    const lagcomp::RecordRing* ring = nullptr;
+    std::uint32_t span = 0;
+    std::array<JitterKeyRecord, 32> records{};
+    ViewJitter result{};
+    bool valid = false;
+};
 } // namespace
 
 ViewJitter detect_view_jitter(const lagcomp::RecordRing& ring, std::uint32_t ages) noexcept {
@@ -58,6 +76,22 @@ ViewJitter detect_view_jitter(const lagcomp::RecordRing& ring, std::uint32_t age
     if (ring.count < 2 || ring.count > ring.records.size() || ages == 0)
         return result;
     const auto span = std::min(ages, ring.count);
+    std::array<JitterKeyRecord, 32> key{};
+    for (std::uint32_t i = 0; i < span; ++i) {
+        const auto& header = ring.at(i).header;
+        key[i] = {std::uint32_t(header.simulation_tick), header.flags,
+                  std::bit_cast<std::uint32_t>(header.player_history_1ac),
+                  std::bit_cast<std::uint32_t>(header.animation_yaw),
+                  std::bit_cast<std::uint32_t>(header.origin[0]),
+                  std::bit_cast<std::uint32_t>(header.origin[1]),
+                  std::bit_cast<std::uint32_t>(header.origin[2])};
+    }
+    static thread_local std::array<JitterCacheEntry, 8> cache{};
+    static thread_local std::size_t next_slot = 0;
+    for (const auto& entry : cache)
+        if (entry.valid && entry.ring == &ring && entry.span == span &&
+            std::equal(entry.records.begin(), entry.records.begin() + span, key.begin()))
+            return entry.result;
     Tracker view, body;
     // От старых записей к новым: так же, как nori обрабатывает апдейты.
     for (std::uint32_t age = span - 1; age > 0; --age) {
@@ -83,6 +117,9 @@ ViewJitter detect_view_jitter(const lagcomp::RecordRing& ring, std::uint32_t age
     const float delta = normalize(newest.animation_yaw - eye_yaw(newest));
     if (finite(delta) && std::fabs(delta) > body_side_deadzone_degrees)
         result.body_side = std::int8_t(delta > 0.0f ? 1 : -1);
+    auto& slot = cache[next_slot];
+    next_slot = (next_slot + 1) & 7u;
+    slot = {&ring, span, key, result, true};
     return result;
 }
 

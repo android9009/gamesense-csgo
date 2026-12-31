@@ -21,9 +21,6 @@ std::int32_t add(std::int32_t a, std::int32_t b) noexcept {
 std::int32_t sub(std::int32_t a, std::int32_t b) noexcept {
     return integer(std::uint32_t(a) - std::uint32_t(b));
 }
-std::int32_t absolute(std::int32_t value) noexcept {
-    return value < 0 ? sub(0, value) : value;
-}
 template <class T> T field(const void* object, std::size_t offset) noexcept {
     T out;
     std::memcpy(&out, static_cast<const std::byte*>(object) + offset, sizeof out);

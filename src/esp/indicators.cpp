@@ -19,6 +19,56 @@ namespace {
 i32 rounded(float value) noexcept {
     return _mm_cvtss_si32(_mm_set_ss(value));
 }
+// fix105: transparent memo key (view lookup, owning copy only on store) -
+// same exact backend/scale/content equality as the old serialized key.
+struct IndicatorKey {
+    std::uintptr_t backend;
+    std::uint32_t scale;
+    std::u16string text;
+};
+struct IndicatorLookup {
+    std::uintptr_t backend;
+    std::uint32_t scale;
+    std::u16string_view text;
+};
+struct IndicatorHash {
+    using is_transparent = void;
+    static std::size_t mix(std::uintptr_t backend, std::uint32_t scale,
+                           std::u16string_view text) noexcept {
+        std::uint64_t h = 1469598103934665603ull;
+        const auto feed = [&h](std::uint64_t value, int bytes) noexcept {
+            for (int i = 0; i < bytes; ++i) {
+                h ^= (value >> (8 * i)) & 0xffu;
+                h *= 1099511628211ull;
+            }
+        };
+        feed(backend, int(sizeof(backend)));
+        feed(scale, int(sizeof(scale)));
+        for (const auto character : text)
+            feed(character, int(sizeof(character)));
+        return std::size_t(h);
+    }
+    std::size_t operator()(const IndicatorKey& key) const noexcept {
+        return mix(key.backend, key.scale, key.text);
+    }
+    std::size_t operator()(const IndicatorLookup& key) const noexcept {
+        return mix(key.backend, key.scale, key.text);
+    }
+};
+struct IndicatorEqual {
+    using is_transparent = void;
+    bool operator()(const IndicatorKey& left, const IndicatorKey& right) const noexcept {
+        return left.backend == right.backend && left.scale == right.scale &&
+               left.text == right.text;
+    }
+    bool operator()(const IndicatorKey& left, const IndicatorLookup& right) const noexcept {
+        return left.backend == right.backend && left.scale == right.scale &&
+               std::u16string_view(left.text) == right.text;
+    }
+    bool operator()(const IndicatorLookup& left, const IndicatorKey& right) const noexcept {
+        return (*this)(right, left);
+    }
+};
 }
 
 void draw_indicator(ui::RenderQueue& queue, i32& cursor, std::string_view utf8, std::uint32_t color,
@@ -58,26 +108,20 @@ void draw_indicator(ui::RenderQueue& queue, i32& cursor, std::string_view utf8, 
     // re-preparing glyphs and walking the fallback chain per row per frame.
     Point size{};
     {
-        static thread_local std::unordered_map<std::string, Point> measure_cache;
-        std::string key;
-        key.resize(sizeof(queue.fonts) + sizeof(std::uint32_t) + text.size() * sizeof(char16_t));
-        auto* out = reinterpret_cast<char*>(key.data());
+        static thread_local std::unordered_map<IndicatorKey, Point, IndicatorHash, IndicatorEqual>
+            measure_cache;
         const auto backend_key = reinterpret_cast<std::uintptr_t>(queue.fonts);
         const auto scale_key = queue.fonts ? std::bit_cast<std::uint32_t>(queue.fonts->scale) : 0u;
-        std::memcpy(out, &backend_key, sizeof(backend_key));
-        out += sizeof(backend_key);
-        std::memcpy(out, &scale_key, sizeof(scale_key));
-        out += sizeof(scale_key);
-        if (!text.empty())
-            std::memcpy(out, text.data(), text.size() * sizeof(char16_t));
-        const auto found = measure_cache.find(key);
+        const IndicatorLookup lookup{backend_key, scale_key, text};
+        const auto found = measure_cache.find(lookup);
         if (found != measure_cache.end()) {
             size = found->second;
         } else {
             size = ui::measure_text(queue, text, 10);
             if (measure_cache.size() >= 512)
                 measure_cache.clear();
-            measure_cache.emplace(std::move(key), size);
+            measure_cache.emplace(
+                IndicatorKey{backend_key, scale_key, std::u16string(text)}, size);
         }
     }
     Point texture_size{};
