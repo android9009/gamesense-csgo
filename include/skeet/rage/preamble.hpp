@@ -62,6 +62,9 @@ struct PreambleState {
         float last_chance = -1.0f;
         std::uint32_t wait_ticks = 0;
         std::int32_t last_tick = -1000000;
+        // fix94: edge-multipoint hold counter (independent of peak waiting).
+        std::uint32_t risk_wait = 0;
+        std::int32_t risk_tick = -1000000;
     };
     std::array<HitchanceTrack, 64> hitchance_tracks{};
 };

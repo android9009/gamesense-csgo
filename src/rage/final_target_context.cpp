@@ -216,6 +216,76 @@ bool evaluate_final_target(client::CommandFrame& frame, PreambleState& state,
     const bool precise_damage = bindings.precise_damage();
     const bool full_seed_hitchance = bindings.full_seed_hitchance();
     const bool precise_samples = precise_damage || full_seed_hitchance;
+    {
+        // fix94: edge multipoint protection. A multipoint point pulled far
+        // toward the hitbox support extreme (shoulder/neck edges) misses on
+        // resolver pose error unless it is a verified safe point (descriptor
+        // flag 1) or all resolver variants agree on that bone ("fully
+        // resolved" for this point). Prefer a safer alternate point keeping
+        // the damage floor; otherwise hold fire up to 8 ticks waiting for a
+        // safe point / resolved pose instead of shooting the edge blindly.
+        // Independent of delay shot.
+        const auto edge_risky = [](const TargetPoint& point) noexcept {
+            return (point.flags & 2U) != 0 && point.descriptor_weight > 0.55f &&
+                   (point.flags & 1U) == 0;
+        };
+        const auto pose_resolved = [&evaluation](std::int32_t hitbox) noexcept {
+            if (hitbox < 0 || hitbox >= 19)
+                return false;
+            const auto& record = evaluation.record;
+            const auto& a = record.alternatives[0].matrices[hitbox];
+            const auto& b = record.alternatives[1].matrices[hitbox];
+            const auto& c = record.alternatives[2].matrices[hitbox];
+            const auto spread = [](const Matrix3x4& x, const Matrix3x4& y) noexcept {
+                const float dx = x.rows[0][3] - y.rows[0][3];
+                const float dy = x.rows[1][3] - y.rows[1][3];
+                const float dz = x.rows[2][3] - y.rows[2][3];
+                return (dx * dx + dy * dy) + dz * dz;
+            };
+            return spread(a, b) <= 1.0f && spread(a, c) <= 1.0f && spread(b, c) <= 1.0f;
+        };
+        auto& track = state.hitchance_tracks[std::uint32_t(candidate.entity_index) & 63U];
+        const auto tick = frame.tick_base_c8;
+        if (tick - track.risk_tick > 32)
+            track.risk_wait = 0;
+        if (edge_risky(candidate.primary) && !pose_resolved(candidate.primary.hitbox)) {
+            const auto minimum_damage =
+                std::bit_cast<std::int32_t>(evaluation.settings.words[5]);
+            const TargetPoint* safer = nullptr;
+            for (const auto* alternate : {&candidate.alternate_first, &candidate.alternate_second}) {
+                if (alternate->damage <= 0 || alternate->hitbox < 0)
+                    continue;
+                if (alternate->damage < minimum_damage)
+                    continue;
+                if (alternate->damage * 4 < candidate.primary.damage * 3)
+                    continue;
+                if (edge_risky(*alternate) && !pose_resolved(alternate->hitbox))
+                    continue;
+                if (!safer || alternate->damage > safer->damage)
+                    safer = alternate;
+            }
+            if (safer) {
+                // Candidate storage is mutable (batch-owned); const& mirrors
+                // the native API shape.
+                const_cast<TargetCandidate&>(candidate).primary = *safer;
+                track.risk_wait = 0;
+            } else {
+                if (track.risk_tick != tick) {
+                    track.risk_tick = tick;
+                    if (track.risk_wait < 8U)
+                        ++track.risk_wait;
+                }
+                if (track.risk_wait < 8U) {
+                    chance = 0.0f;
+                    return false;
+                }
+                // Waited 8 ticks on a risky edge with no safer point:
+                // fall through and take the shot anyway.
+            }
+        } else {
+            track.risk_wait = 0;
+        }
+    }
     if (!precise_samples && (frame.flags & 0x4000U)) {
         chance = 1.0f;
         return true;
