@@ -169,7 +169,7 @@ std::optional<Rectangle> WorldEntityEngine::bomb_box(ui::RenderQueue& queue, con
     draw_box(queue, box, frame.world_config.bomb_box_color.value);
     return box;
 }
-void WorldEntityEngine::dropped_bomb(ui::RenderQueue& queue, EspFrameOwner& owner, std::int32_t& cursor,
+void WorldEntityEngine::dropped_bomb(ui::RenderQueue& queue, EspFrameOwner& owner, std::int32_t&,
                                      const EspFrameContext& frame, void* entity) {
     const auto& config = frame.world_config;
     {
@@ -179,11 +179,11 @@ void WorldEntityEngine::dropped_bomb(ui::RenderQueue& queue, EspFrameOwner& owne
                                    config.bomb.enabled.value ? 1 : 0, config.bomb_box.value ? 1 : 0,
                                    config.bomb_text.value ? 1 : 0, config.bomb_distance.value ? 1 : 0, entity);
     }
-    const bool bomb_feature = frame.feature_indicators &&
-                              (std::uint32_t(frame.feature_indicators->value) & 16384u);
+    // fix104: no left-stack feature indicator for a dropped C4 (reference
+    // skeet draws one only for the planted bomb) - until the bomb is
+    // planted, nothing may appear in the indicator stack.
     if (!config.bomb.enabled.value ||
-        !(config.bomb_box.value || config.bomb_text.value || config.bomb_distance.value ||
-          bomb_feature))
+        !(config.bomb_box.value || config.bomb_text.value || config.bomb_distance.value))
         return;
     if (bindings_.game_rules && *bindings_.game_rules &&
         !field<std::uint8_t>(*bindings_.game_rules, bindings_.offsets.rules_allow_bomb))
@@ -210,14 +210,6 @@ void WorldEntityEngine::dropped_bomb(ui::RenderQueue& queue, EspFrameOwner& owne
                                : detail::add(screen.y, config.bomb_text.value ? 14 : 0)},
                          squared(bindings_.view_origin, origin), config.bomb_distance_color.value);
         }
-    }
-    if (bomb_feature) {
-        if (frame.draw.scripts)
-            draw_indicator(*frame.draw.scripts, queue, cursor, "C4", config.bomb_text_color.value,
-                           frame.indicator_layout, bindings_.bomb_label_texture, -1.0f);
-        else
-            draw_indicator(queue, cursor, "C4", config.bomb_text_color.value, frame.indicator_layout,
-                           bindings_.bomb_label_texture, -1.0f);
     }
 }
 void WorldEntityEngine::defuse_kit(ui::RenderQueue& queue, const EspFrameOwner& owner,

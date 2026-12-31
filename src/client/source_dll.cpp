@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix103 (Remove post-processing back into the Removals multiselect instead of a standalone checkbox; Bomb feature indicator now draws the native bomb icon texture like the planted-bomb indicator)");
+    skeet::engine::debug_log_line("build: inventory-fix104 (dropped C4 no longer draws the Bomb feature indicator - the left-stack bomb indicator with icon shows only while the bomb is planted, like reference skeet)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;
