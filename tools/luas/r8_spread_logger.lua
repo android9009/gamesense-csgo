@@ -12,8 +12,9 @@
 --      script only reads weapon/player props, it changes nothing.
 --   3. Equip the R8 and, for each case below, watch the game console
 --      (lines prefixed [r8log]):
---        a. stand still, hold LMB until the hammer is fully cocked
---           (cocked=true in the log), then release to fire
+--        a. stand still, press and HOLD LMB: the hammer cocks and the
+--           shot fires by itself while held (SHOT line with atk=1);
+--           keep holding LMB, rifle-length shots fire one by one
 --        b. stand still, tap LMB quickly and release during the cock
 --           (revolver just drops the hammer back, no shot - the log
 --           line shows the cocked on/off transition without SHOT)
