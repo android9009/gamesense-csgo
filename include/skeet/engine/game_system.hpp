@@ -85,7 +85,14 @@ struct GameSystemCameraState {
     std::array<float, 3>& angles; //43479CD8
     float& field_of_view; //43468E80
     float& aspect_field_of_view; //4346D548
-    esp::Projection& projection; //matrix434798E0, halves43479920/434798DC
+    esp::Projection& projection; //C++ copy ESP draws from
+    // fix112: the native projection cells themselves. capture_projection
+    // publishes every captured matrix/half-sizes here too; hud_entry reads
+    // the cells for bullet tracers, so they must stay live (they were
+    // written once at startup and stayed zero, killing every tracerline).
+    std::array<float, 16>& projection_matrix; //434798E0
+    float& projection_horizontal; //43479920
+    float& projection_vertical; //434798DC
 };
 
 class GameSystemRuntime {

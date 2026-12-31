@@ -131,7 +131,9 @@ engine::GameSystemCameraState VisualRuntimeOwner::camera_state() noexcept {
     auto& data = storage_.data();
     return {data.native_cell<std::array<float, 3>>(0x43479CCC),
             data.native_cell<std::array<float, 3>>(0x43479CD8), data.native_cell<float>(0x43468E80),
-            data.native_cell<float>(0x4346D548), projection_};
+            data.native_cell<float>(0x4346D548), projection_,
+            data.native_cell<std::array<float, 16>>(0x434798E0),
+            data.native_cell<float>(0x43479920), data.native_cell<float>(0x434798DC)};
 }
 void VisualRuntimeOwner::refresh() {
     auto& backend = renderer();

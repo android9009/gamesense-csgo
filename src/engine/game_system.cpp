@@ -282,12 +282,19 @@ void GameSystemRuntime::capture_projection() {
     std::array<float, 16> snapshot;
     std::memcpy(snapshot.data(), matrix, sizeof snapshot);
     std::memcpy(view_state.projection.matrix.data(), snapshot.data(), sizeof snapshot);
+    // fix112: publish the same capture into the native projection cells.
+    // The effects hud_entry projects bullet tracers from the cells; while
+    // only the C++ copy was written the cells stayed zero after startup,
+    // w == 0 rejected every tracer endpoint and no tracer ever drew.
+    std::memcpy(view_state.projection_matrix.data(), snapshot.data(), sizeof snapshot);
     const auto half = [](std::int32_t dimension) {
         const auto value = _mm_cvtepi32_ps(_mm_cvtsi32_si128(dimension));
         return _mm_cvtss_f32(_mm_mul_ss(value, _mm_set_ss(0.5f)));
     };
     view_state.projection.horizontal_scale = half(width);
     view_state.projection.vertical_scale = half(height);
+    view_state.projection_horizontal = view_state.projection.horizontal_scale;
+    view_state.projection_vertical = view_state.projection.vertical_scale;
 }
 void GameSystemRuntime::before_stage(std::int32_t stage) {
     events::anti_dll_check_disconnect(bindings.engine);

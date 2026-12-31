@@ -206,8 +206,10 @@ void EFFECT_FAST hud_entry(void* object, ui::RenderQueue* queue, void*, std::int
     auto& world = owner->bindings.command.world;
     world.update();
     if (queue && world.settings.bullet_tracers.value) {
-        // Snapshot the live projection cells (same recipe as the visual
-        // runtime) and paint queued eye->impact segments, like the Lua paint.
+        // Snapshot the projection cells (fix112: capture_projection now
+        // publishes every frame's matrix into them, so they are live - they
+        // used to stay zero and silently killed every tracer segment) and
+        // paint queued eye->impact segments, like the Lua paint.
         const esp::Projection projection{
             owner->bindings.data.native_cell<std::array<float, 16>>(0x434798E0),
             owner->bindings.data.native_cell<float>(0x43479920),
