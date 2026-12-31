@@ -58,6 +58,12 @@ void damage_stop(const client::CommandFrame& frame, const TargetCandidate* leadi
     trace_ballistic_bullet(b.ballistics, b.source, origin, leading->primary.position,
                            native_filter.binding(), query);
     auto damage = _mm_cvtt_ss2si(_mm_set_ss(query.damage));
+    // fix134: a trace that clipped a different first capsule than the
+    // selected point aimed at must not be scored with that point's group.
+    const auto trace_hitgroup = query.trace.hitgroup;
+    if (trace_hitgroup >= 1 && trace_hitgroup <= 7 &&
+        trace_hitgroup != leading->primary.hitgroup)
+        damage = 0;
     if (damage) {
         auto* target = engine::invoke<void*>(b.targeting.entity_list, 3, leading->entity_index);
         if (target) {

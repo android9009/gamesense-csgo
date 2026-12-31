@@ -225,6 +225,11 @@ bool probe_body_aim(client::CommandFrame& frame, AcquisitionTargetSettings& sett
         if (!_mm_cvttss_si32(_mm_set_ss(query.damage)))
             continue;
         const auto hitgroup = field<std::int32_t>(hitbox, 4);
+        // fix134: only count the probe point when the engine trace's actual
+        // first hitgroup is the probed hitbox's group.
+        const auto trace_hitgroup = query.trace.hitgroup;
+        if (trace_hitgroup >= 1 && trace_hitgroup <= 7 && trace_hitgroup != hitgroup)
+            continue;
         const auto info = context.ballistics.entity_info(target_entity);
         const auto damage = final_bullet_damage(query.damage, query.armor_ratio,
                                                 std::bit_cast<std::int32_t>(query.reserved),

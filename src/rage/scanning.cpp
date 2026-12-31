@@ -277,9 +277,19 @@ void scan_candidate(ScanContext& context, ScanRequest& request) {
                     trace_ballistic_bullet(context.ballistics, context.source, context.origin,
                                            projected.position, filter, bullet);
                 }
-                if (scan_detail::precise_damage(context)
-                        ? std::isfinite(bullet.damage) && bullet.damage > 0
-                        : _mm_cvttss_si32(_mm_set_ss(bullet.damage)) > 0) {
+                // fix134: do not trust the intended hitgroup when the engine
+                // trace clipped a different first capsule. This catches the
+                // endpoint shortcut in trace_ballistic_bullet (a nearer leg
+                // surface within 0.1u of the requested stomach surface) and
+                // any remaining geometry/engine pose mismatch at scan time.
+                const auto trace_hitgroup = bullet.trace.hitgroup;
+                const bool trace_matches =
+                    scan_detail::precise_damage(context) || trace_hitgroup < 1 ||
+                    trace_hitgroup > 7 || trace_hitgroup == projected.hitgroup;
+                if (trace_matches &&
+                    (scan_detail::precise_damage(context)
+                         ? std::isfinite(bullet.damage) && bullet.damage > 0
+                         : _mm_cvttss_si32(_mm_set_ss(bullet.damage)) > 0)) {
                     const auto info = context.ballistics.entity_info(target);
                     point.position = descriptor.position;
                     point.damage = scan_detail::precise_damage(context)

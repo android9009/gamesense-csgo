@@ -239,6 +239,15 @@ bool complete_seed_hit(BallisticEngine& engine, const FinalHitchanceSample& inpu
                 filter.minimum_damage = 1;
                 trace_ballistic_bullet(engine, input.source, input.origin, hit.position, filter, query);
             }
+            // fix134: a pellet whose engine trace clipped a different first
+            // capsule than the geometric seed ray (leg in front of the
+            // aimed stomach) contributes no aimed damage. Without this the
+            // endpoint shortcut could count the stomach multiplier for a
+            // leg-first trace and inflate hitchance/min-damage gates.
+            const auto trace_hitgroup = query.trace.hitgroup;
+            if (trace_hitgroup >= 1 && trace_hitgroup <= 7 &&
+                trace_hitgroup != hit.hitgroup)
+                continue;
             // fix111: deplete armor per pellet. Never invent damage from an
             // averaged ray - pellets stay separate traces.
             if (input.damage_model) {
@@ -396,7 +405,13 @@ void evaluate_final_hitchance_sample(BallisticEngine& engine, const FinalHitchan
                                         : trace_ballistic_bullet(engine, input.source, input.origin,
                                                                  point, filter, query);
                 const auto scaled = _mm_cvttss_si32(_mm_set_ss(input.base_damage * query.damage));
-                if (damage <= 0 || scaled < input.minimum_damage)
+                // fix134: same actual-hitgroup guard as the complete-seed
+                // path - a leg-first engine trace must not satisfy a
+                // stomach safe-point sample.
+                const auto trace_hitgroup = query.trace.hitgroup;
+                if (damage <= 0 || scaled < input.minimum_damage ||
+                    (trace_hitgroup >= 1 && trace_hitgroup <= 7 &&
+                     trace_hitgroup != input.hitgroup))
                     successes = 0;
             }
         }

@@ -116,6 +116,11 @@ bool accepts_point(const action_detail::Point& point, const client::CommandFrame
     if (!trace_ballistic_bullet(bindings.scan.ballistics, source, frame.origin_dc, point.position,
                                 filter, query))
         return false;
+    // fix134: reject engine traces that clipped a different first capsule
+    // than the requested group (leg in front of an aimed stomach point).
+    const auto trace_hitgroup = query.trace.hitgroup;
+    if (trace_hitgroup >= 1 && trace_hitgroup <= 7 && trace_hitgroup != requested_group)
+        return false;
     const auto info = bindings.scan.ballistics.entity_info(
         BallisticEntity(reinterpret_cast<std::uintptr_t>(target)));
     const auto damage = final_bullet_damage(

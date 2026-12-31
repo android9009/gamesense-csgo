@@ -67,7 +67,15 @@ void refine(const ScanContext& context, const ScanPolicy& policy, std::int32_t h
                 const auto filter = native_filter.binding();
                 trace_ballistic_bullet(context.ballistics, context.source, context.origin,
                                        hit.position, filter, bullet);
-                if (_mm_cvttss_si32(_mm_set_ss(bullet.damage)) != 0) {
+                // fix134: the endpoint shortcut in trace_ballistic_bullet can
+                // stop at the requested surface while the engine trace has
+                // already clipped a nearer capsule (e.g. a thigh in front of
+                // the stomach). A valid actual hitgroup that disagrees with
+                // the geometric projection must not be kept or relabelled.
+                const auto trace_hitgroup = bullet.trace.hitgroup;
+                const bool trace_matches = trace_hitgroup < 1 || trace_hitgroup > 7 ||
+                                           trace_hitgroup == hit.hitgroup;
+                if (trace_matches && _mm_cvttss_si32(_mm_set_ss(bullet.damage)) != 0) {
                     const auto info = context.ballistics.entity_info(target);
                     const auto trial = final_bullet_damage(
                         bullet.damage, bullet.armor_ratio,
@@ -91,11 +99,37 @@ void refine(const ScanContext& context, const ScanPolicy& policy, std::int32_t h
         }
     }
     if (interpolate) {
+        // fix134: the refined position is a new aim point, so it must be
+        // re-projected before it is published. The scan projection and the
+        // binary-search probes validated the original descriptor and other
+        // fractions on the reference->original segment; neither guarantees
+        // that this fraction still enters the labelled hitbox first. A
+        // stomach multipoint interpolated across a thigh boundary was
+        // therefore fired and logged as stomach while the server hit the
+        // leg. Keep the already validated original point on a mismatch.
+        RageVector candidate{};
         for (std::size_t axis = 0; axis != 3; ++axis)
-            point.position[axis] = (original[axis] - reference[axis]) * fraction + reference[axis];
-        point.descriptor_weight *= fraction;
-        point.damage = _mm_cvttss_si32(_mm_set_ss(
-            (float(damage) - float(reference_damage)) * fraction + float(reference_damage)));
+            candidate[axis] = (original[axis] - reference[axis]) * fraction + reference[axis];
+        const auto validation_bullet = prepare_target_bullet(
+            context.weapon, context.weapon_item_offset, context.allow_penetration);
+        const auto projection = project(context, geometry, candidate, validation_bullet.range);
+        bool valid = projection.found && projection.hitgroup == point.hitgroup;
+        if (valid && (point.flags & 1U)) {
+            RageVector direction{};
+            for (std::size_t axis = 0; axis != 3; ++axis)
+                direction[axis] = validation_bullet.range * projection.direction[axis];
+            valid = rage_point_safe(
+                {context.origin, direction}, point.hitgroup,
+                rage_detail::hitgroup_multipliers[std::uint32_t(point.hitgroup) & 15U],
+                geometry.views(), context.box_clipper);
+        }
+        if (valid) {
+            point.position = candidate;
+            point.hitbox = projection.hitbox;
+            point.descriptor_weight *= fraction;
+            point.damage = _mm_cvttss_si32(_mm_set_ss(
+                (float(damage) - float(reference_damage)) * fraction + float(reference_damage)));
+        }
     }
     const auto minimum =
         minimum_multiplier(policy, health, point.damage, point.hitgroup, context.weapon_id);

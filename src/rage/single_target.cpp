@@ -454,9 +454,15 @@ void refine_prediction_record(const client::CommandFrame& frame, void* target,
     const auto target_entity = BallisticEntity(reinterpret_cast<std::uintptr_t>(target));
     const auto damage = [&] {
         const auto info = trace.ballistics.entity_info(target_entity);
+        // fix134: the bbox-center probe must use the trace's actual
+        // hitgroup when available instead of always assuming stomach (3);
+        // a leg-first center trace otherwise understates the damage the
+        // refined minimum-damage gate should require.
+        const auto trace_hitgroup = query.trace.hitgroup;
+        const auto hitgroup = trace_hitgroup >= 1 && trace_hitgroup <= 7 ? trace_hitgroup : 3;
         return final_bullet_damage(query.damage, query.armor_ratio,
-                                   std::bit_cast<std::int32_t>(query.reserved), query.weapon_id, 3,
-                                   info.armor, info.helmet);
+                                   std::bit_cast<std::int32_t>(query.reserved), query.weapon_id,
+                                   hitgroup, info.armor, info.helmet);
     };
     const auto health = engine::invoke<std::int32_t>(target, 122);
     const auto present_damage = damage();

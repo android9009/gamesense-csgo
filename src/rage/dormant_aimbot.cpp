@@ -4,6 +4,7 @@
 #include "skeet/lagcomp/update_timing.hpp"
 #include "skeet/rage/targeting_commit.hpp"
 #include "skeet/rage_damage.hpp"
+#include "scanning_detail.hpp"
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -18,27 +19,6 @@ template <class T> T field(const void* object, std::ptrdiff_t offset) noexcept {
 bool is_sniper(std::int32_t weapon_id) noexcept {
     // WEAPON_AWP, G3SG1, SCAR20, SSG08 item identifiers.
     return weapon_id == 9 || weapon_id == 38 || weapon_id == 39 || weapon_id == 40;
-}
-std::int32_t dormant_hitgroup(std::uint32_t hitbox) noexcept {
-    switch (hitbox) {
-    case 0:
-    case 1:
-        return 1; // head / neck
-    case 4:
-    case 5:
-    case 6:
-        return 2; // chest family
-    case 7:
-        return 6; // left leg
-    case 8:
-        return 7; // right leg
-    case 9:
-        return 4; // left arm
-    case 10:
-        return 5; // right arm
-    default:
-        return 3; // stomach / pelvis family
-    }
 }
 float dormant_point_scale(std::uint32_t hitbox) noexcept {
     switch (hitbox) {
@@ -222,6 +202,25 @@ void process_dormant_aimbot(const DormantAimbotBindings& b) noexcept {
     const auto filter = native_filter.binding();
     BallisticClipSet clip{};
 
+    // fix134: dormant candidates are judged against the frozen snapshot's
+    // actual capsules, not a hardcoded hitbox->hitgroup table. The old
+    // table labelled the neck as head and feet/forearms/hands as stomach,
+    // and a stomach-center ray could enter a nearer thigh capsule first
+    // while still being scored with the stomach multiplier. Build the
+    // shifted snapshot geometry once and require the nearest capsule on
+    // each candidate ray to be the intended hitbox's group.
+    auto shifted_matrices = snapshot.matrices;
+    for (auto& matrix : shifted_matrices) {
+        matrix.rows[0][3] += shift_x;
+        matrix.rows[1][3] += shift_y;
+        matrix.rows[2][3] += shift_z;
+    }
+    const auto model = scan_detail::model(chosen.player, scanner.model_offsets);
+    const auto geometry = prepare_rage_scan_hitboxes(model.hitboxes, shifted_matrices,
+                                                     scanner.trigonometry);
+    if (geometry.empty())
+        return;
+
     // fix106: best-damage point wins (like rxd picking its max-damage
     // hitbox) instead of the first point that merely clears the minimum.
     bool locked = false;
@@ -244,17 +243,37 @@ void process_dormant_aimbot(const DormantAimbotBindings& b) noexcept {
         right_x /= length;
         right_y /= length;
         const float scale = dormant_point_scale(hitbox);
+        if (hitbox >= geometry.size())
+            continue;
+        const auto intended_hitgroup = geometry[hitbox].hitgroup;
         for (const float offset : {0.0f, scale, -scale}) {
             const BallisticVector candidate{center[0] + right_x * offset,
                                             center[1] + right_y * offset, center[2]};
+            const RageVector delta{candidate[0] - eye[0], candidate[1] - eye[1],
+                                   candidate[2] - eye[2]};
+            const float ray_length = std::sqrt((delta[0] * delta[0] + delta[1] * delta[1]) +
+                                               delta[2] * delta[2]);
+            if (!(ray_length > 0.0f) || !std::isfinite(ray_length))
+                continue;
+            const float inverse = 1.0f / ray_length;
+            const RageVector direction{delta[0] * inverse, delta[1] * inverse,
+                                       delta[2] * inverse};
+            const auto nearest = intersect_damage_ray(eye, direction, base_query.range,
+                                                      geometry, scanner.box_clipper);
+            if (!nearest.found || nearest.hitgroup != intended_hitgroup)
+                continue;
             auto query = base_query;
             trace_ballistic_bullet(scanner.ballistics, scanner.source, eye, candidate, filter,
                                    query, &clip);
             if (!std::isfinite(query.damage) || !(query.damage > 0.0f))
                 continue;
+            const auto trace_hitgroup = query.trace.hitgroup;
+            if (trace_hitgroup >= 1 && trace_hitgroup <= 7 &&
+                trace_hitgroup != intended_hitgroup)
+                continue;
             const auto damage = final_bullet_damage(
                 query.damage, query.armor_ratio, std::bit_cast<std::int32_t>(query.reserved),
-                weapon_id, dormant_hitgroup(hitbox), info.armor, info.helmet);
+                weapon_id, intended_hitgroup, info.armor, info.helmet);
             if (damage >= minimum_damage && damage > best_damage) {
                 best_damage = damage;
                 locked = true;

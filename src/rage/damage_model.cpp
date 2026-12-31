@@ -181,6 +181,15 @@ DamageRayResult trace_damage_ray(BallisticEngine& engine, BallisticEntity source
     if (!result.hit.found)
         return result;
     trace_ballistic_bullet(engine, source, origin, result.hit.position, filter, bullet);
+    // fix134: if the engine trace clipped a different first capsule than
+    // the geometric projection, the geometric hit cannot be sold with the
+    // intended hitgroup's damage.
+    const auto trace_hitgroup = bullet.trace.hitgroup;
+    if (trace_hitgroup >= 1 && trace_hitgroup <= 7 &&
+        trace_hitgroup != result.hit.hitgroup) {
+        result.flags = bullet.flags;
+        return result;
+    }
     result.health_damage = bullet_health_damage(bullet.damage, result.hit.hitgroup, model);
     result.flags = bullet.flags;
     return result;
