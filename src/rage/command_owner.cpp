@@ -238,7 +238,8 @@ void process_rage_command(CommandOwner& owner, client::CommandFrame& original, v
                                     owner.phase2.offsets,
                                     owner.phase2.game_rules,
                                     owner.phase2.interval,
-                                    branch_prediction.local_maximum_speed,
+                                    owner.preamble.scheduler_flags,
+                                    owner.preamble.input,
                                     std::bit_cast<std::int32_t>(frame.command_number_ac)});
         }
     }

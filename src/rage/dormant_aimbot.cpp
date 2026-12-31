@@ -52,23 +52,30 @@ float dormant_point_scale(std::uint32_t hitbox) noexcept {
         return 4.0f;
     }
 }
-void auto_stop(client::Command& command, float maximum_speed, bool ducking) noexcept {
-    // Lua dormant aimbot clamp: wishmove magnitude is limited to a third
-    // of the weapon maximum speed (ducking widens the wishmove limit by
-    // the inverse duck factor so the resulting speed matches).
-    float limit = maximum_speed * 0.33f;
-    if (!(limit > 0.0f))
-        limit = 260.0f * 0.33f;
-    if (ducking)
-        limit *= 2.94117647f;
-    const float forward = command.movement.forward_move;
-    const float side = command.movement.side_move;
-    const float magnitude = std::sqrt(forward * forward + side * side);
-    if (magnitude > limit && magnitude > 0.0f) {
-        const float scale = limit / magnitude;
-        command.movement.forward_move = forward * scale;
-        command.movement.side_move = side * scale;
+// Native quick-stop request, mirroring publish_stop() in
+// post_firing_movement.cpp: setting scheduler bit 8 lets the movement
+// pipeline counter-strafe to a full stop (minimal spread), exactly like
+// a normal rage shot. The normal-path context gate (bit 0x80, a normal
+// target was acquired) is intentionally not replicated - a dormant
+// enemy never sets it.
+bool publish_dormant_stop(const DormantAimbotBindings& b, float time) noexcept {
+    const auto& settings = b.settings;
+    if (!settings.quick_stop.value ||
+        !hotkey_active(settings.quick_stop_key.value.binding, b.input) ||
+        b.frame.state_104 != 2)
+        return false;
+    auto policy = std::uint32_t(settings.quick_stop_options.value);
+    if (b.frame.field_1d4 == 1)
+        policy |= std::uint32_t(settings.double_tap_quick_stop.value);
+    if ((policy & 8U) && !(b.frame.flags & 0x400U)) {
+        if (b.weapon && engine::invoke<float>(b.weapon, 433, 0) > 1.0f)
+            return false;
+        if (field<float>(b.local_player, b.fire_offsets.fire_state.player_next_attack) - time >
+            0.4f)
+            return false;
     }
+    b.scheduler_flags |= 8U;
+    return true;
 }
 } // namespace
 
@@ -179,8 +186,7 @@ void process_dormant_aimbot(const DormantAimbotBindings& b) noexcept {
     if (!locked)
         return;
 
-    const bool ducking = (b.command.movement.buttons & 4u) != 0;
-    auto_stop(b.command, field<float>(b.local_player, b.local_maximum_speed), ducking);
+    publish_dormant_stop(b, time);
     if (is_sniper(weapon_id) && !(b.frame.flags & 0x4000U))
         b.command.movement.buttons |= 0x800u; // scope now; the gate below decides firing
 

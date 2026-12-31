@@ -20,7 +20,8 @@ struct DormantAimbotBindings {
     const CommandPhase2Offsets& fire_offsets;
     void* const* game_rules;
     float interval;
-    std::ptrdiff_t local_maximum_speed;
+    std::uint32_t& scheduler_flags; // native quick-stop request word
+    InputBitmap input;
     std::int32_t rotation_key; // advancing command counter
 };
 
