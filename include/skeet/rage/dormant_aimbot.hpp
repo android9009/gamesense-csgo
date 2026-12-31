@@ -10,7 +10,8 @@ namespace skeet::rage {
 // dormant enemy per command, round-robin) and fire when a point clears
 // the dormant minimum damage and the current inaccuracy gate.
 struct DormantAimbotBindings {
-    const GlobalSettings& settings;
+    const GlobalSettings& global;   // quick-stop settings for the stop request
+    const AimbotSettings& settings; // per-weapon dormant settings
     const ScanContext& scanner;
     const client::CommandFrame& frame;
     void* local_player;

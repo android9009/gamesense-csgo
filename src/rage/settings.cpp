@@ -51,6 +51,10 @@ void initialize_aimbot_settings(ConfigRegistries& r, AimbotSettings& c) noexcept
     initialize_boolean_config(d, c.delay_shot, 0xA09C0D52);
     initialize_hotkey_config(r, c.delay_shot_key, 0x6C3E4F1A, 0x1B, HotkeyMode::hold);
     initialize_boolean_config(d, c.force_body_aim_on_peek, 0x9BBD48EA);
+    initialize_boolean_config(d, c.dormant_aimbot, 0xD04A7B01);
+    initialize_hotkey_config(r, c.dormant_key, 0xD04A7B04, 0x1B, HotkeyMode::hold);
+    initialize_integer_config(d, c.dormant_hit_chance, 0xD04A7B02, 90);
+    initialize_integer_config(d, c.dormant_minimum_damage, 0xD04A7B03, 10);
 }
 void initialize_tick_shift_settings(ConfigRegistries& r, TickShiftSettings& c) noexcept {
     auto& d = r.descriptors;

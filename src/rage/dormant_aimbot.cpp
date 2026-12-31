@@ -59,7 +59,7 @@ float dormant_point_scale(std::uint32_t hitbox) noexcept {
 // target was acquired) is intentionally not replicated - a dormant
 // enemy never sets it.
 bool publish_dormant_stop(const DormantAimbotBindings& b, float time) noexcept {
-    const auto& settings = b.settings;
+    const auto& settings = b.global;
     if (!settings.quick_stop.value ||
         !hotkey_active(settings.quick_stop_key.value.binding, b.input) ||
         b.frame.state_104 != 2)

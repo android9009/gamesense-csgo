@@ -2,6 +2,7 @@
 #include "skeet/hud/window_settings.hpp"
 #include "skeet/hud/notifications.hpp"
 #include "skeet/hud/extra_indicators.hpp"
+#include "skeet/rage/dormant_aimbot.hpp"
 #include "skeet/text_metrics.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include "skeet/engine/debug_log.hpp"
