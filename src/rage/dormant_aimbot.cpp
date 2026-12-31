@@ -100,9 +100,48 @@ void process_dormant_aimbot(const DormantAimbotBindings& b) noexcept {
     }
     indicator.active = true;
     indicator.now_command = b.rotation_key;
-    if (!b.weapon || !b.local_player)
+    if (!b.local_player) {
+        indicator.any_dormant = false;
         return;
+    }
     const auto& scanner = b.scanner;
+    // fix116: publish "a dormant enemy exists" for the DA indicator BEFORE
+    // the weapon/cooldown gates below, counting every dormant alive enemy -
+    // not only owners with a frozen snapshot. Previously any_dormant came
+    // from the firing-candidate count after those gates, so an enemy who
+    // went dormant without ever entering the history (across the map), or
+    // any tick spent in a weapon cooldown, left the indicator red forever
+    // despite a dormant enemy existing. Firing candidates (frozen snapshot
+    // + currently dormant) are collected in the same pass; the gates below
+    // now only gate firing, not the indicator.
+    struct Candidate {
+        void* player;
+        const client::PlayerState* owner;
+    };
+    std::array<Candidate, 64> candidates{};
+    std::size_t count = 0;
+    bool any_dormant = false;
+    for (std::uint32_t index = 1; index <= 64; ++index) {
+        const auto* owner = scanner.players.find(index);
+        if (owner && owner->dormant_active)
+            any_dormant = true; // frozen enemy snapshot exists
+        auto* target = engine::invoke<void*>(scanner.targeting.entity_list, 3,
+                                             std::int32_t(index));
+        if (!target || engine::invoke<std::int32_t>(target, 122) <= 0)
+            continue;
+        if (!target_is_enemy(scanner.targeting, target))
+            continue;
+        const bool dormant_now =
+            engine::invoke<bool>(static_cast<std::byte*>(target) + 8, 9);
+        if (dormant_now) {
+            any_dormant = true;
+            if (owner && owner->dormant_active)
+                candidates[count++] = {target, owner};
+        }
+    }
+    indicator.any_dormant = any_dormant;
+    if (!b.weapon)
+        return;
     const auto definition = field<std::uint16_t>(b.weapon, scanner.weapon_item_offset);
     if (!lagcomp::history_weapon_is_firearm(definition))
         return;
@@ -122,28 +161,6 @@ void process_dormant_aimbot(const DormantAimbotBindings& b) noexcept {
         !(time >= field<float>(b.weapon, fire.next_primary)) ||
         !(time >= field<float>(b.weapon, fire.next_secondary)))
         return;
-
-    // Round-robin: exactly one dormant candidate is traced per command.
-    // Collecting the list is pointer checks only - no traces, no copies.
-    struct Candidate {
-        void* player;
-        const client::PlayerState* owner;
-    };
-    std::array<Candidate, 64> candidates{};
-    std::size_t count = 0;
-    for (std::uint32_t index = 1; index <= 64; ++index) {
-        const auto* owner = scanner.players.find(index);
-        if (!owner || !owner->dormant_active)
-            continue;
-        auto* target = engine::invoke<void*>(scanner.targeting.entity_list, 3,
-                                             std::int32_t(index));
-        if (!target || engine::invoke<std::int32_t>(target, 122) <= 0)
-            continue;
-        if (!engine::invoke<bool>(static_cast<std::byte*>(target) + 8, 9))
-            continue;
-        candidates[count++] = {target, owner};
-    }
-    indicator.any_dormant = count > 0;
     if (!count)
         return;
     const auto& chosen = candidates[std::uint32_t(b.rotation_key) % count];

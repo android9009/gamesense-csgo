@@ -132,11 +132,19 @@ void process_bullet_impacts(EffectsCommandOwner& owner, const client::CommandFra
                                  BallisticEntity(reinterpret_cast<std::uintptr_t>(player)),
                                  frame.origin_dc, direction, filter, query);
     if (tracers_on && std::bit_cast<std::int32_t>(query.point_count) > 0) {
-        // fix75: end at the first surface the bullet met - the enemy body on
-        // a direct hit (entity clipping already stops the trace there) -
-        // instead of the last penetration point, which drew the line through
-        // the target into the wall behind him.
-        hud::bullet_tracer_state.record(frame.origin_dc, query.points[0]);
+        // fix116: end at the LAST recorded surface, not the first. points[]
+        // holds every surface entry in trace order; intermediate entries
+        // are penetration faces the bullet passed through, the last entry
+        // is where it physically stopped: the enemy body on a hit (the
+        // trace stops at the entity) or the wall that finally stopped it.
+        // points[0] (fix75) ended penetration shots at the first wall face
+        // even when the bullet travelled through and hit the enemy behind.
+        // Direct hits are unaffected (a single recorded point).
+        const auto last_index =
+            query.point_count - 1 < query.points.size()
+                ? query.point_count - 1
+                : query.points.size() - 1;
+        hud::bullet_tracer_state.record(frame.origin_dc, query.points[last_index]);
     }
     if (!impacts_on)
         return;
