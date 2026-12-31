@@ -109,13 +109,6 @@ const LagRecord* history_interpolation_source(const RecordRing& ring, std::uint3
     const float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2];
     if ((y * y + x * x) + z * z > 4096.0f)
         return nullptr;
-    // fix86: не интерполировать через джиттер-флип: средняя поза между
-    // противоположными сторонами не совпадает ни с одной позой сервера и
-    // даёт миссы по бэктреку; берём выбранный рекорд как есть.
-    const float yaw_delta = std::fabs(
-        std::remainder(selected.header.animation_yaw - older.header.animation_yaw, 360.0f));
-    if (!(yaw_delta <= 30.0f))
-        return nullptr;
     return &older;
 }
 float interpolate_history_fields(LagRecord& destination, const LagRecord& newer,

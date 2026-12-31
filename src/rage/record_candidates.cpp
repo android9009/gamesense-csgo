@@ -217,10 +217,8 @@ float record_safety_penalty(const lagcomp::RecordRing& ring, std::uint32_t age) 
         penalty = 1.0e6f;
     const auto newest = ring.at(0).header.simulation_tick;
     penalty += float(std::uint32_t(newest) - std::uint32_t(header.simulation_tick)) * 0.6f;
-    if (header.flick != 0)
+    if (header.padding_5b != 0)
         penalty += 50.0f;
-    if (header.flags & 0x200u)
-        penalty += 30.0f; // fix89: разрыв пакета — поза рекорда могла устареть
     float displacement = -1.0f, yaw_instability = -1.0f;
     const auto consider = [&](const lagcomp::LagRecordHeader& other) {
         const float dx = other.origin[0] - header.origin[0];

@@ -56,14 +56,6 @@ struct PreambleState {
     std::uint32_t frame_first = 0; // +1514
     std::int32_t frame_count = 0; // +1518
     std::array<client::CommandFrame, 16> frames; // +151C
-    // fix77: per-entity final-vote chance trajectory for peak-chance firing
-    // (appended past the native-mirrored layout above).
-    struct HitchanceTrack {
-        float last_chance = -1.0f;
-        std::uint32_t wait_ticks = 0;
-        std::int32_t last_tick = -1000000;
-    };
-    std::array<HitchanceTrack, 64> hitchance_tracks{};
 };
 struct PreambleOffsets {
     std::ptrdiff_t weapon_reload_guard; // decoder B8969256

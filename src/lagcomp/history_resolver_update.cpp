@@ -252,15 +252,8 @@ void choose_resolver_yaw(client::PlayerState& owner, void* player, void* animati
     if (evaluate_jitter) {
         evidence.estimate = resolver_runtime::estimate_jitter_pose(
             state.reference_yaw, std::bit_cast<float>(state.capture_field_180), input.maximum_yaw);
-        if (!evidence.estimate.valid()) {
-            // fix89: repeats-бонус — серия применённых оценок одной стороны
-            // по последним тикам разрешает текущий неоднозначный estimate.
-            const auto repeat = resolver_runtime::jitter_repeat_attempt(owner.jitter, span.last);
-            if (repeat >= 0)
-                evidence.estimate.attempt = std::uint8_t(repeat);
-            else
-                evidence.decision = JitterDecision::ambiguous_pose;
-        }
+        if (!evidence.estimate.valid())
+            evidence.decision = JitterDecision::ambiguous_pose;
     }
     const bool use_prior = evaluate_jitter && evidence.estimate.valid();
     if (table[5]) {
@@ -318,21 +311,6 @@ void choose_resolver_yaw(client::PlayerState& owner, void* player, void* animati
                 const auto index =
                     engine::invoke<std::int32_t>(static_cast<std::byte*>(player) + 8, 10);
                 attempt = state.resolver_slots[mode].attempt % 3u;
-                if (mode > 0 && attempt != 0 && !evidence.applied()) {
-                    // fix89: evidence decay — попытка без промаха дольше 30с
-                    // забывается, цикл начинается с попытки 0.
-                    const auto slot_base = 0x1C + std::size_t(mode) * 0x24;
-                    const float last_miss =
-                        read<float>(&state, slot_base + std::size_t(attempt) * 8);
-                    if (last_miss > 0.0f && bindings.current_time - last_miss > 30.0f) {
-                        for (std::uint32_t slot = 0; slot < 3; ++slot) {
-                            write(&state, slot_base + slot * 8, 0.0f);
-                            write(&state, slot_base + slot * 8 + 4, std::int32_t(0));
-                        }
-                        state.resolver_slots[mode].attempt = 0;
-                        attempt = 0;
-                    }
-                }
                 if (attempt == 0) {
                     if (evidence.applied() || bindings.player_table[std::size_t(index) * 0x20 + 6] ||
                         read<std::int32_t>(&state, std::size_t(mode) * 0x24 + 0x20) > 1 ||

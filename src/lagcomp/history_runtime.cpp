@@ -9,7 +9,6 @@
 #include "skeet/animation/record_pose_scope.hpp"
 #include "skeet/menu/misc_menu.hpp"
 #include <bit>
-#include <cmath>
 #include <cstring>
 #include <xmmintrin.h>
 
@@ -196,8 +195,7 @@ void HistoryRecordingRuntime::build_record(client::PlayerState& owner, void* pla
 void HistoryRecordingRuntime::publish_record(client::PlayerState& owner, void* player,
                                              const CachedHistoryFrame& frame, bool active,
                                              bool enemy, bool forced_yaw, bool changed, std::uint32_t flags,
-                                             float fraction, bool animation_rebuilt,
-                                             HistoryJobQueue& queue) {
+                                             float fraction, bool animation_rebuilt, HistoryJobQueue& queue) {
     const auto& b = bindings_;
     auto state = owner.recording_state();
     const auto slot =
@@ -237,13 +235,8 @@ void HistoryRecordingRuntime::publish_record(client::PlayerState& owner, void* p
         const auto* previous = owner.history.count > 1 ? &owner.history.at(1) : nullptr;
         publish_record_flags(*record, previous, *b.configuration.recording_enabled, flags,
                              b.globals.shot_angles_active);
-        // fix85: records (matrices + resolver hypotheses) build for every
-        // enemy, not just the current rage target, so the resolver and
-        // backtrack history stay warm for whoever the crosshair picks next.
-        // The rage scan itself still runs only for the picked target
-        // (acquire_single_target) - this only widens record/resolver work.
-        if (!append_history_job(queue, b.globals.settings_menu.multithreading, player,
-                                fraction, *record))
+        if (!append_history_job(queue, b.globals.settings_menu.multithreading, player, fraction,
+                                *record))
             build_record(owner, player, fraction, *record, false);
     }
     publish_live_fallback(owner, fallback, b);
@@ -268,10 +261,6 @@ void HistoryRecordingRuntime::record_players(void* local, HistoryRecordingScratc
         active = *b.activation.recording_enabled || history_configuration_active(b.activation);
     const auto local_index = engine::invoke<std::int32_t>(static_cast<std::byte*>(local) + 8, 10);
     const auto maximum = b.globals.maximum_players;
-    // fix85: records and the resolver run for every enemy every tick, so a
-    // fresh crosshair pick immediately has warm lag records and a learned
-    // resolver instead of a cold header-only record. Rage scanning stays
-    // focused: acquire_single_target scans only its picked target.
     HistoryJobQueue queue;
     initialize_history_job_queue(queue);
     for (std::int32_t index = 1; index <= maximum;
@@ -289,7 +278,6 @@ void HistoryRecordingRuntime::record_players(void* local, HistoryRecordingScratc
             std::to_integer<unsigned>(information[0x13D]) ||
             engine::invoke<bool>(static_cast<std::byte*>(player) + 8, 9)) {
             clear_packets(owner);
-            owner.defensive_guard.reset();
             continue;
         }
         auto frame = prepare_cached_history_frame(owner, b.records, player, index == local_index,

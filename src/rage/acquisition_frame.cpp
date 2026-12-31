@@ -58,7 +58,7 @@ ScanContext refresh_scanner(const ScanContext& seed, PreambleState& state,
                             const client::CommandFrame& frame,
                             const TargetPreparationBindings& preparation,
                             const lagcomp::EntityPreparationContext& entity,
-                            const std::array<RageSpreadSample, 256>& samples) {
+                            const std::array<RageSpreadSample, 32>& samples) {
     return {seed.ballistics,
             preparation.targeting,
             seed.source,
@@ -70,7 +70,7 @@ ScanContext refresh_scanner(const ScanContext& seed, PreambleState& state,
             std::bit_cast<float>(frame.field_160),
             field<std::int32_t>(&frame, 0x19C),
             field<std::int32_t>(&frame, 0x1D0),
-            effective_minimum_hit_chance(preparation.weapon_settings, preparation.input),
+            preparation.weapon_settings.minimum_hit_chance.value,
             state.flags,
             state.previous_targets,
             samples,
@@ -84,7 +84,7 @@ ScanContext refresh_scanner(const ScanContext& seed, PreambleState& state,
             seed.teammate_convars,
             seed.trace_filter_vtable,
             seed.trace_entities,
-            &state.spread.complete_compensated};
+            seed.damage_context};
 }
 ScanContext refresh_projected_scanner(const ScanContext& seed, const client::CommandFrame& frame,
                                       const lagcomp::EntityPreparationContext& preparation) {
@@ -113,7 +113,7 @@ ScanContext refresh_projected_scanner(const ScanContext& seed, const client::Com
             seed.teammate_convars,
             seed.trace_filter_vtable,
             seed.trace_entities,
-            seed.complete};
+            seed.damage_context};
 }
 BodyAimProbeContext refresh_projected_body(const BodyAimProbeContext& seed,
                                            const ScanContext& scanner,
@@ -128,7 +128,7 @@ BodyAimProbeContext refresh_projected_body(const BodyAimProbeContext& seed,
 }
 AcquisitionBranchFrameBindings::AcquisitionBranchFrameBindings(
     PreambleState& state, const client::CommandFrame& frame, float clock, std::int32_t handle,
-    std::uint32_t scheduler_flags, const std::array<RageSpreadSample, 256>& samples,
+    std::uint32_t scheduler_flags, const std::array<RageSpreadSample, 32>& samples,
     const TargetPreparationBindings& preparation_seed, const BodyAimProbeContext& body_seed,
     const TargetPredictionBindings& prediction_seed, const RecordCandidateBindings& candidates_seed,
     const AcquisitionRecordBindings& records_seed, const players::State& adjustments,
@@ -159,13 +159,16 @@ AcquisitionBranchFrameBindings::AcquisitionBranchFrameBindings(
       extrapolation{
           records_seed.extrapolation.players,     extrapolation_preparation,
           records_seed.extrapolation.attachments, records_seed.extrapolation.bones,
-          records_seed.extrapolation.movement,    records_seed.extrapolation.prediction_limit},
+          records_seed.extrapolation.movement,    records_seed.extrapolation.prediction_limit,
+          records_seed.extrapolation.validate_record, records_seed.extrapolation.rebuild_pose},
       history_extrapolation{records_seed.history.extrapolation.players,
                             history_preparation,
                             records_seed.history.extrapolation.attachments,
                             records_seed.history.extrapolation.bones,
                             records_seed.history.extrapolation.movement,
-                            records_seed.history.extrapolation.prediction_limit},
+                            records_seed.history.extrapolation.prediction_limit,
+                            records_seed.history.extrapolation.validate_record,
+                            records_seed.history.extrapolation.rebuild_pose},
       history{history_extrapolation,
               records_seed.history.alternative,
               records_seed.history.rotation,
@@ -173,7 +176,9 @@ AcquisitionBranchFrameBindings::AcquisitionBranchFrameBindings(
               clock,
               records_seed.history.interpolation,
               records_seed.history.maximum_unlag_ms,
-              records_seed.history.jitter_fix},
+              records_seed.history.jitter_fix,
+              records_seed.history.animation_rebuild,
+              records_seed.history.resolver_corrections},
       preparation{targeting,
                   preparation_seed.global,
                   preparation_seed.weapon_settings,

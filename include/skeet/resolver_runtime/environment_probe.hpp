@@ -25,6 +25,10 @@ struct EnvironmentEngine {
     BallisticEngine& penetration;
     RageTrigonometry trigonometry;
     std::uint8_t* suppression_flag = nullptr; // native global434683D0 pointed byte
+    bool rework = false;
+    bool reworked() const noexcept {
+        return bool(rework);
+    }
 };
 struct EnvironmentProbe {
     bool selected;

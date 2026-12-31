@@ -24,7 +24,7 @@ struct AcquisitionBranchFrameBindings {
     AcquisitionBranchFrameBindings(PreambleState&, const client::CommandFrame&,
                                    float prediction_time, std::int32_t remembered_target_handle,
                                    std::uint32_t scheduler_flags,
-                                   const std::array<RageSpreadSample, 256>&,
+                                   const std::array<RageSpreadSample, 32>&,
                                    const TargetPreparationBindings&, const BodyAimProbeContext&,
                                    const TargetPredictionBindings&, const RecordCandidateBindings&,
                                    const AcquisitionRecordBindings&,
@@ -43,7 +43,7 @@ public:
                              const MultipleTargetBindings&, const ui::SettingsMenuValues&);
     AcquisitionFrameBindings(const AcquisitionFrameBindings&) = delete;
     AcquisitionFrameBindings& operator=(const AcquisitionFrameBindings&) = delete;
-    const std::array<RageSpreadSample, 256> samples;
+    const std::array<RageSpreadSample, 32> samples;
     AcquisitionBranchFrameBindings single_frame, multiple_frame;
     SingleTargetBindings single;
     MultipleTargetBindings multiple;

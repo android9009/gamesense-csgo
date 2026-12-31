@@ -301,6 +301,7 @@ target_sources(skeet_core PRIVATE
   src/movement/command_state.cpp
   src/movement/extrapolation.cpp
   src/movement/extrapolation_command.cpp
+  src/movement/extrapolation_model.cpp
   src/movement/prediction_local.cpp
   src/movement/prediction_origin.cpp
   src/movement/simulation_collision.cpp
@@ -535,6 +536,7 @@ target_sources(skeet_core PRIVATE
   src/rage/command_phase6.cpp
   src/rage/command_phase8.cpp
   src/rage/final_target_context.cpp
+  src/rage/damage_model.cpp
   src/rage/pending_shot_publication.cpp
   src/rage/post_firing.cpp
   src/rage/post_firing_prediction.cpp

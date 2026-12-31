@@ -41,15 +41,11 @@ JitterPoseEstimate estimate_record_pose(const lagcomp::LagRecord& record, float 
             return {};
     }
     const float range = std::max(yaw_distance(eye, attempts[1]), yaw_distance(eye, attempts[2]));
-    // Порог сужен до 1°/5%: на узком анти-эйме (5-15°) старый margin max(2, 10%)
-    // почти всегда давал invalid, и приор не работал.
-    const float confidence = std::max(1.0f, range * 0.05f);
-    // Диапазон до 120°: extended desync / lean выходят за 58°.
-    if (!(range > 0.0f && range <= 120.0f) || yaw_distance(eye, anchor) > range * 1.5f + confidence)
+    const float confidence = std::max(2.0f, range * 0.1f);
+    if (!(range > 0.0f && range <= 90.0f) || yaw_distance(eye, anchor) > range + confidence)
         return {};
     const auto estimate = closest_pose(std::remainder(anchor, 360.0f), attempts, confidence);
-    if (!estimate.valid() ||
-        yaw_distance(header.animation_yaw, anchor) - estimate.error < confidence * 0.5f)
+    if (!estimate.valid() || yaw_distance(header.animation_yaw, anchor) - estimate.error < confidence)
         return {};
     const auto& variant = record.alternatives[yaw_variant_index(estimate.attempt)];
     if (!std::isfinite(std::bit_cast<float>(variant.state[1])) ||
@@ -61,36 +57,16 @@ JitterPoseEstimate estimate_record_pose(const lagcomp::LagRecord& record, float 
 JitterPoseEstimate estimate_jitter_pose(float eye_yaw, float animation_yaw,
                                         float maximum_yaw) noexcept {
     if (!std::isfinite(eye_yaw) || !std::isfinite(animation_yaw) ||
-        !std::isfinite(maximum_yaw) || maximum_yaw <= 0 || maximum_yaw > 120.0f)
+        !std::isfinite(maximum_yaw) || maximum_yaw <= 0 || maximum_yaw > 90.0f)
         return {};
     // Use one reconstructed animation state. Compare with the same three
     // yaw attempts the resolver can publish and abstain near a tie.
-    const auto confidence_margin = std::max(1.0f, maximum_yaw * 0.05f);
+    const auto confidence_margin = std::max(2.0f, maximum_yaw * 0.1f);
     const auto anchor = std::remainder(animation_yaw, 360.0f);
     const auto eye = std::remainder(eye_yaw, 360.0f);
-    if (yaw_distance(eye, anchor) > maximum_yaw * 1.5f + confidence_margin)
+    if (yaw_distance(eye, anchor) > maximum_yaw + confidence_margin)
         return {anchor};
     return closest_pose(anchor, {eye, eye - maximum_yaw, eye + maximum_yaw}, confidence_margin);
-}
-std::int8_t jitter_repeat_attempt(const JitterTracking& tracking,
-                                  std::int32_t latest_tick) noexcept {
-    std::int32_t counts[3]{};
-    std::int32_t applied = 0;
-    for (const auto& evidence : tracking.records) {
-        if (!evidence.applied() || evidence.tick < 0)
-            continue;
-        if (latest_tick >= 0 &&
-            (evidence.tick > latest_tick || latest_tick - evidence.tick > 16))
-            continue;
-        ++counts[evidence.estimate.attempt];
-        ++applied;
-    }
-    if (applied < 5)
-        return -1;
-    for (std::int32_t attempt = 0; attempt < 3; ++attempt)
-        if (counts[attempt] >= 5 && counts[attempt] * 2 > applied)
-            return std::int8_t(attempt);
-    return -1;
 }
 const char* jitter_decision_name(JitterDecision decision) noexcept {
     switch (decision) {

@@ -7,5 +7,6 @@ struct AnimationRebuildUsage {
 };
 struct RebuildUsage {
     AnimationRebuildUsage animation{};
+    bool extrapolated_pose = false;
 };
 }

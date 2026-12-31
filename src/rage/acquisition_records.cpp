@@ -1,12 +1,9 @@
 #include "skeet/rage/acquisition.hpp"
 #include "skeet/lagcomp/record_validity.hpp"
-#include "skeet/lagcomp/receive_timing.hpp"
 #include "skeet/rage/preamble.hpp"
 #include "skeet/rage/feedback_owner.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include "skeet/movement/extrapolation.hpp"
-#include <algorithm>
-#include <bit>
 #include <cstring>
 
 namespace skeet::rage {
@@ -35,12 +32,9 @@ void prepare_and_submit_target_records(PreambleState& state, PreambleResult& pre
                                        std::uint32_t initial_flags,
                                        const AcquisitionRecordBindings& bindings) {
     auto& frame = *preamble.frame;
-    const auto& entity = bindings.extrapolation.preparation.entity;
-    if (frame.weapon_id_d8 != 31 && frame.weapon_kind_124 != 0 &&
-        cached.defensive_guard.block(lagcomp::sample_receive_tick(entity.engine, entity.receive_interval)))
-        return;
     auto* network = static_cast<std::byte*>(player) + 8;
     const auto start = state.evaluation_count;
+    auto forecast = PoseForecastStatus::no_request;
     for (std::uint32_t age = 0; age < ticks.size(); ++age) {
         const auto ordinal = state.evaluation_count;
         if (ordinal >= storage.candidates.size() || ordinal - start >= settings.record_limit())
@@ -62,6 +56,7 @@ void prepare_and_submit_target_records(PreambleState& state, PreambleResult& pre
         slot.ballistic_evaluations = 0;
         slot.extrapolated = false;
         slot.rebuild_usage = {};
+        slot.forecast_status = forecast;
         slot.extrapolation_ticks = 0;
         slot.target_handle = *engine::invoke<const std::uint32_t*>(player, 2);
         slot.settings = settings;
@@ -89,7 +84,11 @@ void prepare_and_submit_target_records(PreambleState& state, PreambleResult& pre
             const auto handle = bindings.remembered_target_handle == -1
                                     ? 0x1FFFU
                                     : std::uint32_t(bindings.remembered_target_handle) & 0xFFFFU;
-            if (!(frame.flags & 0x4000U) && candidate.entity_index != handle)
+            const bool forward_pose = bindings.history.extrapolation.rebuild_pose &&
+                cached.history.count && slot.requested_tick > cached.history.at(0).header.simulation_tick;
+            if (forward_pose)
+                forecast = PoseForecastStatus::rejected;
+            if (!forward_pose && !(frame.flags & 0x4000U) && candidate.entity_index != handle)
                 options &= ~1U;
             if (!lagcomp::select_target_history_record(
                     frame, player, slot.requested_tick, options, slot.record, output_flags,
@@ -99,6 +98,19 @@ void prepare_and_submit_target_records(PreambleState& state, PreambleResult& pre
                 slot.requested_tick = -1;
                 continue;
             }
+        }
+        if (bindings.extrapolation.validate_record) {
+            const lagcomp::HistoryTickTiming timing{
+                bindings.history.current_time, field<float>(&frame, 0x198),
+                bindings.history.interpolation, bindings.interval,
+                bindings.history.maximum_unlag_ms, std::bit_cast<std::int32_t>(frame.field_d4),
+                std::bit_cast<std::int32_t>(frame.field_18c)};
+            if (!lagcomp::record_time_valid(slot.record, timing) ||
+                !lagcomp::record_geometry_valid(slot.record) ||
+                lagcomp::record_precedes_discontinuity(
+                    bindings.players.get(candidate.entity_index)->history,
+                    slot.record.header.simulation_tick))
+                continue;
         }
         slot.extrapolated = slot.extrapolation_ticks > 0;
         auto scan = slot.settings.scan_policy();
@@ -123,10 +135,7 @@ void prepare_and_submit_target_records(PreambleState& state, PreambleResult& pre
         candidate.prefer_body = scan.prefer_body;
         candidate.prefer_safe = scan.prefer_safe;
         if (scan.additional_hypotheses) {
-            // fix88: delay shot — только сейфовые точки, урон не ниже
-            // здоровья цели (летальная точка по всем гипотезам), мультипойнт
-            // подтянут к центру хитбокса. Хитшанс-пол и пик-шанс (fix77/82)
-            // работают как обычно поверх этого.
+            // delay shot: safe points only, lethal damage, centered multipoint
             slot.settings.option(0xDC, 1);
             slot.settings.words[5] = std::uint32_t(
                 std::max<std::int32_t>(scan.minimum_damage, candidate.health));
@@ -136,17 +145,12 @@ void prepare_and_submit_target_records(PreambleState& state, PreambleResult& pre
         }
         candidate.weapon_priority_enabled = (slot.record.header.player_flags & 1U) != 0;
         candidate.target_state_flags = slot.record.header.flags;
-        const auto queued_before = storage.queued.count;
         submit_acquisition_scan(storage, state, bindings.scanner, player, ordinal,
                                 policy.evaluation_flags, bindings.settings_menu);
+        if (slot.rebuild_usage.extrapolated_pose)
+            forecast = PoseForecastStatus::submitted;
+        slot.forecast_status = forecast;
         ++state.evaluation_count;
-        // fix81: records are submitted freshest-first. When the scan ran
-        // inline (nothing queued) and already produced a lethal point, older
-        // records for this player cannot change the outcome - skip their
-        // full scans instead of re-tracing every point per record.
-        if (storage.queued.count == queued_before && candidate.health > 0 &&
-            candidate.primary.damage >= candidate.health)
-            break;
     }
 }
 } // namespace skeet::rage

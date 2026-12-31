@@ -6,15 +6,42 @@
 
 namespace skeet::rage::scan_detail {
 void refine(const ScanContext& context, const ScanPolicy& policy, std::int32_t health, void* player,
-            BallisticEntity target, const Geometry& geometry, TargetPoint& point,
-            BallisticClipSet& clip_set) {
+            BallisticEntity target, const Geometry& geometry, TargetPoint& point) {
     const auto original = point.position;
     const auto reference = point.reference_position;
     const auto damage = point.damage;
     const auto shots = rage_detail::shots_to_kill(health, damage);
-    const auto info = context.ballistics.entity_info(target);
-    const auto entity_index =
-        std::uint32_t(engine::invoke<std::int32_t>(static_cast<std::byte*>(player) + 8, 10));
+    if (precise_damage(context)) {
+        const auto bullet = prepare_target_bullet(context.weapon, context.weapon_item_offset,
+                                                   context.allow_penetration);
+        // Damage is discontinuous at cover and hitgroup boundaries. Evaluate
+        // bounded candidates instead of interpolating damage or assuming monotonicity.
+        for (unsigned step = 0; step < 8; ++step) {
+            const float fraction = float(step) / 8.0f;
+            RageVector trial;
+            for (unsigned axis = 0; axis < 3; ++axis)
+                trial[axis] = reference[axis] + (original[axis] - reference[axis]) * fraction;
+            const auto projection = project(context, geometry, trial, bullet.range);
+            if (!projection.found || projection.hitgroup != point.hitgroup)
+                continue;
+            const auto evaluated = damage_ray(context, target, geometry, projection.direction,
+                                               bullet, (point.flags & 1U) != 0);
+            const auto trial_damage = damage_lower_bound(evaluated.health_damage);
+            if (trial_damage <= 0 || trial_damage < policy.minimum_damage ||
+                rage_detail::shots_to_kill(health, trial_damage) > shots)
+                continue;
+            point.position = trial;
+            point.damage = trial_damage;
+            point.hitbox = evaluated.hit.hitbox;
+            point.hitgroup = evaluated.hit.hitgroup;
+            point.descriptor_weight *= fraction;
+            break;
+        }
+        // The final stage counts the complete seed domain with actual damage.
+        // A 32-ray geometric estimate must not veto that damage-aware decision.
+        point.chance = 1.0f;
+        return;
+    }
     float fraction = 0.5f;
     auto reference_damage = point.reference_damage;
     bool interpolate = rage_detail::shots_to_kill(health, reference_damage) == shots;
@@ -39,8 +66,9 @@ void refine(const ScanContext& context, const ScanPolicy& policy, std::int32_t h
                                                           0x600400bU, 1.0f);
                 const auto filter = native_filter.binding();
                 trace_ballistic_bullet(context.ballistics, context.source, context.origin,
-                                       hit.position, filter, bullet, &clip_set);
+                                       hit.position, filter, bullet);
                 if (_mm_cvttss_si32(_mm_set_ss(bullet.damage)) != 0) {
+                    const auto info = context.ballistics.entity_info(target);
                     const auto trial = final_bullet_damage(
                         bullet.damage, bullet.armor_ratio,
                         std::bit_cast<std::int32_t>(bullet.reserved), bullet.weapon_id,
@@ -81,9 +109,8 @@ void refine(const ScanContext& context, const ScanPolicy& policy, std::int32_t h
         (point.flags & 1U)
             ? evaluate_scan_safe_hitchance(
                   {context.origin, basis, bullet.range, point.hitgroup, minimum, geometry.views()},
-                  std::span<const RageSpreadSample>(context.samples.data(), scan_quick_seed_count),
-                  context.complete, context.box_clipper)
-            : normal_chance(context, entity_index, geometry, basis, bullet.range, point.hitgroup,
+                  context.samples, context.box_clipper)
+            : normal_chance(context, player, geometry, basis, bullet.range, point.hitgroup,
                             minimum);
     point.chance = chance.fraction;
 }

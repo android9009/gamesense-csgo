@@ -55,7 +55,7 @@ struct AcquisitionTargetTicks {
     std::uint32_t descriptor_flags = 0;
 };
 // Shared5154B..51824 /54011..5430E. A nonempty priority list receives flag4
-// and fix87 safety order (safest record first). Fallbacks retain flag0 and may set DD.
+// and descending native qsort order. Fallbacks retain flag0 and may set DD.
 // Accuracy mode is the native valid0..4 configuration index.
 AcquisitionTargetTicks acquisition_target_ticks(const client::CommandFrame&, void* target,
                                                 client::PlayerState&, AcquisitionTargetSettings&,
