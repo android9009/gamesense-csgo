@@ -451,7 +451,9 @@ void draw_extra_indicators(ui::RenderQueue& queue, void* local, std::int32_t& cu
         if (dormant.active) {
             const auto since=dormant.now_command-dormant.last_lock_command;
             const bool locked=dormant.any_dormant && since>=0 && since<=32;
-            const auto color=!dormant.any_dormant ? 0xFFFF0032u : (locked ? 0xFF8FC215u : 0xC8FFFFFFu);
+            // Colors are ABGR-packed here (low byte = red channel):
+            // red state and green state must be byte-swapped vs RGB hex.
+            const auto color=!dormant.any_dormant ? 0xFF3200FFu : (locked ? 0xFF15C28Fu : 0xC8FFFFFFu);
             esp::draw_indicator(context.scripts,queue,cursor,"DA",color,
                                 context.indicator_layout,-1,-1.f);
         }
