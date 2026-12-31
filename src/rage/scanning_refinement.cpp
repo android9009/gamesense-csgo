@@ -123,12 +123,19 @@ void refine(const ScanContext& context, const ScanPolicy& policy, std::int32_t h
                 rage_detail::hitgroup_multipliers[std::uint32_t(point.hitgroup) & 15U],
                 geometry.views(), context.box_clipper);
         }
+        const auto interpolated_damage = _mm_cvttss_si32(_mm_set_ss(
+            (float(damage) - float(reference_damage)) * fraction + float(reference_damage)));
+        // fix135: interpolation must not drop the published point below
+        // the minimum damage it was admitted with (the initial
+        // interpolate branch compares only shots-to-kill, so a reference
+        // just below the floor could pull the point under it).
+        if (valid && interpolated_damage < policy.minimum_damage)
+            valid = false;
         if (valid) {
             point.position = candidate;
             point.hitbox = projection.hitbox;
             point.descriptor_weight *= fraction;
-            point.damage = _mm_cvttss_si32(_mm_set_ss(
-                (float(damage) - float(reference_damage)) * fraction + float(reference_damage)));
+            point.damage = interpolated_damage;
         }
     }
     const auto minimum =

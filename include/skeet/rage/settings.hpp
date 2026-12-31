@@ -85,13 +85,7 @@ struct AimbotSettings {
     // above it stays the master switch (0xA09C0D52 + 0x6C3E4F1A).
     HotkeyConfig delay_shot_key; // "Delay shot key"
     BooleanConfig force_body_aim_on_peek; // +15C
-    // fix100/102: dormant aimbot, per weapon group like delay shot.
-    // Checkbox is the master switch; an assigned key additionally gates
-    // it (no key assigned = checkbox alone decides).
-    BooleanConfig dormant_aimbot;
-    HotkeyConfig dormant_key;
-    IntegerConfig dormant_hit_chance;     // percent
-    IntegerConfig dormant_minimum_damage; // dormant minimum damage
+    // fix136: dormant aimbot fields removed entirely.
 };
 // The minimum-hit-chance override replaces the weapon's base minimum (and
 // the double-tap chance in the scan template) while its key is held. The

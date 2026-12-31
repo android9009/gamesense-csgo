@@ -219,22 +219,7 @@ RageAimbotMenu::RageAimbotMenu(Tab& tab, ConfigRegistries& settings, WidgetIdent
     // same slot would silently drop one of the two links.
     tie(8, delay, delay_key);
     checkbox(0x9E2B2E76, u"Automatic scope");
-    // fix100: dormant aimbot - hitboxes from the regular weapon selection
-    // above; only the fire gates live here.
-    auto& dormant = checkbox(0xD04A7B01, u"Dormant aimbot");
-    dormant.script_name = u"Dormant aimbot";
-    auto& dormant_key = key(0xD04A7B04);
-    dormant_key.script_name = u"Dormant aimbot key";
-    auto& dormant_chance = slider(0xD04A7B02, u"Dormant hit chance", 0, 100, 0x25);
-    dormant_chance.script_name = u"Dormant hit chance";
-    // fix129: dormant minimum damage is an absolute HP threshold, not a
-    // percent - the 0x25 ('%') suffix copied from the hit-chance sliders
-    // is replaced with the packed "HP" suffix ('H' | 'P' << 16).
-    auto& dormant_damage = slider(0xD04A7B03, u"Dormant minimum damage", 0, 126, 0x00500048u);
-    dormant_damage.script_name = u"Dormant minimum damage";
-    tie(9, dormant, dormant_key);
-    tie(10, dormant, dormant_chance);
-    tie(11, dormant, dormant_damage);
+    // fix136: dormant aimbot controls removed entirely (user request).
     // Re-run the dependent rows once every control exists: a restored config
     // loads before construction finishes and must not touch a null pointer.
     selected.config_loaded();

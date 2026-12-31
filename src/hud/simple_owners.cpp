@@ -2,7 +2,6 @@
 #include "skeet/hud/window_settings.hpp"
 #include "skeet/hud/notifications.hpp"
 #include "skeet/hud/extra_indicators.hpp"
-#include "skeet/rage/dormant_aimbot.hpp"
 #include "skeet/text_metrics.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include "skeet/engine/debug_log.hpp"
@@ -443,21 +442,7 @@ void draw_extra_indicators(ui::RenderQueue& queue, void* local, std::int32_t& cu
         esp::draw_indicator(context.scripts,queue,cursor,text,indicator_gradient(low,high,fraction),
                             context.indicator_layout,-1,-1.f);
     }
-    // fix106: dormant aimbot indicator (completes the fix102 menu option -
-    // the draw/state wiring never actually landed): white idle, green
-    // while a dormant point is locked, red with no dormant enemies.
-    if ((mask&8192u) && active(0x861E7F9Au)) {
-        const auto& dormant=rage::dormant_indicator_state();
-        if (dormant.active) {
-            const auto since=dormant.now_command-dormant.last_lock_command;
-            const bool locked=dormant.any_dormant && since>=0 && since<=32;
-            // Colors are ABGR-packed here (low byte = red channel):
-            // red state and green state must be byte-swapped vs RGB hex.
-            const auto color=!dormant.any_dormant ? 0xFF3200FFu : (locked ? 0xFF15C28Fu : 0xC8FFFFFFu);
-            esp::draw_indicator(context.scripts,queue,cursor,"DA",color,
-                                context.indicator_layout,-1,-1.f);
-        }
-    }
+    // fix136: dormant aimbot (and its DA indicator) removed entirely.
 }
 void SIMPLE_HUD draw_ping(void*, ui::RenderQueue* queue, void* local, std::int32_t* cursor) {
     const auto& context = *process_context;

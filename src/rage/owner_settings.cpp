@@ -24,9 +24,6 @@ void initialize_settings(ConfigRegistries& r, AimbotSettings& a,
     initialize_boolean_config(d, v.safe_point, 0xE9CC8B95);
     initialize_color_config(d, v.safe_point_color, 0xE20F6035, 0x920000FF);
     initialize_boolean_config(d, a.force_body_aim_on_peek, 0x9BBD48EA);
-    initialize_boolean_config(d, a.dormant_aimbot, 0xD04A7B01);
-    initialize_hotkey_config(r, a.dormant_key, 0xD04A7B04, 0x1B, HotkeyMode::hold);
-    initialize_integer_config(d, a.dormant_hit_chance, 0xD04A7B02, 90);
-    initialize_integer_config(d, a.dormant_minimum_damage, 0xD04A7B03, 10);
+    // fix136: dormant aimbot config registration removed.
 }
 }

@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix134 (aimed stomach still hit leg after fix132: multipoint refinement interpolated the aim point without re-projecting the final fraction, scan/final traces could ignore the engine trace actual hitgroup behind the endpoint shortcut and apply the intended multiplier, and dormant aimbot used a hardcoded hitbox-to-hitgroup table with no nearest-capsule check; refined points are now re-projected and keep the original validated point on mismatch, scan/precise/final gates reject or zero valid actual-hitgroup mismatches, dormant uses snapshot capsules and model hitgroups, auxiliary damage probes use the actual trace hitgroup)");
+    skeet::engine::debug_log_line("build: inventory-fix136 (dormant aimbot removed entirely at user request: it fired through its own settings/mask path even on clearly non-dormant visible enemies, bypassing the normal rage gates and min damage; the dormant pass, snapshot freeze, per-weapon dormant settings, rage menu controls and DA indicator are all deleted - only the normal rage path shoots, and multipoint refinement still cannot publish an interpolated point below the admitted minimum damage)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;

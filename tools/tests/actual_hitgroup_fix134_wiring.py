@@ -68,16 +68,10 @@ check("trace_hitgroup != hit.hitgroup" in commit and "continue;" in commit,
 check("trace_hitgroup != input.hitgroup" in commit,
       "final safe sample rejects an actual-hitgroup mismatch")
 
-dormant = read("src/rage/dormant_aimbot.cpp")
-check("fix134" in dormant, "dormant_aimbot marked fix134")
-check("dormant_hitgroup" not in dormant,
-      "hardcoded dormant hitbox->hitgroup table removed")
-check("prepare_rage_scan_hitboxes(model.hitboxes, shifted_matrices" in dormant,
-      "dormant builds capsules from the frozen snapshot matrices")
-check("nearest.hitgroup != intended_hitgroup" in dormant,
-      "dormant candidate requires the intended group to be the nearest capsule")
-check("weapon_id, intended_hitgroup, info.armor, info.helmet" in dormant,
-      "dormant damage uses the model hitgroup after the nearest-capsule gate")
+# fix136: dormant aimbot removed entirely -- its fix134 checks are gone
+# with the module; dormant_removed_fix136_wiring.py guards the deletion.
+dormant_gone = not (ROOT / "src/rage/dormant_aimbot.cpp").exists()
+check(dormant_gone, "dormant_aimbot.cpp removed (fix136)")
 
 single = read("src/rage/single_target.cpp")
 check("trace_hitgroup >= 1 && trace_hitgroup <= 7 ? trace_hitgroup : 3" in single,

@@ -273,24 +273,8 @@ void HistoryRecordingRuntime::record_players(void* local, HistoryRecordingScratc
         auto timeline = history_timeline(owner);
         prune_packet_samples(timeline, b.globals.history_clock, entity.interval);
         owner.native.field_238 = timeline.packet_count;
-        // fix129: freeze/clear the dormant snapshot HERE, before the
-        // early continue below skips dormant players entirely. The old
-        // freeze block further down sat behind that continue (dormant
-        // players never reached it), so dormant_active never became
-        // true through this path and stale flags were never cleared.
-        if (player && engine::invoke<bool>(static_cast<std::byte*>(player) + 8, 9)) {
-            const rage::TargetBindings dormant_targeting{
-                local,          entity.entity_list, b.targeting.game_type,
-                b.targeting.teammates_are_enemies, b.globals.adjustments,
-                b.targeting.offsets};
-            if (rage::target_is_enemy(dormant_targeting, player) && !owner.dormant_active &&
-                owner.history.count) {
-                copy_lag_record(owner.dormant_snapshot, owner.history.at(0));
-                owner.dormant_active = true;
-            }
-        } else {
-            owner.dormant_active = false;
-        }
+        // fix136: dormant aimbot removed entirely - no dormant pose
+        // snapshot is frozen here any more.
         std::array<std::byte, 0x158> information;
         if (!player || !engine::invoke<bool>(player, 158) ||
             !engine::invoke<bool>(b.configuration.engine, 8, index, information.data()) ||
@@ -360,9 +344,7 @@ void HistoryRecordingRuntime::record_players(void* local, HistoryRecordingScratc
                                              b.globals.adjustments,
                                              b.targeting.offsets};
         const bool enemy = rage::target_is_enemy(targeting, player);
-        // fix129: dormant freeze/clear moved above the early continue;
-        // players reaching this point are not dormant and were already
-        // cleared there.
+        // fix136: dormant freeze/clear removed with dormant aimbot.
         const auto current_layers = read<std::array<AnimationLayerState, 13>>(&owner.native, 0x2FC);
         const auto previous_layers =
             read<std::array<AnimationLayerState, 13>>(&owner.native, 0x468);

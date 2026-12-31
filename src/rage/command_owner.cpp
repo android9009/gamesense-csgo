@@ -1,5 +1,4 @@
 #include "skeet/rage/command_owner.hpp"
-#include "skeet/rage/dormant_aimbot.hpp"
 #include "skeet/rage_policy.hpp"
 #include "skeet/rage/acquisition_frame.hpp"
 #include "skeet/rage/final_target_context.hpp"
@@ -253,42 +252,10 @@ void process_rage_command(CommandOwner& owner, client::CommandFrame& original, v
                                           scanner,
                                           single ? current.single.records.bone_runtime
                                                  : current.multiple.records.bone_runtime};
-    // fix100/102: dormant aimbot - only when the normal rage path did not
-    // fire this tick. Settings are per weapon group (like delay shot);
-    // the module always runs so its HUD indicator state stays current,
-    // but the hitbox mask is only computed while dormant is enabled.
-    // fix129: the pass now also runs on recorded-shot ticks (allow_fire
-    // false) so the DA indicator refreshes every command instead of
-    // freezing white/green while the normal path keeps firing.
-    {
-        const auto& global = owner.preamble.settings;
-        const auto& weapon_settings = owner.preamble.weapon_settings;
-        std::uint32_t dormant_mask = 0;
-        if (weapon_settings.dormant_aimbot.value) {
-            const auto masks = prepare_rage_hitboxes(
-                std::uint32_t(global.target_hitboxes.value), global.prefer_safe_point.value != 0,
-                hotkey_active(global.force_safe_point.value.binding, owner.preamble.input),
-                std::uint32_t(global.avoid_unsafe_hitboxes.value), state.flags,
-                global.prefer_body_aim.value != 0, std::uint8_t(global.body_aim_disablers.value));
-            dormant_mask = masks.regular;
-        }
-        process_dormant_aimbot({global,
-                                weapon_settings,
-                                scanner,
-                                frame,
-                                player,
-                                reinterpret_cast<void*>(std::uintptr_t(frame.weapon_address)),
-                                selected_command,
-                                dormant_mask,
-                                owner.phase2.offsets,
-                                owner.phase2.game_rules,
-                                owner.phase2.interval,
-                                owner.preamble.scheduler_flags,
-                                owner.preamble.input,
-                                std::bit_cast<std::int32_t>(frame.command_number_ac),
-                                800.0f,
-                                firing.status != TargetFiringStatus::recorded});
-    }
+    // fix136: dormant aimbot removed entirely at user request - it could
+    // fire on a clearly non-dormant (visible) enemy through its separate
+    // settings/mask path, bypassing the normal rage gates. There is no
+    // dormant firing pass any more; only the normal rage path shoots.
     const auto tail =
         continue_after_target_firing(state, preamble, storage, batch, firing, player, continuation);
     finish_rage_command(state, preamble, original, player, owner.tail, tail);

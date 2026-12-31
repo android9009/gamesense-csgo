@@ -173,7 +173,7 @@ OtherEspMenu::OtherEspMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentitie
     indicators.add_option("Hitchance override", 512);
     indicators.add_option("Local desync", 1024);
     indicators.add_option("Fake lag", 2048);
-    indicators.add_option("Dormant aimbot", 8192);
+    // fix136: "Dormant aimbot" indicator option (8192) removed with the feature.
     indicators.add_option("Desync circle", 4096);
     indicators.add_option("Bomb", 16384);
     auto& watermark = add<MultiSelect>(category_, 0x72F77F03u, u"Watermark options",
