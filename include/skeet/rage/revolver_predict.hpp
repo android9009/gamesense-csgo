@@ -15,14 +15,21 @@ namespace skeet::rage {
 // only once the enemy is already visible. Per-enemy tracks (motion from
 // the latest lag record, last evaluated hitchance/damage/minimums from
 // acquisition) are extrapolated over the cock duration (~0.23125s); the
-// start gate uses a 16-tick lead. There is deliberately no release
+// start gate uses a 32-tick lead (fix120). There is deliberately no release
 // viability or force-release logic here anymore - releasing is skeet's job.
 inline constexpr float revolver_cock_delay_seconds = 0.23125f; // == EntityCommandState::revolver_delay
 inline constexpr float revolver_gravity = 800.0f;
 // fix113: cocking starts this many ticks before the cock window would
 // strictly require it, so the hammer is already cocked when the peek
 // starts instead of only beginning to click at the peek moment.
-inline constexpr std::int32_t revolver_cock_lead_ticks = 16;
+// fix120 (user request): lead raised 16 -> 32 ticks - predict/start the
+// cock 32 ticks ahead just in case, accepting the earlier hammer-ready
+// moment in exchange for never starting the cock late again.
+inline constexpr std::int32_t revolver_cock_lead_ticks = 32;
+// fix120: the opportunity scan horizon extends this many ticks beyond
+// cock + lead + 24, so peeks predicted further out are seen (and the
+// start timed) instead of being missed by the scan window.
+inline constexpr std::int32_t revolver_prediction_extra_ticks = 32;
 inline constexpr float revolver_max_track_age_seconds = 1.0f;
 
 struct RevolverTrack {

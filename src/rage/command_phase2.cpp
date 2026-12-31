@@ -98,7 +98,7 @@ void prepare_revolver(PreambleState& state, void* player, void* weapon, client::
     // skeet ones verbatim (attack1 held while the hammer cocks, attack2
     // the moment the cock completes) - no custom release logic at all.
     // The prediction exists so that cycle begins early enough for the
-    // cock to finish right at the predicted peek tick (16-tick lead),
+    // cock to finish right at the predicted peek tick (32-tick lead, fix120),
     // instead of clicking constantly or only starting at the peek.
     auto& revolver = state.revolver;
     const float interval = bindings.interval;
@@ -121,9 +121,12 @@ void prepare_revolver(PreambleState& state, void* player, void* weapon, client::
         const auto view_dir = view_direction(incoming_angles);
         const bool has_data = revolver.local.valid && cock_ticks > 0 && interval > 0.0f;
         if (has_data) {
+            // fix120: scan horizon widened by revolver_prediction_extra_ticks
+            // (32) beyond cock+lead+24 - predict further ahead just in case.
             const auto prediction = revolver_predict_opportunity(
-                revolver, next_tick, cock_ticks + revolver_cock_lead_ticks + 24, interval,
-                &view_dir, chance_penalty);
+                revolver, next_tick,
+                cock_ticks + revolver_cock_lead_ticks + 24 + revolver_prediction_extra_ticks,
+                interval, &view_dir, chance_penalty);
             // fix119: suppress only for a concrete predicted opportunity
             // that is still further out than cock+lead. No predicted
             // opportunity at all (standing hold, enemies elsewhere on the

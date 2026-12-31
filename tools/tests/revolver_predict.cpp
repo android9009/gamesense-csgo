@@ -194,15 +194,18 @@ void test_cock_timing() {
     assert(revolver_should_start_cock(near, 1000, cock_ticks));
 
     RevolverPrediction far;
-    far.opportunity_tick = 1000 + cock_ticks + 24;
+    far.opportunity_tick = 1000 + cock_ticks + 40; // beyond the 32-tick lead (fix120)
     assert(!revolver_should_start_cock(far, 1000, cock_ticks));
 
     RevolverPrediction none;
     assert(!revolver_should_start_cock(none, 1000, cock_ticks));
 
-    // fix113: the 16-tick lead - an opportunity up to cock+16 ticks out
+    // fix113: the lead - an opportunity up to cock+lead ticks out
     // already starts the cock; one tick further does not.
-    assert(revolver_cock_lead_ticks == 16);
+    // fix120 (user request): lead is now 32 ticks, plus a 32-tick wider
+    // scan horizon (revolver_prediction_extra_ticks).
+    assert(revolver_cock_lead_ticks == 32);
+    assert(revolver_prediction_extra_ticks == 32);
     RevolverPrediction lead_edge;
     lead_edge.opportunity_tick = 1000 + cock_ticks + revolver_cock_lead_ticks;
     assert(revolver_should_start_cock(lead_edge, 1000, cock_ticks));

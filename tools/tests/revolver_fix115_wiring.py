@@ -33,7 +33,7 @@ check("if (!revolver.cocking)" in seg, "prediction only gates cycle entry")
 
 hdr = read("include/skeet/rage/revolver_predict.hpp")
 check("revolver_release_viable" not in hdr, "no release-viability helper in the predictor")
-check("revolver_cock_lead_ticks = 16" in hdr, "16-tick lead kept")
+check("revolver_cock_lead_ticks = 32" in hdr, "32-tick lead kept (fix120)")
 
 owner = read("src/rage/command_owner.cpp")
 check("state.revolver.local.valid = true" in owner, "local snapshot feeding restored")
