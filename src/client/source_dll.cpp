@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix94 (edge multipoint protection: no shots at extreme multipoint shoulder/neck points unless verified safe or resolver variants agree; swap to a safer alternate or hold up to 8 ticks)");
+    skeet::engine::debug_log_line("build: inventory-fix95 (multipoint slider is the maximum: effective multipoint scale clamped to 0.55 while the resolver pose is unresolved, full slider scale when resolved)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;

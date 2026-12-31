@@ -5,21 +5,45 @@
 #include "skeet/rage_safe_points.hpp"
 #include "../rage_safe_point_detail.hpp"
 #include "../rage_math.hpp"
+#include <algorithm>
 #include <cmath>
 #include <immintrin.h>
 
 namespace skeet::rage {
 namespace {
+// fix95: dynamic multipoint cap. The slider value is the MAXIMUM multipoint
+// scale; while the resolver variants disagree on the pose bones the
+// effective scale is clamped toward the hitbox centers (safer points the
+// resolver cannot pull away). Resolved pose -> full slider scale.
+bool record_pose_resolved(const lagcomp::LagRecord& record) noexcept {
+    const auto spread = [](const Matrix3x4& x, const Matrix3x4& y) noexcept {
+        const float dx = x.rows[0][3] - y.rows[0][3];
+        const float dy = x.rows[1][3] - y.rows[1][3];
+        const float dz = x.rows[2][3] - y.rows[2][3];
+        return (dx * dx + dy * dy) + dz * dz;
+    };
+    for (const auto hitbox : {0, 2}) {
+        const auto& a = record.alternatives[0].matrices[hitbox];
+        const auto& b = record.alternatives[1].matrices[hitbox];
+        const auto& c = record.alternatives[2].matrices[hitbox];
+        if (spread(a, b) > 1.0f || spread(a, c) > 1.0f || spread(b, c) > 1.0f)
+            return false;
+    }
+    return true;
+}
 std::vector<RageAimPoint> descriptors(const ScanContext& context, const ScanPolicy& policy,
                                       const lagcomp::LagRecord& record,
                                       const scan_detail::Model& local,
                                       const scan_detail::Geometry& geometry,
                                       const ScanHypothesisMatrices* additional) {
     constexpr unsigned order[]{3, 4, 0, 6, 8, 7, 10, 9, 17, 15, 18, 16, 11, 12};
+    const float point_scale = record_pose_resolved(record)
+                                  ? policy.point_scale
+                                  : std::min(policy.point_scale, 0.55f);
     const RagePointGeneration settings{context.origin,
                                        policy.hitboxes.regular,
                                        policy.multipoint_mask,
-                                       policy.point_scale,
+                                       point_scale,
                                        context.spread,
                                        context.accuracy_percent,
                                        (context.configuration_flags & 4U) != 0};
