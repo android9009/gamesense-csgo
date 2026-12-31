@@ -200,6 +200,36 @@ void test_cock_timing() {
 
     RevolverPrediction none;
     assert(!revolver_should_start_cock(none, 1000, cock_ticks));
+
+    // fix113: the 16-tick lead - an opportunity up to cock+16 ticks out
+    // already starts the cock; one tick further does not.
+    assert(revolver_cock_lead_ticks == 16);
+    RevolverPrediction lead_edge;
+    lead_edge.opportunity_tick = 1000 + cock_ticks + revolver_cock_lead_ticks;
+    assert(revolver_should_start_cock(lead_edge, 1000, cock_ticks));
+    RevolverPrediction lead_out;
+    lead_out.opportunity_tick = lead_edge.opportunity_tick + 1;
+    assert(!revolver_should_start_cock(lead_out, 1000, cock_ticks));
+}
+
+// fix113 case D: stationary local player holding an angle; a moving enemy
+// predicted inside the tight view cone is viable even with no evaluation
+// data and no own movement. Running away inside the cone is not.
+void test_peek_into_stationary_crosshair() {
+    const std::array<float, 3> view{1, 0, 0};
+    const RevolverLocalSnapshot local = local_at({0, 0, 0}, {0, 0, 0}, 1000);
+
+    // Enemy at (800, 60) moving diagonally toward the player side.
+    auto peek = track_at({800, 60, 0}, {-150, -100, 0}, 1000);
+    assert(revolver_track_viable(peek, local, &view, 1000, interval64, 0.0f));
+
+    // Same spot, running away from the player: not a peek.
+    auto flee = track_at({800, 60, 0}, {150, 100, 0}, 1000);
+    assert(!revolver_track_viable(flee, local, &view, 1000, interval64, 0.0f));
+
+    // Stationary enemy predicted far outside the tight cone: nothing.
+    auto wide = track_at({800, 400, 0}, {0, 0, 0}, 1000);
+    assert(!revolver_track_viable(wide, local, &view, 1000, interval64, 0.0f));
 }
 
 // Airborne enemy: gravity arc prediction keeps the point sane (falls

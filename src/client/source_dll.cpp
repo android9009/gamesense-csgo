@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix112 (bullet tracers fixed: capture_projection now publishes the live matrix and half-sizes into the native projection cells 0x434798E0/0x43479920/0x434798DC that the effects hud_entry reads - the cells used to stay zero after startup, so project_point rejected w=0 for every tracer endpoint and no tracer line ever queued; ESP copy unchanged)");
+    skeet::engine::debug_log_line("build: inventory-fix113 (revolver cocking fixed: cock starts immediately latched once an enemy is tracked, like legacy, with a 16-tick prediction lead - no longer gated on the geometric peek prediction that only opened at the peek moment; release fires only on a predicted viable tick including stationary-crosshair peeks, the 6-tick grace force-release into the current view angles is gone, and manually cocked hammers adopt tracking instead of blind release under double tap / hide shots)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;

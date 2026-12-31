@@ -23,6 +23,10 @@ namespace skeet::rage {
 inline constexpr float revolver_cock_delay_seconds = 0.23125f; // == EntityCommandState::revolver_delay
 inline constexpr float revolver_gravity = 800.0f;
 inline constexpr std::int32_t revolver_release_grace_ticks = 6;
+// fix113: cocking starts this many ticks before the cock window would
+// strictly require it, so the hammer is already cocked when the peek
+// starts instead of only beginning to click at the peek moment.
+inline constexpr std::int32_t revolver_cock_lead_ticks = 16;
 inline constexpr float revolver_max_track_age_seconds = 1.0f;
 
 struct RevolverTrack {
@@ -163,18 +167,27 @@ inline bool revolver_track_viable(const RevolverTrack& track, const RevolverLoca
     const float uy = dy * inv_dist;
     const float speed = std::sqrt(track.velocity[0] * track.velocity[0] +
                                   track.velocity[1] * track.velocity[1]);
+    const float closing = -(track.velocity[0] * ux + track.velocity[1] * uy);
     // Case B: enemy peeking toward the local player.
     if (speed > 40.0f && dist < 1500.0f) {
-        const float closing = -(track.velocity[0] * ux + track.velocity[1] * uy);
         if (closing > 0.45f * speed)
             return true;
     }
     // Case C: own peek into the view cone.
+    const float view_cos =
+        view_dir ? ((*view_dir)[0] * ux + (*view_dir)[1] * uy + (*view_dir)[2] * dz * inv_dist)
+                 : 0.0f;
     if (view_dir) {
         const float own_closing = local.velocity[0] * ux + local.velocity[1] * uy;
-        const float view_cos =
-            (*view_dir)[0] * ux + (*view_dir)[1] * uy + (*view_dir)[2] * dz * inv_dist;
         if (own_closing > 60.0f && view_cos > 0.951f && dist < 1800.0f)
+            return true;
+        // Case D (fix113): enemy peeking across a stationary crosshair.
+        // Standing still holding an angle, cases A-C never fire until the
+        // enemy is already hittable - by then the cock just started and
+        // the peek is over. A moving enemy whose predicted point sits in
+        // a tight cone around the view direction (and is not running
+        // away) is the opportunity: release on the tick he crosses it.
+        if (speed > 40.0f && view_cos > 0.996f && closing > -0.25f * speed)
             return true;
     }
     return false;
@@ -209,13 +222,15 @@ inline RevolverPrediction revolver_predict_opportunity(
 }
 
 // Start cocking now when the predicted opportunity lands inside the cock
-// window: finishing the cock at now+cock_ticks must not be (much) later
-// than the opportunity tick, so the shot is released on the first viable
-// tick - the revolver is already cocked when the peek happens.
+// window plus the fix113 lead: finishing the cock at now+cock_ticks must
+// not be (much) later than the opportunity tick, so the shot is released
+// on the first viable tick - the revolver is already cocked when the peek
+// happens, with lead ticks to spare for prediction error.
 inline bool revolver_should_start_cock(const RevolverPrediction& prediction, std::int32_t now,
-                                       std::int32_t cock_ticks) noexcept {
+                                       std::int32_t cock_ticks,
+                                       std::int32_t lead_ticks = revolver_cock_lead_ticks) noexcept {
     return prediction.opportunity_tick >= 0 &&
-           (prediction.opportunity_tick - cock_ticks) <= now;
+           (prediction.opportunity_tick - cock_ticks - lead_ticks) <= now;
 }
 
 // Release checks the cocking target (or any track) at now / now+1: firing

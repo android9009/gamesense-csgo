@@ -119,6 +119,12 @@ void prepare_revolver(PreambleState& state, void* player, void* weapon, client::
     }
     const auto cock_ticks = revolver_cock_ticks(interval);
     refresh_revolver_tracks(revolver, player, bindings);
+    // fix113: latched target died / went dormant / left the records -
+    // drop the latch so the release check follows any fresh track
+    // instead of waiting forever on a player who is no longer there.
+    if (revolver.cocking && revolver.target_slot >= 0 && revolver.target_slot < 64 &&
+        !revolver.tracks[std::size_t(revolver.target_slot)].valid)
+        revolver.target_slot = -1;
     const auto view_dir = view_direction(incoming_angles);
     const std::array<float, 3>* view_ptr =
         (cock_ticks > 0 && interval > 0.0f) ? &view_dir : nullptr;
@@ -128,8 +134,31 @@ void prepare_revolver(PreambleState& state, void* player, void* weapon, client::
                                time > field<float>(weapon, offsets.postpone_fire);
     if (cock_complete) {
         if (!revolver.cocking) {
-            // Cocked outside our tracking (manual cock / legacy path):
-            // release exactly like the original code.
+            // Cocked outside our tracking (manual cock / legacy path).
+            // fix113: when prediction data exists, adopt tracking and hold
+            // the hammer instead of dumping the secondary into the current
+            // view angles - under double tap / hide shots a blind release
+            // here fired every cocked shot wherever the crosshair pointed.
+            // Without any fresh track the original immediate release stays.
+            const bool can_predict = revolver.local.valid && view_ptr != nullptr;
+            const bool any_fresh =
+                can_predict &&
+                revolver_predict_opportunity(revolver, next_tick, 0, interval, view_ptr,
+                                             chance_penalty)
+                    .any_track;
+            if (any_fresh &&
+                !revolver_release_viable(revolver, next_tick, interval, view_ptr,
+                                         chance_penalty)) {
+                revolver.cocking = true;
+                revolver.start_tick = next_tick;
+                revolver.deadline_tick = next_tick + cock_ticks;
+                revolver.ready_since = next_tick;
+                revolver.target_slot = -1;
+                buttons |= 1u;
+                command.movement.buttons = buttons;
+                state.weapon_flags |= 1u;
+                return;
+            }
             if (!(field<float>(weapon, offsets.next_secondary) > time)) {
                 buttons |= 0x800u;
                 command.movement.buttons = buttons;
@@ -139,10 +168,14 @@ void prepare_revolver(PreambleState& state, void* player, void* weapon, client::
         }
         if (revolver.ready_since < 0)
             revolver.ready_since = next_tick;
+        // fix113: no grace force-release. The 6-tick grace fired the cocked
+        // hammer into the current angles whenever the predicted window had
+        // not opened yet (every shot "where I look" under DT/hide shots).
+        // Holding the cocked hammer costs nothing: release happens on the
+        // first viable tick, however long the wait.
         const bool release = !revolver.local.valid || view_ptr == nullptr ||
                              revolver_release_viable(revolver, next_tick, interval, view_ptr,
-                                                     chance_penalty) ||
-                             next_tick - revolver.ready_since >= revolver_release_grace_ticks;
+                                                     chance_penalty);
         if (!release) {
             // Hold the cocked hammer for the predicted peek tick. The
             // revolver fires primary on attack1 *release*, so holding
@@ -188,7 +221,8 @@ void prepare_revolver(PreambleState& state, void* player, void* weapon, client::
         return;
     }
     const auto prediction = revolver_predict_opportunity(
-        revolver, next_tick, cock_ticks + 24, interval, view_ptr, chance_penalty);
+        revolver, next_tick, cock_ticks + revolver_cock_lead_ticks + 24, interval, view_ptr,
+        chance_penalty);
     if (!prediction.any_track) {
         // Nobody to predict against right now: legacy always-cock.
         revolver.cocking = true;
@@ -201,8 +235,14 @@ void prepare_revolver(PreambleState& state, void* player, void* weapon, client::
         state.weapon_flags |= 1u;
         return;
     }
-    if (!revolver_should_start_cock(prediction, next_tick, cock_ticks))
-        return; // opportunity is further out than the cock duration: wait
+    // fix113: enemies are being tracked, so cock now - like the legacy
+    // path did - instead of waiting for the geometric prediction to open
+    // the start window. Gating the *start* on prediction meant the hammer
+    // only began clicking at the peek moment itself (the cock then
+    // finished long after the peek, or the flickering prediction aborted
+    // and restarted it: click, click, shot on the third). Prediction now
+    // times only the release; the start is latched (the cocking branches
+    // above always keep attack1 held until the shot or a weapon switch).
     revolver.cocking = true;
     revolver.start_tick = next_tick;
     revolver.deadline_tick = next_tick + cock_ticks;
