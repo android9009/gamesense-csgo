@@ -134,23 +134,21 @@ void prepare_and_submit_target_records(PreambleState& state, PreambleResult& pre
             slot.settings.option(0xE1, 0);
         candidate.prefer_body = scan.prefer_body;
         candidate.prefer_safe = scan.prefer_safe;
-        if (scan.additional_hypotheses) {
-            // delay shot: safe points only, lethal damage, centered multipoint
-            slot.settings.option(0xDC, 1);
-            slot.settings.words[5] = std::uint32_t(
-                std::max<std::int32_t>(scan.minimum_damage, candidate.health));
-            slot.settings.words[3] = std::bit_cast<std::uint32_t>(
-                std::min(scan.point_scale, 0.55f));
-            candidate.prefer_safe = true;
-        }
         candidate.weapon_priority_enabled = (slot.record.header.player_flags & 1U) != 0;
         candidate.target_state_flags = slot.record.header.flags;
+        const auto queued_before = storage.queued.count;
         submit_acquisition_scan(storage, state, bindings.scanner, player, ordinal,
                                 policy.evaluation_flags, bindings.settings_menu);
         if (slot.rebuild_usage.extrapolated_pose)
             forecast = PoseForecastStatus::submitted;
         slot.forecast_status = forecast;
         ++state.evaluation_count;
+        // fix91 (returned optimization): the inline scan of the freshest
+        // record already produced a lethal point - older records of this
+        // player cannot change the outcome this tick, skip their full scans.
+        if (storage.queued.count == queued_before && candidate.health > 0 &&
+            candidate.primary.damage >= candidate.health)
+            break;
     }
 }
 } // namespace skeet::rage

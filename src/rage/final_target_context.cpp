@@ -210,7 +210,7 @@ bool FinalTargetContextBindings::precise_damage() const noexcept {
     return scan.damage_context && scan.damage_context->enabled;
 }
 bool FinalTargetContextBindings::full_seed_hitchance() const noexcept {
-    return false; // experimental hitchance not ported; linked classic final vote
+    return true; // fix91: experimental full-seed hitchance enabled by default
 }
 
 bool evaluate_final_target(client::CommandFrame& frame, PreambleState& state,

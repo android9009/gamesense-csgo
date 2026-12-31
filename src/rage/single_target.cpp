@@ -277,8 +277,7 @@ AcquisitionTargetTicks acquisition_target_ticks(const client::CommandFrame& fram
         return last;
     };
     if (settings.words[0]) {
-        append_target_record_ticks(frame, target, player, maximum, settings.option(0xE1) != 0,
-                                   timing, result.values);
+        append_target_record_ticks(frame, target, player, maximum, timing, result.values);
         if (!result.values.empty()) {
             if (result.values.size() >= 2) {
                 // fix87: сначала самые безопасные рекорды (по ним проще всего

@@ -467,7 +467,7 @@ RuntimeOwner::Data::Frame::Frame(Data& d, client::CommandFrame& frame, void* pla
               pointed<float>(d.storage, 0x43467EB8u),
               selection_globals.interpolation,
               d.menu.maximum_unlag,
-              false,
+              true,
               false,
               false},
       preamble{

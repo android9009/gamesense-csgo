@@ -168,8 +168,7 @@ void process_enabled_knife_command(const KnifeConfig& config, client::CommandFra
     std::uint32_t best = 0;
     if (history_usable) {
         auto ticks =
-            rage::collect_target_record_ticks(frame, target, cached, 1, false,
-                                                  bindings.candidates);
+            rage::collect_target_record_ticks(frame, target, cached, 1, bindings.candidates);
         if (ticks.empty() && cached.history.count) {
             const auto& newest = cached.history.at(0).header;
             if (!(frame.flags & 0x40U) && knife_history_age(cached.history, bindings) > 3) {

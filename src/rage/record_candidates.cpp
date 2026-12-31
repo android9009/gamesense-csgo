@@ -71,44 +71,11 @@ Window candidate_window(const client::CommandFrame& frame,
             add(field<std::int32_t>(&frame, 0x144), integer(frame.field_18c))};
 }
 void append_masked_ticks(const lagcomp::RecordRing& ring, std::uint32_t mask, std::uint32_t maximum,
-                         std::int32_t preferred, bool safest_only,
-                         std::vector<std::int32_t>& output) {
+                         std::int32_t preferred, std::vector<std::int32_t>& output) {
     const auto emit = [&](std::uint32_t age) {
         output.push_back(ring.at(age).header.simulation_tick);
         mask &= ~(1U << (age & 31U));
     };
-    if (safest_only) {
-        // fix88: delay shot — кандидаты только из самых безопасных записей
-        // окна (fix87 penalty), без позиционных пиков newest/oldest/middle.
-        // Записи хуже лучшей на 40+ штрафа отрезаются, если хоть одна
-        // безопасная уже выбрана.
-        std::array<std::uint32_t, 32> ages{};
-        std::uint32_t count = 0;
-        for (std::uint32_t i = 0; i < ring.count && count < ages.size(); ++i)
-            if (mask & (1U << (i & 31U)))
-                ages[count++] = i;
-        std::sort(ages.begin(), ages.begin() + count,
-                  [&](std::uint32_t left, std::uint32_t right) {
-                      const float lp = record_safety_penalty(ring, left);
-                      const float rp = record_safety_penalty(ring, right);
-                      if (lp != rp)
-                          return lp < rp;
-                      return left < right;
-                  });
-        const std::uint32_t limit = maximum == 0 ? 1 : maximum;
-        float best = 0.0f;
-        for (std::uint32_t i = 0; i < count; ++i) {
-            const float penalty = record_safety_penalty(ring, ages[i]);
-            if (i > 0 && penalty > best + 40.0f)
-                break;
-            if (i == 0)
-                best = penalty;
-            emit(ages[i]);
-            if (output.size() >= limit)
-                break;
-        }
-        return;
-    }
     if (maximum > 3) {
         const auto original_count = std::popcount(mask);
         if (std::uint32_t(original_count) <= maximum) {
@@ -245,7 +212,7 @@ float record_safety_penalty(const lagcomp::RecordRing& ring, std::uint32_t age) 
 
 void append_target_record_ticks(const client::CommandFrame& frame, void* target,
                                 client::PlayerState& player, std::uint32_t maximum,
-                                bool delay_shot, const RecordCandidateBindings& bindings,
+                                const RecordCandidateBindings& bindings,
                                 std::vector<std::int32_t>& output) {
     const auto& ring = player.history;
     if (!ring.count)
@@ -303,15 +270,14 @@ void append_target_record_ticks(const client::CommandFrame& frame, void* target,
         output.push_back(chosen->simulation_tick);
         return;
     }
-    append_masked_ticks(ring, mask, maximum, field<std::int32_t>(&player.native, 0x194),
-                        delay_shot, output);
+    append_masked_ticks(ring, mask, maximum, field<std::int32_t>(&player.native, 0x194), output);
 }
 std::vector<std::int32_t> collect_target_record_ticks(const client::CommandFrame& frame,
                                                       void* target, client::PlayerState& player,
-                                                      std::uint32_t maximum, bool delay_shot,
+                                                      std::uint32_t maximum,
                                                       const RecordCandidateBindings& bindings) {
     std::vector<std::int32_t> output;
-    append_target_record_ticks(frame, target, player, maximum, delay_shot, bindings, output);
+    append_target_record_ticks(frame, target, player, maximum, bindings, output);
     return output;
 }
 } // namespace skeet::rage
