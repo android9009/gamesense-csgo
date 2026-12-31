@@ -10,13 +10,15 @@
 --   1. Load in the LUA tab, enable "R8 spread/inaccuracy logger".
 --      (Safe to paste into another lua: all locals are r8_-prefixed,
 --      and the checkbox is read with ui.get - new_checkbox returns a
---      numeric handle in this API, there is no :get() method on it.)
+--      numeric handle in this API, there is no :get() method on it.
+--      If pasting into an existing lua, paste the WHOLE file content
+--      as its own block - do not merge into another setup_command.)
 --   2. Turn ragebot/legit OFF (or just don't fire through them) - this
 --      script only reads weapon/player props, it changes nothing.
---   3. Equip the R8 and fire the cases below, watching the game
---      console: a [r8log] SHOT line is printed ONLY when a shot is
---      fired (clip decrease), with the values captured on the tick
---      the shot went off. Nothing else is logged - no spam.
+--   3. Equip the R8. You should see "[r8log] R8 detected" once.
+--      Then fire the cases below, watching the game console: a
+--      [r8log] SHOT line is printed ONLY when a shot is fired, with
+--      the values captured on the tick the shot went off. No spam.
 --        a. stand still, press and HOLD LMB: the hammer cocks and the
 --           shot fires by itself while held (atk=1 in the line)
 --        b. tap LMB quickly and release during the cock (no shot,
@@ -25,6 +27,8 @@
 --        d. same as (a) and (c) while crouched (duck)
 --        e. same as (a) while walking/jumping, if easy
 --   4. Copy the [r8log] SHOT lines and send them back.
+--      If you see neither "loaded" nor "R8 detected", the script is
+--      not running at all (not reloaded / checkbox off / load error).
 --
 -- sawAtk2/sawCocked tell how the shot was fired: secondary (RMB) sets
 -- sawAtk2=true; a held-LMB cocked shot has sawCocked=true.
@@ -64,11 +68,12 @@ local function r8_i0(value)
 end
 
 local r8_prev = nil
-local r8_last_clip = nil
 local r8_saw_atk2 = false
 local r8_saw_cocked = false
+local r8_seen = false
+local r8_last_error = nil
 
-local function r8_on_setup_command(cmd)
+local function r8_tick(cmd)
     if not ui.get(r8_enabled) then
         return
     end
@@ -78,17 +83,35 @@ local function r8_on_setup_command(cmd)
         return
     end
 
-    local weapon = r8_prop(me, "m_hActiveWeapon")
+    -- Weapon index: get_player_weapon is the reliable API for this;
+    -- fall back to the m_hActiveWeapon handle prop.
+    local weapon = nil
+    if entity.get_player_weapon ~= nil then
+        weapon = entity.get_player_weapon(me)
+    end
+    if weapon == nil then
+        weapon = r8_prop(me, "m_hActiveWeapon")
+    end
     if weapon == nil then
         return
     end
 
-    if r8_prop(weapon, "m_iItemDefinitionIndex") ~= 64 then
+    -- Hard gate only on a KNOWN different weapon: if the definition
+    -- index prop is unavailable (nil), keep tracking instead of
+    -- silently ignoring every tick.
+    local defindex = r8_prop(weapon, "m_iItemDefinitionIndex")
+    if type(defindex) == "number" and defindex ~= 64 then
         r8_prev = nil
-        r8_last_clip = nil
+        r8_seen = false
         r8_saw_atk2 = false
         r8_saw_cocked = false
         return
+    end
+
+    if not r8_seen then
+        r8_seen = true
+        client.log("[r8log] R8 detected - shooting will log (defindex=" ..
+            tostring(defindex) .. ")")
     end
 
     local vx, vy, vz = entity.get_prop(me, "m_vecVelocity")
@@ -121,8 +144,8 @@ local function r8_on_setup_command(cmd)
         r8_saw_cocked = true
     end
 
-    -- Snapshot of this tick; printed on the NEXT tick if the clip
-    -- dropped, i.e. these are the values on the tick the shot fired.
+    -- Snapshot of this tick; printed on the NEXT tick if a shot was
+    -- fired, i.e. these are the values on the tick the shot went off.
     local snap = {
         tick = globals.tickcount(),
         spread = r8_prop(weapon, "m_flSpread"),
@@ -143,10 +166,21 @@ local function r8_on_setup_command(cmd)
         next_sec_delta = type(next_sec) == "number" and next_sec - curtime or nil,
     }
 
-    local clip = snap.clip
-    local fired = type(clip) == "number" and type(r8_last_clip) == "number"
-        and clip < r8_last_clip
-    if fired and r8_prev ~= nil then
+    -- Shot detection: clip went down OR shots-fired went up since the
+    -- previous tick (either prop alone can be missing in some builds).
+    local fired = false
+    if r8_prev ~= nil then
+        if type(snap.clip) == "number" and type(r8_prev.clip) == "number"
+            and snap.clip < r8_prev.clip then
+            fired = true
+        end
+        if type(snap.sf) == "number" and type(r8_prev.sf) == "number"
+            and snap.sf > r8_prev.sf then
+            fired = true
+        end
+    end
+
+    if fired then
         local s = r8_prev
         client.log(string.format(
             "[r8log] SHOT tick=%s spread=%s penalty=%s recoil=%s mode=%s cocked=%s " ..
@@ -175,8 +209,18 @@ local function r8_on_setup_command(cmd)
         r8_saw_cocked = false
     end
 
-    r8_last_clip = clip
     r8_prev = snap
+end
+
+local function r8_on_setup_command(cmd)
+    local ok, err = pcall(r8_tick, cmd)
+    if not ok then
+        local text = tostring(err)
+        if text ~= r8_last_error then
+            r8_last_error = text
+            client.log("[r8log] ERROR (once): " .. text)
+        end
+    end
 end
 
 client.set_event_callback("setup_command", r8_on_setup_command)
