@@ -257,7 +257,10 @@ void process_rage_command(CommandOwner& owner, client::CommandFrame& original, v
     // fire this tick. Settings are per weapon group (like delay shot);
     // the module always runs so its HUD indicator state stays current,
     // but the hitbox mask is only computed while dormant is enabled.
-    if (firing.status != TargetFiringStatus::recorded) {
+    // fix129: the pass now also runs on recorded-shot ticks (allow_fire
+    // false) so the DA indicator refreshes every command instead of
+    // freezing white/green while the normal path keeps firing.
+    {
         const auto& global = owner.preamble.settings;
         const auto& weapon_settings = owner.preamble.weapon_settings;
         std::uint32_t dormant_mask = 0;
@@ -283,7 +286,8 @@ void process_rage_command(CommandOwner& owner, client::CommandFrame& original, v
                                 owner.preamble.scheduler_flags,
                                 owner.preamble.input,
                                 std::bit_cast<std::int32_t>(frame.command_number_ac),
-                                800.0f});
+                                800.0f,
+                                firing.status != TargetFiringStatus::recorded});
     }
     const auto tail =
         continue_after_target_firing(state, preamble, storage, batch, firing, player, continuation);

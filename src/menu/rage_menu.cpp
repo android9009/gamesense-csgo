@@ -227,7 +227,10 @@ RageAimbotMenu::RageAimbotMenu(Tab& tab, ConfigRegistries& settings, WidgetIdent
     dormant_key.script_name = u"Dormant aimbot key";
     auto& dormant_chance = slider(0xD04A7B02, u"Dormant hit chance", 0, 100, 0x25);
     dormant_chance.script_name = u"Dormant hit chance";
-    auto& dormant_damage = slider(0xD04A7B03, u"Dormant minimum damage", 0, 126, 0x25);
+    // fix129: dormant minimum damage is an absolute HP threshold, not a
+    // percent - the 0x25 ('%') suffix copied from the hit-chance sliders
+    // is replaced with the packed "HP" suffix ('H' | 'P' << 16).
+    auto& dormant_damage = slider(0xD04A7B03, u"Dormant minimum damage", 0, 126, 0x00500048u);
     dormant_damage.script_name = u"Dormant minimum damage";
     tie(9, dormant, dormant_key);
     tie(10, dormant, dormant_chance);

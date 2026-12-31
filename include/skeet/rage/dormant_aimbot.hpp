@@ -25,6 +25,10 @@ struct DormantAimbotBindings {
     InputBitmap input;
     std::int32_t rotation_key; // advancing command counter
     float gravity = 800.0f;    // standard sv_gravity for airborne prediction
+    // fix129: false on ticks where the normal rage path already fired
+    // (recorded shot). The pass still runs to refresh the HUD indicator
+    // state, but must never trace/fire on top of the recorded shot.
+    bool allow_fire = true;
 };
 
 void process_dormant_aimbot(const DormantAimbotBindings&) noexcept;

@@ -122,24 +122,29 @@ void process_dormant_aimbot(const DormantAimbotBindings& b) noexcept {
     std::size_t count = 0;
     bool any_dormant = false;
     for (std::uint32_t index = 1; index <= 64; ++index) {
-        const auto* owner = scanner.players.find(index);
-        if (owner && owner->dormant_active)
-            any_dormant = true; // frozen enemy snapshot exists
         auto* target = engine::invoke<void*>(scanner.targeting.entity_list, 3,
                                              std::int32_t(index));
         if (!target || engine::invoke<std::int32_t>(target, 122) <= 0)
             continue;
         if (!target_is_enemy(scanner.targeting, target))
             continue;
+        // fix129: only a currently-dormant enemy counts toward the DA
+        // indicator. The old unconditional owner->dormant_active clause
+        // counted stale frozen snapshots (player already back in PVS,
+        // dead or gone), leaving the row white ("dormant exists") when
+        // nobody was dormant any more.
         const bool dormant_now =
             engine::invoke<bool>(static_cast<std::byte*>(target) + 8, 9);
-        if (dormant_now) {
-            any_dormant = true;
-            if (owner && owner->dormant_active)
-                candidates[count++] = {target, owner};
-        }
+        if (!dormant_now)
+            continue;
+        any_dormant = true;
+        const auto* owner = scanner.players.find(index);
+        if (owner && owner->dormant_active)
+            candidates[count++] = {target, owner};
     }
     indicator.any_dormant = any_dormant;
+    if (!b.allow_fire)
+        return; // fix129: recorded-shot tick - indicator refreshed above
     if (!b.weapon)
         return;
     const auto definition = field<std::uint16_t>(b.weapon, scanner.weapon_item_offset);
