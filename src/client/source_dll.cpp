@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix122 (Predict defensive dt checkbox in Rage/Other: fatality-style defensive predict - when on and the newest record fails valid-simtime (deadtime/possible-future/0.2s window, DT +-1 tick tolerance) or the enemy breaks lag compensation (64u jump / shift at speed), lagcomp extrapolates the newest record by the lag-chunk-rounded defensive tick count via the linear movement path; checkbox off keeps native selection with the fix118 one-tick cap)");
+    skeet::engine::debug_log_line("build: inventory-fix123 (revolver defensive no longer shoots under itself: the fix121 defensive flush/send/clone paths are now gated on the rage firing-commit predicate (frame 0x100000 / 0x400+attack1 / 2+attack2-R8), so they only run on commands rage actually aimed - plain cock-hold/release ticks no longer flush or clone attacks into raw/anti-aim angles; the self fake-lag choke still holds and recharge dummies strip attack bits on un-aimed defensive commands)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;

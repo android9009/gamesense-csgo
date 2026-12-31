@@ -215,6 +215,18 @@ void process_tick_shift_runtime(TickShiftRuntimeState& runtime, client::CommandF
         settings.controls.settings, frame.weapon_id_d8, state.mode == 1);
     if (revolver_defensive)
         state.minimum = revolver_defensive_choke_ticks(settings.controls.settings);
+    // fix123: rage firing-commit predicate (the same shape phase6, the
+    // packet-angle guard and packet triggers use). Defensive flushes may
+    // only fire on commands rage actually aimed this tick; on plain
+    // cock-hold/release ticks the angles are raw/anti-aim and a flushed
+    // or cloned attack goes into the ground ("shooting under itself").
+    // The choke override above stays ungated - fake lag still holds.
+    const auto buttons_now = command.movement.buttons;
+    const bool revolver_firing = (frame.flags & 0x100000U) ||
+                                 ((frame.flags & 0x400U) && (buttons_now & 1U)) ||
+                                 ((frame.flags & 2U) && (buttons_now & 0x800U) &&
+                                  (frame.weapon_id_d8 == 64 || frame.weapon_kind_124 == 0));
+    const bool revolver_defensive_shot = revolver_defensive && revolver_firing;
     bool shifting = false;
     if (state.mode == 0) {
         if (state.available > 0) {
@@ -256,10 +268,10 @@ void process_tick_shift_runtime(TickShiftRuntimeState& runtime, client::CommandF
             (move.forward_move * move.forward_move + move.side_move * move.side_move) +
             move.up_move * move.up_move;
         if (state.mode == 1 && state.available >= state.limit &&
-            (tick_shift_double_tap_setting(settings) == 1 || revolver_defensive) &&
+            (tick_shift_double_tap_setting(settings) == 1 || revolver_defensive_shot) &&
             (classified_weapon(bindings, weapon) || frame.weapon_kind_124 == 9 ||
-             frame.weapon_kind_124 == 0 || revolver_defensive) &&
-            (frame.weapon_id_d8 != 64 || revolver_defensive) && !previous_low_health &&
+             frame.weapon_kind_124 == 0 || revolver_defensive_shot) &&
+            (frame.weapon_id_d8 != 64 || revolver_defensive_shot) && !previous_low_health &&
             health_steps < 6 &&
             !(state.flags & 8U) && !(command.movement.buttons & 0x801U) &&
             (frame.scalar_c0 > 2.0f || magnitude > 16.0f) &&
@@ -305,7 +317,7 @@ void process_tick_shift_runtime(TickShiftRuntimeState& runtime, client::CommandF
                         } else if ((frame.weapon_id_d8 == 64 && (command.movement.buttons & 1U)) ||
                                    // fix121: defensive revolver release on the force-
                                    // defensive tick (attack2 shot, peek predicted).
-                                   (revolver_defensive && (command.movement.buttons & 0x800U) &&
+                                   (revolver_defensive_shot && (command.movement.buttons & 0x800U) &&
                                     (flags & 0x80000U)) ||
                                    (tick_shift_double_tap_setting(settings) == 1 &&
                                     shot_window(state, bindings))) {
@@ -318,8 +330,8 @@ void process_tick_shift_runtime(TickShiftRuntimeState& runtime, client::CommandF
                 }
             }
             if (state.available >= state.limit &&
-                (tick_shift_double_tap_setting(settings) == 1 || revolver_defensive) &&
-                (frame.weapon_id_d8 != 64 || revolver_defensive) && (state.flags & 8U) &&
+                (tick_shift_double_tap_setting(settings) == 1 || revolver_defensive_shot) &&
+                (frame.weapon_id_d8 != 64 || revolver_defensive_shot) && (state.flags & 8U) &&
                 (flags & 0x20000U) &&
                 shot_window(state, bindings)) {
                 state.flags &= ~1U;
@@ -332,7 +344,7 @@ void process_tick_shift_runtime(TickShiftRuntimeState& runtime, client::CommandF
         }
         if (state.available >= state.limit && send_packet && (state.flags & 0x10U) &&
             !(state.flags & 0x20U) && (state.flags & 4U) &&
-            (frame.weapon_id_d8 != 64 || revolver_defensive) &&
+            (frame.weapon_id_d8 != 64 || revolver_defensive_shot) &&
             frame.weapon_kind_124 != 9) {
             if (!(frame.flags & 0x20000000U) &&
                 runtime.last_flush_command_134 < *bindings.command_ack)
@@ -357,6 +369,10 @@ void process_tick_shift_runtime(TickShiftRuntimeState& runtime, client::CommandF
                     output.number = std::bit_cast<std::int32_t>(number);
                     output.tick = 0x7F7FFFFF;
                     output.movement.buttons |= command.movement.buttons & 0x420024U;
+                    // fix123: revolver defensive recharge dummies must not
+                    // carry cock/release attacks on un-aimed commands.
+                    if (revolver_defensive && !revolver_firing)
+                        output.movement.buttons &= ~0x801U;
                     output.predicted = 1;
                     client::save_final_command(output);
                     auto& verified = bindings.verified_commands[number % 150];
