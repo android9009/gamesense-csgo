@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix110 (defensive DT: tick-shift peek check now also traces recent backtrack lag records from the predicted eye, not only the live predicted model - a damageable backtrack pose forces defensive; Lua setup_command force_defensive is preserved through tick-shift phase5 instead of being cleared, restoring defensive anti-aim in luas at plain double tap, stale bit dropped at script capture)");
+    skeet::engine::debug_log_line("build: inventory-fix111 (hitchance rework: armor depletes pellet by pellet in the final 256-seed vote, scan damage and final bullet damage instead of reusing the starting armor for every pellet; R8 inaccuracy constants aligned to in-game logged penalty floors - standing 0.0079, ducked 0.0046 - in rage combined spread and legit, so R8 hitchance is no longer overestimated)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;

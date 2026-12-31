@@ -27,10 +27,31 @@ float hitgroup_damage_scale(std::int32_t armor, std::uint8_t helmet, std::int32_
 std::int32_t final_bullet_damage(float ballistic_damage, float armor_ratio, std::int32_t pellets,
                                  std::uint16_t weapon_id, std::int32_t hitgroup,
                                  std::int32_t target_armor, std::uint8_t target_helmet) noexcept {
-    const float scale =
-        hitgroup_damage_scale(target_armor, target_helmet, hitgroup, weapon_id, armor_ratio);
-    const auto per_pellet = _mm_cvttss_si32(_mm_set_ss(ballistic_damage * scale));
-    return signed_word(std::uint32_t(per_pellet) * std::uint32_t(pellets));
+    if (pellets <= 1) {
+        const float scale =
+            hitgroup_damage_scale(target_armor, target_helmet, hitgroup, weapon_id, armor_ratio);
+        const auto per_pellet = _mm_cvttss_si32(_mm_set_ss(ballistic_damage * scale));
+        return signed_word(std::uint32_t(per_pellet) * std::uint32_t(pellets));
+    }
+    // fix111: pellets consume armor one by one; later pellets are not
+    // scaled by the starting armor again.
+    float armor_left = float(target_armor);
+    std::int32_t total = 0;
+    for (std::int32_t pellet = 0; pellet < pellets; ++pellet) {
+        const float scale = hitgroup_damage_scale(armor_left > 0.0f ? 1 : 0, target_helmet,
+                                                  hitgroup, weapon_id, armor_ratio);
+        const float post = ballistic_damage * scale;
+        total += _mm_cvttss_si32(_mm_set_ss(post));
+        if (armor_left > 0.0f) {
+            const float pre =
+                ballistic_damage *
+                hitgroup_damage_scale(0, target_helmet, hitgroup, weapon_id, armor_ratio);
+            const float absorbed = (pre - post) * 0.5f;
+            if (absorbed > 0.0f)
+                armor_left = absorbed < armor_left ? armor_left - absorbed : 0.0f;
+        }
+    }
+    return signed_word(std::uint32_t(total));
 }
 
 bool apply_surface_penetration(BulletPenetrationState& state,

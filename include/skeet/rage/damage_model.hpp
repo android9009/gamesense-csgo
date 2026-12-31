@@ -8,10 +8,18 @@ struct BulletDamageModel {
     std::int32_t armor = 0;
     std::uint16_t weapon_id = 0;
     bool helmet = false, heavy_armor = false, cooperative = false, valid = true;
+    // fix111: fractional remaining armor while a multi-pellet shot is
+    // being evaluated pellet by pellet. Negative means "use armor".
+    float armor_remaining = -1.0f;
 };
 // Full floating-point damage is retained until the integer threshold boundary.
 float bullet_health_damage(float raw_damage, std::int32_t hitgroup,
                             const BulletDamageModel&) noexcept;
+// Same damage, but the armor absorbed by this pellet is subtracted from
+// model.armor_remaining so later pellets of the same shot see the armor
+// the earlier pellets actually left behind.
+float bullet_health_damage_depleting(float raw_damage, std::int32_t hitgroup,
+                                     BulletDamageModel&) noexcept;
 std::int32_t damage_lower_bound(float damage) noexcept;
 
 struct ExperimentalDamageContext {

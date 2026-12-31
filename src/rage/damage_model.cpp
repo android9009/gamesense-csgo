@@ -23,15 +23,24 @@ float convar_float(const void* object) {
     return std::numeric_limits<float>::quiet_NaN();
 }
 }
-float bullet_health_damage(float raw, std::int32_t group, const BulletDamageModel& model) noexcept {
+namespace {
+float effective_armor(const BulletDamageModel& model) noexcept {
+    return model.armor_remaining >= 0.0f ? model.armor_remaining : float(model.armor);
+}
+struct DamageOutcome {
+    float health = 0;
+    float absorbed = 0; // armor this pellet consumed (fix111)
+};
+DamageOutcome compute_damage(float raw, std::int32_t group,
+                             const BulletDamageModel& model) noexcept {
     if (!model.valid || group < 0 || group > 8 || !std::isfinite(raw) || raw < 0 ||
         !std::isfinite(model.armor_ratio) || model.armor_ratio < 0 || model.armor_ratio > 2 ||
         !std::isfinite(model.head_multiplier) || model.head_multiplier < 0 ||
         !std::isfinite(model.head_scale) || model.head_scale < 0 ||
         !std::isfinite(model.body_scale) || model.body_scale < 0)
-        return 0;
+        return {};
     if (model.weapon_id == 31)
-        return raw;
+        return {raw, 0};
     // Installed server.dll: TraceAttack at RVA 46F673 uses weapon data +F4,
     // team scales and the heavy-armor head factor before OnTakeDamage's armor.
     float damage = raw;
@@ -41,9 +50,11 @@ float bullet_health_damage(float raw, std::int32_t group, const BulletDamageMode
     else if (group >= 2 && group <= 8)
         damage = (raw * (group == 3 ? 1.25f : group == 6 || group == 7 ? 0.75f : 1.0f)) *
                  model.body_scale;
-    const bool armored = model.armor > 0 &&
+    const float armor_value = effective_armor(model);
+    const bool armored = armor_value > 0 &&
         (model.heavy_armor || group == 0 || (group >= 2 && group <= 5) ||
          ((group == 1 || group == 8) && model.helmet));
+    DamageOutcome outcome;
     if (armored) {
         // Server RVA 46D52E: armor absorption is capped by remaining armor.
         // Heavy armor's cooperative bonus is conditional (game_type == 4).
@@ -53,9 +64,25 @@ float bullet_health_damage(float raw, std::int32_t group, const BulletDamageMode
         const float scale = cooperative_armor ? 0.25f : 1.0f;
         const float health = damage * ratio;
         const float absorbed = (damage - health) * (scale * bonus);
-        damage = absorbed > float(model.armor) ? damage - float(model.armor) / bonus : health;
+        damage = absorbed > armor_value ? damage - armor_value / bonus : health;
+        outcome.absorbed =
+            absorbed > 0.0f ? (absorbed < armor_value ? absorbed : armor_value) : 0.0f;
     }
-    return std::isfinite(damage) && damage >= 0 ? damage : 0;
+    outcome.health = std::isfinite(damage) && damage >= 0 ? damage : 0;
+    return outcome;
+}
+} // namespace
+float bullet_health_damage(float raw, std::int32_t group, const BulletDamageModel& model) noexcept {
+    return compute_damage(raw, group, model).health;
+}
+float bullet_health_damage_depleting(float raw, std::int32_t group,
+                                     BulletDamageModel& model) noexcept {
+    const auto outcome = compute_damage(raw, group, model);
+    if (outcome.absorbed > 0.0f) {
+        const float remaining = effective_armor(model) - outcome.absorbed;
+        model.armor_remaining = remaining > 0.0f ? remaining : 0.0f;
+    }
+    return outcome.health;
 }
 std::int32_t damage_lower_bound(float damage) noexcept {
     // Never round a value just below the requested damage upward.

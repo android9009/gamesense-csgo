@@ -209,6 +209,11 @@ bool complete_seed_hit(BallisticEngine& engine, const FinalHitchanceSample& inpu
         return false;
     auto damage_for_pose = [&](std::span<const RageScanHitbox> geometry) {
         float total = 0;
+        // fix111: armor is consumed pellet by pellet within one seed/pose.
+        // Earlier pellets can exhaust it, so later pellets must not see the
+        // starting armor again (the old code was a lower bound there).
+        auto remaining_model = input.damage_model ? *input.damage_model : BulletDamageModel{};
+        float legacy_armor = float(input.legacy_target.armor);
         for (unsigned pellet = 0; pellet < input.complete_spread->pellets; ++pellet) {
             const auto& spread = input.complete_spread->rays[seed][pellet];
             RageVector direction;
@@ -234,15 +239,27 @@ bool complete_seed_hit(BallisticEngine& engine, const FinalHitchanceSample& inpu
                 filter.minimum_damage = 1;
                 trace_ballistic_bullet(engine, input.source, input.origin, hit.position, filter, query);
             }
-            // Retaining the starting armor for each pellet is a lower bound if
-            // earlier pellets exhaust it. Never invent damage from an averaged ray.
+            // fix111: deplete armor per pellet. Never invent damage from an
+            // averaged ray - pellets stay separate traces.
             if (input.damage_model) {
-                total += bullet_health_damage(query.damage, hit.hitgroup, *input.damage_model);
+                total += bullet_health_damage_depleting(query.damage, hit.hitgroup,
+                                                        remaining_model);
             } else {
                 const auto& target = input.legacy_target;
-                const auto scale = hitgroup_damage_scale(target.armor, target.helmet, hit.hitgroup,
+                const auto scale = hitgroup_damage_scale(legacy_armor > 0.0f ? 1 : 0,
+                                                         target.helmet, hit.hitgroup,
                                                          base.weapon_id, base.armor_ratio);
-                total += float(damage_lower_bound(query.damage * scale));
+                const float post = query.damage * scale;
+                total += float(damage_lower_bound(post));
+                if (legacy_armor > 0.0f) {
+                    const float pre =
+                        query.damage * hitgroup_damage_scale(0, target.helmet, hit.hitgroup,
+                                                             base.weapon_id, base.armor_ratio);
+                    const float absorbed = (pre - post) * 0.5f;
+                    if (absorbed > 0.0f)
+                        legacy_armor =
+                            absorbed < legacy_armor ? legacy_armor - absorbed : 0.0f;
+                }
             }
         }
         return total;

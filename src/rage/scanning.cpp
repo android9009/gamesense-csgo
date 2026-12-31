@@ -138,8 +138,17 @@ DamageRayResult damage_ray(const ScanContext& context, BallisticEntity target,
     }
     // Proposal bound only: the final stage traces each pellet separately.
     // Do not let a one-pellet scan eliminate an otherwise viable shotgun shot.
-    if (bullet.reserved > 1 && bullet.reserved <= 16)
-        result.health_damage *= float(bullet.reserved);
+    // fix111: scale by the depleted-armor sum (all pellets assumed to land
+    // on this hitgroup) instead of per-pellet damage x pellet count, which
+    // counted the starting armor once per pellet.
+    if (bullet.reserved > 1 && bullet.reserved <= 16 && result.hit.found &&
+        result.health_damage > 0) {
+        auto remaining = model;
+        float total = 0;
+        for (std::int32_t pellet = 0; pellet < bullet.reserved; ++pellet)
+            total += bullet_health_damage_depleting(bullet.damage, result.hit.hitgroup, remaining);
+        result.health_damage = total;
+    }
     return result;
 }
 RageSpreadBasis spread_basis(const RageVector& axis) noexcept {

@@ -124,9 +124,15 @@ void capture_command_physical_frame(CommandFrame& frame, Command& command,
             std::memset(&frame.bullet_128, 0, sizeof frame.bullet_128);
         }
         if (frame.weapon_id_d8 == 64)
+            // fix111: combined = GetSpread (0.00052) + base inaccuracy measured
+            // in game via m_fAccuracyPenalty at the shot tick (fresh shots:
+            // 0.007947 standing -> 0.0079, 0.004616 ducked -> 0.0046). The old
+            // constants (0.00592/0.00252) understated both stances, so the
+            // compensated samples were tighter than the real dispersion and
+            // R8 hitchance was systematically overestimated.
             frame.field_160 = (read<std::uint32_t>(context.player, o.common.player_flags) & 6u)
-                                  ? 0x3B252696u
-                                  : 0x3BC1FC90u;
+                                  ? 0x3BA7C5ACu // 0.00052 + 0.0046 ducked
+                                  : 0x3C09F40Au; // 0.00052 + 0.0079 standing
         else {
             frame.adjusted_spread_160 = spread;
             bool alternate = false;
