@@ -28,4 +28,14 @@ bool record_is_yaw_spike(const lagcomp::RecordRing& ring, std::uint32_t age) noe
 // fix87: backtrack safety penalty of a history record (lower = easier
 // safe-point hit). Shared by candidate selection and tick ordering.
 float record_safety_penalty(const lagcomp::RecordRing& ring, std::uint32_t age) noexcept;
+// fix131: backtrack choice score = safety penalty + freshness weight per
+// tick from the newest record. Pure penalty preferred stale standing
+// poses (up to the full 0.2s window) over the freshest record; pure
+// recency ignores pose stability (fake flicks, manual-switch boundary
+// ticks). The combined score picks the newest record that is still
+// safe/easy to hit: a settled pose within a few ticks beats a fresh
+// sprint/flick record, but a stale standing pose loses once its age
+// charge outweighs the fresh record's instability. Lower is better.
+inline constexpr float record_backtrack_freshness_per_tick = 4.0f;
+float record_backtrack_score(const lagcomp::RecordRing& ring, std::uint32_t age) noexcept;
 } // namespace skeet::rage

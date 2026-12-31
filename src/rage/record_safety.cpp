@@ -104,4 +104,14 @@ float record_safety_penalty(const lagcomp::RecordRing& ring, std::uint32_t age) 
         penalty += (pitch_instability - record_pitch_flip_degrees) * 0.8f;
     return penalty;
 }
+
+float record_backtrack_score(const lagcomp::RecordRing& ring, std::uint32_t age) noexcept {
+    const float penalty = record_safety_penalty(ring, age);
+    if (penalty == std::numeric_limits<float>::max())
+        return penalty;
+    const auto newest = ring.at(0).header.simulation_tick;
+    const auto age_ticks =
+        std::uint32_t(newest) - std::uint32_t(ring.at(age).header.simulation_tick);
+    return penalty + float(age_ticks) * record_backtrack_freshness_per_tick;
+}
 } // namespace skeet::rage

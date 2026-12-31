@@ -2,7 +2,7 @@
 // Deterministic synthetic record rings; no game, no engine, no network.
 //
 // Build and run:
-//   g++ -std=c++20 -O2 -Iinclude tools/tests/flick_record_safety.cpp src/rage/record_safety.cpp src/lagcomp/interpolation.cpp -o /tmp/flick_record_safety
+//   g++ -std=c++20 -O2 -Iinclude tools/tests/flick_record_safety.cpp src/rage/record_safety.cpp src/lagcomp/interpolation.cpp src/resolver_runtime/view_jitter.cpp -o /tmp/flick_record_safety
 //   /tmp/flick_record_safety
 #include "skeet/rage/record_safety.hpp"
 #include "skeet/lagcomp/interpolation.hpp"

@@ -283,6 +283,9 @@ AcquisitionTargetTicks acquisition_target_ticks(const client::CommandFrame& fram
             if (result.values.size() >= 2) {
                 // fix87: сначала самые безопасные рекорды (по ним проще всего
                 // попасть в сейф-пойнт), при равенстве штрафа - свежее.
+                // fix131: порядок по комбинированному скору (сейф +
+                // свежесть), чтобы первым сканировался новейший удобный
+                // рекорд, а не самый старый стабильный из окна.
                 // fix105: каждый штраф считается один раз на запись вместо
                 // пересчёта внутри компаратора сортировки; значения те же,
                 // порядок после сортировки идентичен.
@@ -298,7 +301,7 @@ AcquisitionTargetTicks acquisition_target_ticks(const client::CommandFrame& fram
                         float penalty = std::numeric_limits<float>::max();
                         for (std::uint32_t age = 0; age < player.history.count; ++age)
                             if (player.history.at(age).header.simulation_tick == tick) {
-                                penalty = record_safety_penalty(player.history, age);
+                                penalty = record_backtrack_score(player.history, age);
                                 break;
                             }
                         scored[i] = {tick, penalty};
@@ -315,7 +318,7 @@ AcquisitionTargetTicks acquisition_target_ticks(const client::CommandFrame& fram
                     const auto penalty_of = [&](std::int32_t tick) {
                         for (std::uint32_t age = 0; age < player.history.count; ++age)
                             if (player.history.at(age).header.simulation_tick == tick)
-                                return record_safety_penalty(player.history, age);
+                                return record_backtrack_score(player.history, age);
                         return std::numeric_limits<float>::max();
                     };
                     std::sort(result.values.begin(), result.values.end(),

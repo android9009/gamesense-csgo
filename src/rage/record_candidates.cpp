@@ -130,15 +130,20 @@ void append_masked_ticks(const lagcomp::RecordRing& ring, std::uint32_t mask, st
             }
     // fix87: одиночная запись - самая безопасная из маски окна
     // (стоячая стабильная поза), а не просто новейшая.
+    // fix131: выбираем новейшую+сейфовую (record_backtrack_score):
+    // штраф безопасности плюс вес свежести за тик от новейшей записи,
+    // чтобы старая стоячая поза не выигрывала у свежей записи только
+    // из-за окна, а фейк-флик/граница мануал-свитча по-прежнему
+    // проигрывали стабильной позе по соседству.
     if (maximum == 1) {
         float best = std::numeric_limits<float>::max();
         std::uint32_t chosen = 0;
         bool found = false;
         for (std::uint32_t i = 0; i < ring.count; ++i)
             if (mask & (1U << (i & 31U))) {
-                const float penalty = record_safety_penalty(ring, i);
-                if (!found || penalty < best) {
-                    best = penalty;
+                const float score = record_backtrack_score(ring, i);
+                if (!found || score < best) {
+                    best = score;
                     chosen = i;
                     found = true;
                 }
