@@ -63,6 +63,8 @@ void initialize_tick_shift_settings(ConfigRegistries& r, TickShiftSettings& c) n
     initialize_boolean_config(d, c.double_tap, 0x0889939F);
     initialize_hotkey_config(r, c.double_tap_key, 0x67C9986D, 0x1B, HotkeyMode::hold);
     initialize_integer_config(d, c.double_tap_mode, 0x31E2D7DD, 0);
+    initialize_boolean_config(d, c.revolver_defensive_dt, 0x52445601);
+    initialize_integer_config(d, c.revolver_defensive_choke, 0x52445602, 7);
 }
 void initialize_shot_log_settings(ConfigRegistries& r, ShotLogSettings& c) noexcept {
     initialize_boolean_config(r.descriptors, c.spread_misses, 0xE82BE8DD);

@@ -205,6 +205,16 @@ void process_tick_shift_runtime(TickShiftRuntimeState& runtime, client::CommandF
     const bool previous_shift = state.last_command == *bindings.last_outgoing;
     auto pending = pending_tick_shift_commands(state, *bindings.choked_commands);
     select_mode(state, player, settings, bindings, flags);
+    // fix121: custom defensive double tap for the R8. The native paths
+    // below hard-exclude weapon 64 from every defensive flush; with the
+    // Rage/Other checkbox on they treat the revolver like other guns.
+    // The choke override makes the cheat hold its own fake lag (slider
+    // ticks) while defensive double tap is armed, instead of the DT
+    // group's fake-lag limit.
+    const bool revolver_defensive = revolver_defensive_active(
+        settings.controls.settings, frame.weapon_id_d8, state.mode == 1);
+    if (revolver_defensive)
+        state.minimum = revolver_defensive_choke_ticks(settings.controls.settings);
     bool shifting = false;
     if (state.mode == 0) {
         if (state.available > 0) {
@@ -246,10 +256,11 @@ void process_tick_shift_runtime(TickShiftRuntimeState& runtime, client::CommandF
             (move.forward_move * move.forward_move + move.side_move * move.side_move) +
             move.up_move * move.up_move;
         if (state.mode == 1 && state.available >= state.limit &&
-            tick_shift_double_tap_setting(settings) == 1 &&
+            (tick_shift_double_tap_setting(settings) == 1 || revolver_defensive) &&
             (classified_weapon(bindings, weapon) || frame.weapon_kind_124 == 9 ||
-             frame.weapon_kind_124 == 0) &&
-            frame.weapon_id_d8 != 64 && !previous_low_health && health_steps < 6 &&
+             frame.weapon_kind_124 == 0 || revolver_defensive) &&
+            (frame.weapon_id_d8 != 64 || revolver_defensive) && !previous_low_health &&
+            health_steps < 6 &&
             !(state.flags & 8U) && !(command.movement.buttons & 0x801U) &&
             (frame.scalar_c0 > 2.0f || magnitude > 16.0f) &&
             runtime.last_flush_command_134 < *bindings.command_ack && !shot_window(state, bindings))
@@ -292,6 +303,10 @@ void process_tick_shift_runtime(TickShiftRuntimeState& runtime, client::CommandF
                             state.flags = (state.flags & ~1U) | 8U;
                             force_send(flags);
                         } else if ((frame.weapon_id_d8 == 64 && (command.movement.buttons & 1U)) ||
+                                   // fix121: defensive revolver release on the force-
+                                   // defensive tick (attack2 shot, peek predicted).
+                                   (revolver_defensive && (command.movement.buttons & 0x800U) &&
+                                    (flags & 0x80000U)) ||
                                    (tick_shift_double_tap_setting(settings) == 1 &&
                                     shot_window(state, bindings))) {
                             state.flags = (state.flags & ~1U) | 8U;
@@ -302,8 +317,10 @@ void process_tick_shift_runtime(TickShiftRuntimeState& runtime, client::CommandF
                     state.timer_124 = 0.5f;
                 }
             }
-            if (state.available >= state.limit && tick_shift_double_tap_setting(settings) == 1 &&
-                frame.weapon_id_d8 != 64 && (state.flags & 8U) && (flags & 0x20000U) &&
+            if (state.available >= state.limit &&
+                (tick_shift_double_tap_setting(settings) == 1 || revolver_defensive) &&
+                (frame.weapon_id_d8 != 64 || revolver_defensive) && (state.flags & 8U) &&
+                (flags & 0x20000U) &&
                 shot_window(state, bindings)) {
                 state.flags &= ~1U;
                 force_send(flags);
@@ -314,7 +331,8 @@ void process_tick_shift_runtime(TickShiftRuntimeState& runtime, client::CommandF
             state.flags |= 0x10U;
         }
         if (state.available >= state.limit && send_packet && (state.flags & 0x10U) &&
-            !(state.flags & 0x20U) && (state.flags & 4U) && frame.weapon_id_d8 != 64 &&
+            !(state.flags & 0x20U) && (state.flags & 4U) &&
+            (frame.weapon_id_d8 != 64 || revolver_defensive) &&
             frame.weapon_kind_124 != 9) {
             if (!(frame.flags & 0x20000000U) &&
                 runtime.last_flush_command_134 < *bindings.command_ack)

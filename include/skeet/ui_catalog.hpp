@@ -9,7 +9,7 @@ struct ConfigName {
     std::u16string_view label;
 };
 // Recovered text/config identities. This does not reconstruct control construction.
-inline constexpr std::array<ConfigName, 169> config_names = {{
+inline constexpr std::array<ConfigName, 171> config_names = {{
     {0x23060EC5u, u"Enabled"},
     {0x65E86322u, u"Target selection"},
     {0x5B900854u, u"Target hitbox"},
@@ -29,6 +29,8 @@ inline constexpr std::array<ConfigName, 169> config_names = {{
     {0x0889939Fu, u"Double tap"},
     {0x3F69C17Cu, u"Double tap hit chance"},
     {0x2B56E048u, u"Double tap fake lag limit"},
+    {0x52445601u, u"Revolver defensive double tap"},
+    {0x52445602u, u"Revolver defensive choke"},
     {0x9FBDD0E6u, u"Double tap quick stop"},
     {0x9E2B2E76u, u"Automatic scope"},
     {0x4C1B7E92u, u"Duck peek assist"},

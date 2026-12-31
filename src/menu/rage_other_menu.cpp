@@ -14,6 +14,7 @@ constexpr Requirement requirements[] = {
     {0x2B385DC7, ConfigType::integer}, {0x141C9037, ConfigType::boolean},
     {0xEC178029, ConfigType::hotkey},  {0x4F67FC33, ConfigType::integer},
     {0xC9FCBE4B, ConfigType::color},   {0x4CB8E4AA, ConfigType::integer},
+    {0x52445601, ConfigType::boolean}, {0x52445602, ConfigType::integer},
 };
 }
 RageOtherMenu::RageOtherMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentities& identities)
@@ -24,8 +25,8 @@ RageOtherMenu::RageOtherMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentit
     // остаются доступными скриптам здесь, но на экране их нет.
     category_.add_script_stub(u"Delay shot", 3, true, identities);
     category_.movable = category_.resizable = false;
-    storage_.reserve(14);
-    bindings_.reserve(16);
+    storage_.reserve(16);
+    bindings_.reserve(18);
     auto checkbox = [&](std::uint32_t hash, std::u16string_view label) -> Checkbox& {
         return add<Checkbox>(category_, hash, label, value<BooleanConfig>(settings, hash),
                              identities);
@@ -38,6 +39,14 @@ RageOtherMenu::RageOtherMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentit
     checkbox(0x64715C40, u"Automatic penetration");
     checkbox(0x86BFE317, u"Silent aim");
     checkbox(0x63660060, u"Remove recoil");
+    // fix121: custom defensive double tap for the R8 Revolver. The choke
+    // slider sets how many ticks of fake lag the cheat holds itself
+    // while defensive DT is armed (native DT fake-lag limit untouched).
+    // No dependency tie: the slider stays visible like the mitigations
+    // row below (dependency slots in this category are crash-prone).
+    checkbox(0x52445601, u"Revolver defensive double tap");
+    add<Slider>(category_, 0x52445602, u"Revolver defensive choke", 1, 14,
+                value<IntegerConfig>(settings, 0x52445602), true, 0, 1.0f, identities);
     // Double tap is per weapon group now and lives in the Aimbot sheet with its
     // key, mode and value sliders; the global sheet keeps no copy of it.
     quick_peek_ = std::make_unique<QuickPeekMenu>(category_, settings, identities);

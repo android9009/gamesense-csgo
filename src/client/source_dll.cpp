@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix120 (revolver prediction 32 ticks ahead just in case: cock lead 16->32 ticks so the legacy cycle starts when a predicted opportunity is within cock+32, and the opportunity scan horizon widened by an extra 32 ticks beyond cock+lead+24; fix119 no-opportunity legacy fallback and fix118 extrapolation cap untouched)");
+    skeet::engine::debug_log_line("build: inventory-fix121 (custom defensive double tap for the R8 Revolver: Rage/Other checkbox + choke slider 1..14 - with DT active the cheat holds its own fake-lag choke and the native tick-shift paths lift their weapon-64 exclusions for the revolver defensive flush/release, so the shot goes out as a defensive shifted shot on the predicted peek tick; other weapons and checkbox off keep verbatim native behavior)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;

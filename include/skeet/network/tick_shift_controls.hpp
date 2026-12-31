@@ -1,6 +1,7 @@
 #pragma once
 #include "tick_shift_runtime.hpp"
 #include "skeet/rage/settings.hpp"
+#include <algorithm>
 #include <stdexcept>
 
 namespace skeet::network {
@@ -34,5 +35,18 @@ inline std::int32_t tick_shift_fake_lag_setting(const TickShiftRuntimeSettings& 
 }
 inline std::int32_t tick_shift_double_tap_setting(const TickShiftRuntimeSettings& settings) noexcept {
     return settings.controls.settings.double_tap_mode.value;
+}
+// fix121: custom defensive double tap for the R8 (weapon id 64). Active
+// only with the Rage/Other checkbox on, the revolver out, and the tick
+// shift runtime in double-tap mode (mode 1, its key held). The choke
+// slider clamps to 1..14 ticks of self fake lag while defensive holds.
+inline bool revolver_defensive_active(const rage::TickShiftSettings& settings,
+                                      std::int32_t weapon_id,
+                                      bool double_tap_mode) noexcept {
+    return settings.revolver_defensive_dt.value && weapon_id == 64 && double_tap_mode;
+}
+inline std::int32_t revolver_defensive_choke_ticks(
+    const rage::TickShiftSettings& settings) noexcept {
+    return std::clamp(settings.revolver_defensive_choke.value, 1, 14);
 }
 } // namespace skeet::network

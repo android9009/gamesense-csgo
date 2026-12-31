@@ -119,6 +119,15 @@ struct TickShiftSettings {
     BooleanConfig double_tap; // +0BC
     HotkeyConfig double_tap_key; // +0D0; Escape, hold
     IntegerConfig double_tap_mode; // +0F8; 0
+    // fix121: custom defensive double tap for the R8 Revolver (Rage/Other).
+    // Native tick shift hard-excludes weapon 64 from every defensive
+    // flush; with this checkbox on, tick_shift_runtime treats the
+    // revolver like other guns for the defensive paths and holds its own
+    // fake-lag choke (revolver_defensive_choke ticks) while double tap
+    // is active, so the shot goes out as a defensive shifted shot on the
+    // predicted peek tick while packets are choked.
+    BooleanConfig revolver_defensive_dt;
+    IntegerConfig revolver_defensive_choke; // ticks, clamped 1..14 in runtime
 };
 struct ShotLogSettings {
     BooleanConfig spread_misses; // owner 0x4347F708, +038; true
