@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix116 (bullet tracer endpoint fixed: segment now ends at the last recorded trace surface - through penetrations to the enemy body - instead of the first wall face; dormant DA indicator fixed: any_dormant is published before weapon/cooldown gates and counts every dormant alive enemy, not only frozen-snapshot firing candidates, so red only shows when no dormant enemy exists)");
+    skeet::engine::debug_log_line("build: inventory-fix117 (revolver hitchance constants reverted to the originals at user request: rage combined 0.00592 stand / 0.00252 duck, legit inaccuracy 0.0077 / 0.003 - the fix111 logged-penalty alignment for the R8 is undone; shotgun per-pellet armor depletion from fix111 stays)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;

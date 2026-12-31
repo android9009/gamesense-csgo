@@ -47,9 +47,9 @@ bool evaluate_trigger_samples(BallisticEngine& engine, const ProfileState& setti
         required = 1;
     auto parameters = input.spread;
     if (parameters.weapon_id == 64) {
-        // fix111: same logged R8 inaccuracy floors as legit/accuracy.cpp.
+        // fix117: original constants restored (see legit/accuracy.cpp).
         parameters.spread = 0.00052f;
-        parameters.inaccuracy = (input.weapon_flags_7c & 6u) ? 0.0046f : 0.0079f;
+        parameters.inaccuracy = (input.weapon_flags_7c & 6u) ? 0.003f : 0.0077f;
         parameters.fire_mode = 0;
     }
     parameters.pellet_count = 1;

@@ -70,10 +70,10 @@ std::array<Vector, 32> accuracy_spread_directions(const rage::SpreadParameters& 
                                                   const RageTrigonometry& math) {
     auto parameters = input;
     if (parameters.weapon_id == 64) {
-        // fix111: inaccuracy aligned with in-game m_fAccuracyPenalty floors
-        // (0.007947 standing / 0.004616 ducked) and with the rage constants.
+        // fix117: original constants restored at user request (fix111
+        // logged-penalty alignment reverted for the revolver).
         parameters.spread = 0.00052f;
-        parameters.inaccuracy = (flags & 6u) ? 0.0046f : 0.0079f;
+        parameters.inaccuracy = (flags & 6u) ? 0.003f : 0.0077f;
         parameters.fire_mode = 0;
     }
     parameters.pellet_count = 1;
