@@ -366,6 +366,25 @@ void HistoryRecordingRuntime::record_players(void* local, HistoryRecordingScratc
                     owner.native.flags |= 0x200u;
                     write(&owner.native, 0x1D8,
                           sample_receive_tick(entity.engine, entity.receive_interval));
+                    // fix96: simtime regression = enemy defensive/tickbase
+                    // shift ended. Records stamped ahead of the regressed
+                    // clock are the shifted peek segment - server lagcomp
+                    // can never rewind to them with a normally stamped
+                    // command, and they poison the ring head (selection,
+                    // extrapolation, jitter). Drop that segment so the
+                    // ring head is the last valid pre-shift record.
+                    const auto head_tick = owner.history.at(0).header.simulation_tick;
+                    if (subtract(head_tick, tick) <= 64) {
+                        while (owner.history.count &&
+                               owner.history.at(0).header.simulation_tick > tick) {
+                            auto* stale = owner.history.records[owner.history.first];
+                            owner.history.records[owner.history.first] = nullptr;
+                            owner.history.first = (owner.history.first + 1u) & 31u;
+                            --owner.history.count;
+                            if (stale)
+                                b.records.release(*stale);
+                        }
+                    }
                 }
             }
             ResolverDetectionState detection{bool(player_table[table_offset + 6]),
