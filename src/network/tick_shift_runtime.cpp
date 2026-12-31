@@ -227,6 +227,21 @@ void process_tick_shift_runtime(TickShiftRuntimeState& runtime, client::CommandF
                                  ((frame.flags & 2U) && (buttons_now & 0x800U) &&
                                   (frame.weapon_id_d8 == 64 || frame.weapon_kind_124 == 0));
     const bool revolver_defensive_shot = revolver_defensive && revolver_firing;
+    // fix124: a moving peek is the other legitimate defensive case. The
+    // fix123 shot gate alone killed it - on peek ticks rage has usually
+    // not committed yet (enemy not hittable yet), so the flush that made
+    // defensive work while moving (fix121 movement flush) never ran and
+    // fake lag did not engage at the peek. Allow the flush/send paths
+    // when moving (previous-command magnitude / scalar, same signals
+    // the movement flush itself uses); stationary cock ticks stay
+    // behind the firing gate, so no un-aimed attacks are flushed there.
+    // Clone attacks remain stripped whenever rage did not commit.
+    const auto& previous_move = frame.previous_command.movement;
+    const float previous_magnitude = previous_move.forward_move * previous_move.forward_move +
+                                     previous_move.side_move * previous_move.side_move +
+                                     previous_move.up_move * previous_move.up_move;
+    const bool revolver_moving = frame.scalar_c0 > 2.0f || previous_magnitude > 16.0f;
+    const bool revolver_defensive_peek = revolver_defensive && (revolver_firing || revolver_moving);
     bool shifting = false;
     if (state.mode == 0) {
         if (state.available > 0) {
@@ -268,10 +283,10 @@ void process_tick_shift_runtime(TickShiftRuntimeState& runtime, client::CommandF
             (move.forward_move * move.forward_move + move.side_move * move.side_move) +
             move.up_move * move.up_move;
         if (state.mode == 1 && state.available >= state.limit &&
-            (tick_shift_double_tap_setting(settings) == 1 || revolver_defensive_shot) &&
+            (tick_shift_double_tap_setting(settings) == 1 || revolver_defensive) &&
             (classified_weapon(bindings, weapon) || frame.weapon_kind_124 == 9 ||
-             frame.weapon_kind_124 == 0 || revolver_defensive_shot) &&
-            (frame.weapon_id_d8 != 64 || revolver_defensive_shot) && !previous_low_health &&
+             frame.weapon_kind_124 == 0 || revolver_defensive) &&
+            (frame.weapon_id_d8 != 64 || revolver_defensive) && !previous_low_health &&
             health_steps < 6 &&
             !(state.flags & 8U) && !(command.movement.buttons & 0x801U) &&
             (frame.scalar_c0 > 2.0f || magnitude > 16.0f) &&
@@ -317,7 +332,7 @@ void process_tick_shift_runtime(TickShiftRuntimeState& runtime, client::CommandF
                         } else if ((frame.weapon_id_d8 == 64 && (command.movement.buttons & 1U)) ||
                                    // fix121: defensive revolver release on the force-
                                    // defensive tick (attack2 shot, peek predicted).
-                                   (revolver_defensive_shot && (command.movement.buttons & 0x800U) &&
+                                   (revolver_defensive_peek && (command.movement.buttons & 0x800U) &&
                                     (flags & 0x80000U)) ||
                                    (tick_shift_double_tap_setting(settings) == 1 &&
                                     shot_window(state, bindings))) {
@@ -330,8 +345,8 @@ void process_tick_shift_runtime(TickShiftRuntimeState& runtime, client::CommandF
                 }
             }
             if (state.available >= state.limit &&
-                (tick_shift_double_tap_setting(settings) == 1 || revolver_defensive_shot) &&
-                (frame.weapon_id_d8 != 64 || revolver_defensive_shot) && (state.flags & 8U) &&
+                (tick_shift_double_tap_setting(settings) == 1 || revolver_defensive_peek) &&
+                (frame.weapon_id_d8 != 64 || revolver_defensive_peek) && (state.flags & 8U) &&
                 (flags & 0x20000U) &&
                 shot_window(state, bindings)) {
                 state.flags &= ~1U;
@@ -344,7 +359,7 @@ void process_tick_shift_runtime(TickShiftRuntimeState& runtime, client::CommandF
         }
         if (state.available >= state.limit && send_packet && (state.flags & 0x10U) &&
             !(state.flags & 0x20U) && (state.flags & 4U) &&
-            (frame.weapon_id_d8 != 64 || revolver_defensive_shot) &&
+            (frame.weapon_id_d8 != 64 || revolver_defensive_peek) &&
             frame.weapon_kind_124 != 9) {
             if (!(frame.flags & 0x20000000U) &&
                 runtime.last_flush_command_134 < *bindings.command_ack)

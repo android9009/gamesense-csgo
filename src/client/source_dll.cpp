@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix123 (revolver defensive no longer shoots under itself: the fix121 defensive flush/send/clone paths are now gated on the rage firing-commit predicate (frame 0x100000 / 0x400+attack1 / 2+attack2-R8), so they only run on commands rage actually aimed - plain cock-hold/release ticks no longer flush or clone attacks into raw/anti-aim angles; the self fake-lag choke still holds and recharge dummies strip attack bits on un-aimed defensive commands)");
+    skeet::engine::debug_log_line("build: inventory-fix124 (revolver defensive peek restored for moving ticks: the fix123 firing-commit gate killed the peek case where rage has not committed yet, so the movement flush is back to plain revolver_defensive and the attack2/shot-window/defensive flush paths use committed-or-moving - defensive engages again while peeking/moving, stationary un-aimed cock ticks stay gated so nothing shoots into the ground)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;

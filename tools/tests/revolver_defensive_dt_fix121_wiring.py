@@ -65,12 +65,12 @@ check("const bool revolver_defensive = revolver_defensive_active(" in rt,
       "runtime computes revolver_defensive once")
 check("state.minimum = revolver_defensive_choke_ticks(settings.controls.settings);" in rt,
       "self fake-lag choke override from slider")
-check("(frame.weapon_id_d8 != 64 || revolver_defensive_shot)" in rt,
-      "native weapon-64 exclusions lifted only under revolver_defensive_shot (fix123)")
-check("(revolver_defensive_shot && (command.movement.buttons & 0x800U)" in rt,
+check("(frame.weapon_id_d8 != 64 || revolver_defensive)" in rt,
+      "movement flush exclusion lifted under revolver_defensive (fix124)")
+check("(revolver_defensive_peek && (command.movement.buttons & 0x800U)" in rt,
       "defensive attack2 release path on force-defensive tick")
 check(rt.count("revolver_defensive") >= 6, "all defensive flush paths gated")
-check("(frame.weapon_id_d8 != 64 || revolver_defensive_shot) && !previous_low_health" in rt,
+check("(frame.weapon_id_d8 != 64 || revolver_defensive) && !previous_low_health" in rt,
       "movement flush exclusion rewritten")
 
 owner = read("src/network/tick_shift_command_owner.cpp")
