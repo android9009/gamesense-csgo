@@ -11,6 +11,15 @@ constexpr float degrees = 57.2957763671875f;
 float negate(float value) noexcept {
     return std::bit_cast<float>(std::bit_cast<std::uint32_t>(value) ^ 0x80000000u);
 }
+// fix98: порог, выше которого разница animation yaw между соседними
+// рекордами считается флипом позы (defensive AA / flick / fake flick), а не
+// обычным поворотом. 30 градусов — тот же порог, что был в fix86.
+constexpr float kYawFlipDegrees = 30.0f;
+float yaw_flip_delta(float first, float second) noexcept {
+    if (!std::isfinite(first) || !std::isfinite(second))
+        return 180.0f;
+    return std::fabs(std::remainder(first - second, 360.0f));
+}
 Vector interpolated_angles(float first, float second, float fraction, const RotationMath& math) {
     if (first == second)
         return {0.0f, first, 0.0f};
@@ -109,6 +118,21 @@ const LagRecord* history_interpolation_source(const RecordRing& ring, std::uint3
     const float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2];
     if ((y * y + x * x) + z * z > 4096.0f)
         return nullptr;
+    // fix98: не интерполировать через флип позы (defensive AA / flick / fake
+    // flick): между противоположными сторонами средняя поза не совпадает ни с
+    // одной серверной позой. То же для альтернативных гипотез, когда у обоих
+    // рекордов они есть. Берём выбранный рекорд как есть.
+    if (!(yaw_flip_delta(selected.header.animation_yaw, older.header.animation_yaw) <=
+          kYawFlipDegrees))
+        return nullptr;
+    if ((selected.header.flags & older.header.flags & 0x80U) != 0)
+        for (unsigned variant = 0; variant != 3; ++variant) {
+            const auto old_yaw = std::bit_cast<float>(older.alternatives[variant].state[0]);
+            const auto new_yaw =
+                std::bit_cast<float>(selected.alternatives[variant].state[0]);
+            if (!(yaw_flip_delta(old_yaw, new_yaw) <= kYawFlipDegrees))
+                return nullptr;
+        }
     return &older;
 }
 float interpolate_history_fields(LagRecord& destination, const LagRecord& newer,

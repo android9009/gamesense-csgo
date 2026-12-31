@@ -1,6 +1,7 @@
 #pragma once
 #include "skeet/client/command_frame.hpp"
 #include "skeet/client/player_state.hpp"
+#include "skeet/rage/record_safety.hpp"
 #include <vector>
 #include <optional>
 
@@ -25,9 +26,6 @@ struct RecordCandidateBindings {
 // supplied by the acquisition owner; the network index still comes from the
 // actual target virtual. Its nonzero index resolves the supplied PlayerState.
 // Rings contain at most32 nonnull records.
-// fix87: backtrack safety penalty of a history record (lower = easier
-// safe-point hit). Shared by candidate selection and tick ordering.
-float record_safety_penalty(const lagcomp::RecordRing&, std::uint32_t age) noexcept;
 void append_target_record_ticks(const client::CommandFrame&, void* target, client::PlayerState&,
                                 std::uint32_t maximum,
                                 const RecordCandidateBindings&,
