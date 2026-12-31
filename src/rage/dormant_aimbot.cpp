@@ -79,9 +79,28 @@ bool publish_dormant_stop(const DormantAimbotBindings& b, float time) noexcept {
 }
 } // namespace
 
+DormantIndicatorState& dormant_indicator_state() noexcept {
+    static DormantIndicatorState state;
+    return state;
+}
+
 void process_dormant_aimbot(const DormantAimbotBindings& b) noexcept {
     const auto& settings = b.settings;
-    if (!settings.dormant_aimbot.value || !b.weapon || !b.local_player)
+    auto& indicator = dormant_indicator_state();
+    if (!settings.dormant_aimbot.value) {
+        indicator.active = false;
+        return;
+    }
+    // Per-weapon key gate (mirrors delay shot in preamble.cpp): no key
+    // assigned -> the checkbox alone decides.
+    const auto& binding = settings.dormant_key.value.binding;
+    if ((binding.packed >> 2) != 0 && !hotkey_active(binding, b.input)) {
+        indicator.active = false;
+        return;
+    }
+    indicator.active = true;
+    indicator.now_command = b.rotation_key;
+    if (!b.weapon || !b.local_player)
         return;
     const auto& scanner = b.scanner;
     const auto definition = field<std::uint16_t>(b.weapon, scanner.weapon_item_offset);
@@ -124,6 +143,7 @@ void process_dormant_aimbot(const DormantAimbotBindings& b) noexcept {
             continue;
         candidates[count++] = {target, owner};
     }
+    indicator.any_dormant = count > 0;
     if (!count)
         return;
     const auto& chosen = candidates[std::uint32_t(b.rotation_key) % count];
@@ -132,7 +152,40 @@ void process_dormant_aimbot(const DormantAimbotBindings& b) noexcept {
         return;
     const auto& eye = scanner.origin;
     const auto& origin = snapshot.header.origin;
-    const float dx = origin[0] - eye[0], dy = origin[1] - eye[1], dz = origin[2] - eye[2];
+    // fix106: velocity prediction of the frozen pose (rxd dormant aimbot
+    // logic, native): while dormancy is fresh (< 1s) extrapolate the last
+    // velocity - slow targets 0.4s worth, fast targets 8 ticks - with
+    // gravity integration when airborne. Older snapshots keep the static
+    // pose. The bullet damage trace below still validates every shifted
+    // point, so a prediction into a wall simply deals no damage.
+    float shift_x = 0.0f, shift_y = 0.0f, shift_z = 0.0f;
+    {
+        const auto age_ticks =
+            std::uint32_t(next_tick) - std::uint32_t(snapshot.header.simulation_tick);
+        const float age = float(age_ticks) * b.interval;
+        const auto& velocity = snapshot.header.velocity;
+        const float vx = velocity[0], vy = velocity[1];
+        const float speed = std::sqrt(vx * vx + vy * vy);
+        if (age < 1.0f && b.interval > 0.0f && std::isfinite(speed) &&
+            std::isfinite(velocity[2])) {
+            std::int32_t ticks = speed < 90.0f ? std::int32_t(0.4f / b.interval) : 8;
+            if (ticks > 64)
+                ticks = 64;
+            if (ticks > 0) {
+                float vz = velocity[2];
+                const bool on_ground = (snapshot.header.player_flags & 1u) != 0;
+                for (std::int32_t i = 0; i < ticks; ++i) {
+                    if (!on_ground)
+                        vz -= b.gravity * b.interval;
+                    shift_z += vz * b.interval;
+                }
+                shift_x = vx * b.interval * float(ticks);
+                shift_y = vy * b.interval * float(ticks);
+            }
+        }
+    }
+    const float dx = origin[0] + shift_x - eye[0], dy = origin[1] + shift_y - eye[1],
+              dz = origin[2] + shift_z - eye[2];
     if (dx * dx + dy * dy + dz * dz > 9000000.0f) // 3000u sanity bound
         return;
 
@@ -147,13 +200,17 @@ void process_dormant_aimbot(const DormantAimbotBindings& b) noexcept {
     const auto filter = native_filter.binding();
     BallisticClipSet clip{};
 
+    // fix106: best-damage point wins (like rxd picking its max-damage
+    // hitbox) instead of the first point that merely clears the minimum.
     bool locked = false;
     BallisticVector point{};
-    for (std::uint32_t hitbox = 0; hitbox < 19 && !locked; ++hitbox) {
+    float best_damage = 0.0f;
+    for (std::uint32_t hitbox = 0; hitbox < 19; ++hitbox) {
         if (!(b.hitbox_mask & (1u << hitbox)))
             continue;
         const auto& matrix = snapshot.matrices[hitbox];
-        const BallisticVector center{matrix.rows[0][3], matrix.rows[1][3], matrix.rows[2][3]};
+        const BallisticVector center{matrix.rows[0][3] + shift_x, matrix.rows[1][3] + shift_y,
+                                     matrix.rows[2][3] + shift_z};
         if (!std::isfinite(center[0]) || !std::isfinite(center[1]) ||
             !std::isfinite(center[2]))
             continue;
@@ -176,15 +233,16 @@ void process_dormant_aimbot(const DormantAimbotBindings& b) noexcept {
             const auto damage = final_bullet_damage(
                 query.damage, query.armor_ratio, std::bit_cast<std::int32_t>(query.reserved),
                 weapon_id, dormant_hitgroup(hitbox), info.armor, info.helmet);
-            if (damage >= minimum_damage) {
+            if (damage >= minimum_damage && damage > best_damage) {
+                best_damage = damage;
                 locked = true;
                 point = candidate;
-                break;
             }
         }
     }
     if (!locked)
         return;
+    indicator.last_lock_command = b.rotation_key;
 
     publish_dormant_stop(b, time);
     if (is_sniper(weapon_id) && !(b.frame.flags & 0x4000U))

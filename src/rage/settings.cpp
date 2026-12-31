@@ -29,9 +29,6 @@ void initialize_global_settings(ConfigRegistries& r, GlobalSettings& c) noexcept
     initialize_boolean_config(d, c.reduce_aim_step, 0x4034958C);
     initialize_integer_config(d, c.aim_step_limit, 0x20E889DE, 15);
     initialize_boolean_config(d, c.pattern_recoil_correction, 0xA434F7C7);
-    initialize_boolean_config(d, c.dormant_aimbot, 0xD04A7B01);
-    initialize_integer_config(d, c.dormant_hit_chance, 0xD04A7B02, 90);
-    initialize_integer_config(d, c.dormant_minimum_damage, 0xD04A7B03, 10);
 }
 void initialize_aimbot_settings(ConfigRegistries& r, AimbotSettings& c) noexcept {
     auto& d = r.descriptors;

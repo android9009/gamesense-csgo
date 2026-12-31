@@ -59,14 +59,9 @@ struct GlobalSettings {
                                  0}; // 0x4346708C; CRT default 15
     BooleanConfig pattern_recoil_correction{
         {{nullptr, nullptr, 0xA434F7C7u}, 1, ConfigType::boolean, 0}, 0}; //0x43467CA4
-    // fix100: dormant aimbot (traces the frozen last-valid pose of dormant
-    // enemies). Hitboxes come from the regular weapon hitbox selection.
-    BooleanConfig dormant_aimbot{
-        {{nullptr, nullptr, 0xD04A7B01u}, 1, ConfigType::boolean, 0}, 0};
-    IntegerConfig dormant_hit_chance{
-        {{nullptr, nullptr, 0xD04A7B02u}, 4, ConfigType::integer, 0}, 0}; // percent
-    IntegerConfig dormant_minimum_damage{
-        {{nullptr, nullptr, 0xD04A7B03u}, 4, ConfigType::integer, 0}, 0};
+    // fix106: the fix100 global dormant fields were never read (per-weapon
+    // AimbotSettings owns dormant since fix102) - removed to avoid the
+    // duplicate hash registrations.
 };
 
 // Configuration subset of owner 0x434803BC. Its visualization descriptors

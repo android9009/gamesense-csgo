@@ -443,6 +443,19 @@ void draw_extra_indicators(ui::RenderQueue& queue, void* local, std::int32_t& cu
         esp::draw_indicator(context.scripts,queue,cursor,text,indicator_gradient(low,high,fraction),
                             context.indicator_layout,-1,-1.f);
     }
+    // fix106: dormant aimbot indicator (completes the fix102 menu option -
+    // the draw/state wiring never actually landed): white idle, green
+    // while a dormant point is locked, red with no dormant enemies.
+    if ((mask&8192u) && active(0x861E7F9Au)) {
+        const auto& dormant=rage::dormant_indicator_state();
+        if (dormant.active) {
+            const auto since=dormant.now_command-dormant.last_lock_command;
+            const bool locked=dormant.any_dormant && since>=0 && since<=32;
+            const auto color=!dormant.any_dormant ? 0xFFFF0032u : (locked ? 0xFF8FC215u : 0xC8FFFFFFu);
+            esp::draw_indicator(context.scripts,queue,cursor,"DA",color,
+                                context.indicator_layout,-1,-1.f);
+        }
+    }
 }
 void SIMPLE_HUD draw_ping(void*, ui::RenderQueue* queue, void* local, std::int32_t* cursor) {
     const auto& context = *process_context;

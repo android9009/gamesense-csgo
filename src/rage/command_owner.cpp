@@ -246,7 +246,8 @@ void process_rage_command(CommandOwner& owner, client::CommandFrame& original, v
                                 owner.phase2.interval,
                                 owner.preamble.scheduler_flags,
                                 owner.preamble.input,
-                                std::bit_cast<std::int32_t>(frame.command_number_ac)});
+                                std::bit_cast<std::int32_t>(frame.command_number_ac),
+                                800.0f});
     }
     const auto tail =
         continue_after_target_firing(state, preamble, storage, batch, firing, player, continuation);

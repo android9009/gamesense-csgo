@@ -24,7 +24,19 @@ struct DormantAimbotBindings {
     std::uint32_t& scheduler_flags; // native quick-stop request word
     InputBitmap input;
     std::int32_t rotation_key; // advancing command counter
+    float gravity = 800.0f;    // standard sv_gravity for airborne prediction
 };
 
 void process_dormant_aimbot(const DormantAimbotBindings&) noexcept;
+
+// fix102/106: HUD "DA" indicator state (Feature indicators bit 8192),
+// updated by every dormant command pass. locked for display = a dormant
+// point passed the damage gate within the last 32 commands.
+struct DormantIndicatorState {
+    bool active = false;
+    bool any_dormant = false;
+    std::int32_t now_command = 0;
+    std::int32_t last_lock_command = -1000000;
+};
+DormantIndicatorState& dormant_indicator_state() noexcept;
 } // namespace skeet::rage
