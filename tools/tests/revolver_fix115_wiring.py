@@ -24,7 +24,7 @@ check("revolver_release_viable" not in seg and "release_grace" not in seg,
 check("weapon_state_9e2078a1) == 208" in seg, "legacy cock-complete condition")
 check("buttons |= 0x800u;" in seg, "legacy release: attack2 on cock complete")
 check("} else\n        buttons |= 1u;" in seg, "legacy hold: attack1 while cocking")
-check(seg.index("revolver_should_start_cock") < seg.index("buttons |= 0x800u;"),
+check(seg.index("revolver_cock_suppressed") < seg.index("buttons |= 0x800u;"),
       "prediction gate sits before (outside) the legacy mechanics")
 check("revolver_predict_opportunity" in seg and "revolver_cock_lead_ticks" in seg,
       "prediction window includes the 16-tick lead")

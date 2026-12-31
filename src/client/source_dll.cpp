@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix118 (weapon extrapolation capped at one tick in every branch: plan ticks, linear extrapolation gap and the movement-model pattern/loop - the cheat no longer predicts poses many ticks into the future on ping spikes; an extrapolated record now surfaces as a -1 backtrack tick)");
+    skeet::engine::debug_log_line("build: inventory-fix119 (revolver standing-hold click: the cock-start gate now suppresses only for a concrete predicted opportunity beyond cock+lead; with no predicted opportunity - e.g. standing still with enemies elsewhere on the map - the verbatim legacy skeet cock cycle starts again instead of the fix115 any_track gate blocking the click forever)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;

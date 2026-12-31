@@ -229,4 +229,19 @@ inline bool revolver_should_start_cock(const RevolverPrediction& prediction, std
            (prediction.opportunity_tick - cock_ticks - lead_ticks) <= now;
 }
 
+// fix119: prediction may only DELAY the legacy cock start when it found a
+// concrete opportunity that is still further out than cock+lead. "No
+// opportunity predicted" (opportunity_tick < 0, e.g. standing still
+// holding an angle with enemies elsewhere on the map) must NOT suppress
+// the cycle - the legacy skeet cocking runs as the fallback, exactly
+// like the original code. The fix115 gate conflated the two cases
+// (should_start is also false for -1), so any_track alone blocked the
+// click forever whenever no case A-D fired.
+inline bool revolver_cock_suppressed(const RevolverPrediction& prediction, std::int32_t now,
+                                     std::int32_t cock_ticks,
+                                     std::int32_t lead_ticks = revolver_cock_lead_ticks) noexcept {
+    return prediction.opportunity_tick >= 0 &&
+           !revolver_should_start_cock(prediction, now, cock_ticks, lead_ticks);
+}
+
 } // namespace skeet::rage

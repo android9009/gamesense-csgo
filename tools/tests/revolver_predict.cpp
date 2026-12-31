@@ -209,6 +209,15 @@ void test_cock_timing() {
     RevolverPrediction lead_out;
     lead_out.opportunity_tick = lead_edge.opportunity_tick + 1;
     assert(!revolver_should_start_cock(lead_out, 1000, cock_ticks));
+
+    // fix119: suppression only for a concrete future opportunity. No
+    // opportunity predicted (standing still, enemies on the map but no
+    // case A-D) must fall back to the legacy cock cycle, not block it.
+    assert(!revolver_cock_suppressed(none, 1000, cock_ticks));
+    assert(revolver_cock_suppressed(far, 1000, cock_ticks));
+    assert(revolver_cock_suppressed(lead_out, 1000, cock_ticks));
+    assert(!revolver_cock_suppressed(near, 1000, cock_ticks));
+    assert(!revolver_cock_suppressed(lead_edge, 1000, cock_ticks));
 }
 
 // fix113 case D: stationary local player holding an angle; a moving enemy
@@ -253,6 +262,7 @@ int main() {
     test_own_peek();
     test_stale_track();
     test_cock_timing();
+    test_peek_into_stationary_crosshair();
     test_airborne_prediction();
     std::printf("revolver_predict: all checks passed\n");
     return 0;

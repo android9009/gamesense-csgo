@@ -124,8 +124,12 @@ void prepare_revolver(PreambleState& state, void* player, void* weapon, client::
             const auto prediction = revolver_predict_opportunity(
                 revolver, next_tick, cock_ticks + revolver_cock_lead_ticks + 24, interval,
                 &view_dir, chance_penalty);
-            if (prediction.any_track &&
-                !revolver_should_start_cock(prediction, next_tick, cock_ticks))
+            // fix119: suppress only for a concrete predicted opportunity
+            // that is still further out than cock+lead. No predicted
+            // opportunity at all (standing hold, enemies elsewhere on the
+            // map) falls through to the legacy cycle below - the fix115
+            // any_track gate blocked the click forever in that case.
+            if (revolver_cock_suppressed(prediction, next_tick, cock_ticks))
                 return; // peek is further out than cock+lead: do not click yet
             revolver.target_slot = prediction.slot;
         }
