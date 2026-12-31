@@ -15,6 +15,7 @@ constexpr Requirement requirements[] = {
     {0xEC178029, ConfigType::hotkey},  {0x4F67FC33, ConfigType::integer},
     {0xC9FCBE4B, ConfigType::color},   {0x4CB8E4AA, ConfigType::integer},
     {0x52445601, ConfigType::boolean}, {0x52445602, ConfigType::integer},
+    {0x52445603, ConfigType::boolean},
 };
 }
 RageOtherMenu::RageOtherMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentities& identities)
@@ -25,8 +26,8 @@ RageOtherMenu::RageOtherMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentit
     // остаются доступными скриптам здесь, но на экране их нет.
     category_.add_script_stub(u"Delay shot", 3, true, identities);
     category_.movable = category_.resizable = false;
-    storage_.reserve(16);
-    bindings_.reserve(18);
+    storage_.reserve(17);
+    bindings_.reserve(19);
     auto checkbox = [&](std::uint32_t hash, std::u16string_view label) -> Checkbox& {
         return add<Checkbox>(category_, hash, label, value<BooleanConfig>(settings, hash),
                              identities);
@@ -47,6 +48,10 @@ RageOtherMenu::RageOtherMenu(Tab& tab, ConfigRegistries& settings, WidgetIdentit
     checkbox(0x52445601, u"Revolver defensive double tap");
     add<Slider>(category_, 0x52445602, u"Revolver defensive choke", 1, 14,
                 value<IntegerConfig>(settings, 0x52445602), true, 0, 1.0f, identities);
+    // fix122: fatality-style defensive predict for double tap (see
+    // lagcomp/record_validity.hpp). Opt-in; off = native selection
+    // behavior including the fix118 one-tick extrapolation cap.
+    checkbox(0x52445603, u"Predict defensive dt");
     // Double tap is per weapon group now and lives in the Aimbot sheet with its
     // key, mode and value sliders; the global sheet keeps no copy of it.
     quick_peek_ = std::make_unique<QuickPeekMenu>(category_, settings, identities);

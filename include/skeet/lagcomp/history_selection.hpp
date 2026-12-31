@@ -22,6 +22,10 @@ struct HistorySelectionBindings {
     float interpolation; // actual43476928
     std::int32_t maximum_unlag_ms; // actual43468230
     bool jitter_fix = false, animation_rebuild = false, resolver_corrections = false;
+    // fix122: live pointer to the Rage/Other "Predict defensive dt"
+    // checkbox value (null = feature off). A pointer, not a bool copy,
+    // so menu toggles apply without rebuilding bindings.
+    const std::uint8_t* predict_defensive_dt = nullptr;
     bool use_captured_endpoint_pose() const noexcept {
         return jitter_fix || animation_rebuild || resolver_corrections;
     }

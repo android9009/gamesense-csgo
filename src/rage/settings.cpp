@@ -65,6 +65,7 @@ void initialize_tick_shift_settings(ConfigRegistries& r, TickShiftSettings& c) n
     initialize_integer_config(d, c.double_tap_mode, 0x31E2D7DD, 0);
     initialize_boolean_config(d, c.revolver_defensive_dt, 0x52445601);
     initialize_integer_config(d, c.revolver_defensive_choke, 0x52445602, 7);
+    initialize_boolean_config(d, c.predict_defensive_dt, 0x52445603);
 }
 void initialize_shot_log_settings(ConfigRegistries& r, ShotLogSettings& c) noexcept {
     initialize_boolean_config(r.descriptors, c.spread_misses, 0xE82BE8DD);

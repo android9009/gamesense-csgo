@@ -128,6 +128,14 @@ struct TickShiftSettings {
     // predicted peek tick while packets are choked.
     BooleanConfig revolver_defensive_dt;
     IntegerConfig revolver_defensive_choke; // ticks, clamped 1..14 in runtime
+    // fix122: fatality-style defensive predict (Rage/Other checkbox). When
+    // on, lagcomp selection extrapolates the newest record the computed
+    // defensive number of ticks (valid-simtime gated, lag-chunk rounded,
+    // possible-future capped) whenever the newest record is not valid or
+    // the enemy is breaking lag compensation - the shot then validates
+    // against the predicted future pose (minus backtrack). The fix118
+    // one-tick cap stays in force everywhere else.
+    BooleanConfig predict_defensive_dt;
 };
 struct ShotLogSettings {
     BooleanConfig spread_misses; // owner 0x4347F708, +038; true

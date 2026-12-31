@@ -22,7 +22,7 @@ seg = hist.split("plan_history_extrapolation")[1].split("resolve_history_tick_ti
 check("if (result.ticks > 1)\n        result.ticks = 1;" in seg, "plan ticks capped at 1")
 
 sel = read("src/lagcomp/history_selection.cpp")
-check("const auto ticks = gap > 1 ? 1 : gap;" in sel, "linear extrapolation gap capped at 1")
+check("ticks = gap > 1 ? 1 : gap;" in sel, "linear extrapolation gap capped at 1 (non-defensive path, fix122)")
 check("extrapolate_lag_record(player, owner, destination, ticks," in sel,
       "linear branch uses the capped ticks")
 

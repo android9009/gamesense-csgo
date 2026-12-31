@@ -45,6 +45,30 @@ bool select_target_history_record(client::CommandFrame& frame, void* player,
                                    read<std::int32_t>(&frame, 0xD4),
                                    std::bit_cast<std::int32_t>(frame.field_18c)};
     const auto window = history_tick_window(timing);
+    // fix99: дрожащая цель существует только в точной записи апдейта (см.
+    // interpolation.cpp), поэтому обе ветки экстраполяции позы отключены.
+    const bool jitter_exact_only = resolver_runtime::detect_view_jitter(owner.history).exact_only();
+    // fix122: fatality-style defensive predict. Opt-in via the Rage/Other
+    // checkbox: when the newest record does not validate (valid_defensive_
+    // simtime) or the enemy is breaking lag compensation, extrapolate the
+    // newest record by the computed defensive tick count instead of the
+    // fix118 one-tick cap. Off (or no need) = native branches below.
+    std::int32_t defensive_ticks = 0;
+    if (bindings.predict_defensive_dt && *bindings.predict_defensive_dt != 0 &&
+        (options & 1u) && !choice.ordinal && owner.history.count > 1 && !jitter_exact_only) {
+        const auto& newest_header = owner.history.at(0).header;
+        const DefensivePredictTiming dtiming{
+            timing.current_time, timing.latency_198, timing.interpolation, timing.interval,
+            timing.maximum_unlag_ms,
+            std::bit_cast<std::int32_t>(std::uint32_t(timing.tick_d4) +
+                                        std::uint32_t(timing.tick_18c)),
+            false};
+        const float newest_time = float(newest_header.simulation_tick) * timing.interval;
+        if (defensive_predict_breaking(owner.history) ||
+            !valid_defensive_simtime(newest_time, dtiming))
+            defensive_ticks = defensive_predict_ticks(
+                newest_header.simulation_tick, owner.history.at(1).header.simulation_tick, dtiming);
+    }
     auto effective_tick = requested_tick;
     if (const auto* older = history_interpolation_source(
             owner.history, choice.ordinal, *choice.source, requested_tick, plan.ticks, window)) {
@@ -58,11 +82,9 @@ bool select_target_history_record(client::CommandFrame& frame, void* player,
         effective_tick = window.last;
     }
     const bool had_alternatives = (choice.source->header.flags & 0x80u) != 0;
-    // fix99: дрожащая цель существует только в точной записи апдейта (см.
-    // interpolation.cpp), поэтому обе ветки экстраполяции позы отключены.
-    const bool jitter_exact_only = resolver_runtime::detect_view_jitter(owner.history).exact_only();
+    // jitter_exact_only was computed above (fix122 needs it earlier).
     if ((options & 1u) && !choice.ordinal && owner.history.count > 1 && !jitter_exact_only) {
-        if (plan.ticks > 0) {
+        if (plan.ticks > 0 && defensive_ticks == 0) {
             const auto result = model_alternative_history_record(frame, player, owner, destination,
                                                                  plan.ticks, bindings.alternative);
             if (result < 0)
@@ -71,9 +93,14 @@ bool select_target_history_record(client::CommandFrame& frame, void* player,
                 output_flags |= 0x40u;
         } else {
             const auto newest_tick = owner.history.at(0).header.simulation_tick;
-            const auto gap = subtract(effective_tick, newest_tick);
-            const auto ticks = gap > 1 ? 1 : gap; // fix118: at most one tick
-            if (effective_tick > newest_tick && ticks > 0) {
+            std::int32_t ticks = 0;
+            if (defensive_ticks > 0)
+                ticks = defensive_ticks; // fix122: opt-in defensive predict
+            else if (effective_tick > newest_tick) {
+                const auto gap = subtract(effective_tick, newest_tick);
+                ticks = gap > 1 ? 1 : gap; // fix118: at most one tick
+            }
+            if (ticks > 0) {
                 const auto result = extrapolate_lag_record(player, owner, destination, ticks,
                                                            extrapolation.movement);
                 if (result < 0)

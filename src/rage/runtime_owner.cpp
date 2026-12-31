@@ -484,7 +484,8 @@ RuntimeOwner::Data::Frame::Frame(Data& d, client::CommandFrame& frame, void* pla
               d.menu.maximum_unlag,
               true,
               true,
-              false},
+              false,
+              &d.configuration.rage_settings().tick_shift.predict_defensive_dt.value},
       preamble{
           d.configuration.rage_settings().global,
           d.configuration.rage_settings().aimbot,

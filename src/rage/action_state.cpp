@@ -37,7 +37,7 @@ struct ActionHistoryFrame {
                         seed.extrapolation.movement,    seed.extrapolation.prediction_limit},
           history{extrapolation, seed.alternative,   seed.rotation,        seed.matrix_scratch,
                   clock,         seed.interpolation, seed.maximum_unlag_ms, seed.jitter_fix,
-                  seed.animation_rebuild, seed.resolver_corrections},
+                  seed.animation_rebuild, seed.resolver_corrections, seed.predict_defensive_dt},
           live_budget(budget) {
         preparation.global_frame = std::bit_cast<std::uint32_t>(clock);
         preparation.current_timing =
