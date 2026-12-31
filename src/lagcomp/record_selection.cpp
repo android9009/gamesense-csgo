@@ -91,8 +91,16 @@ RecordChoice choose_history_record(const RecordRing& ring, const Vector& cached_
     const float requested_time = float(requested_tick) * interval;
     for (std::uint32_t ordinal = 0; ordinal != ring.count; ++ordinal) {
         const auto& record = ring.at(ordinal);
-        if (distance_squared(record.header.origin, previous) > 4096.0f)
-            return {};
+        if (distance_squared(record.header.origin, previous) > 4096.0f) {
+            // fix130: same segment fallback as choose_target_record -
+            // a >64u gap (sparse choked records of a sprinting enemy,
+            // or a stale cached origin) keeps the newest valid record
+            // instead of discarding the whole target.
+            if (choice.record)
+                return choice;
+            // First record vs a stale cached origin: adopt it as the
+            // segment start and fall through to the assignment below.
+        }
         previous = record.header.origin;
         choice = {&record, ordinal};
         if (requested_time >= float(record.header.simulation_tick) * interval)

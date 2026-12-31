@@ -15,8 +15,23 @@ TargetRecordChoice choose_target_record(const TargetRecordHistory& history,
         const auto x = record->origin[0] - origin[0];
         const auto y = record->origin[1] - origin[1];
         const auto z = record->origin[2] - origin[2];
-        if ((y * y + x * x) + z * z > 4096.0f)
-            return {};
+        if ((y * y + x * x) + z * z > 4096.0f) {
+            // fix130: a >64u origin gap must not discard the whole
+            // target. Sparse records (packet choke/lag on a sprinting
+            // enemy) routinely sit more than 64u apart, and a stale
+            // cached origin differs from the newest record the same
+            // way; returning {} made selection fail for every tick,
+            // so a fully open enemy was never shot at ("no valid
+            // lag record / backtrack tick"). Keep the newest valid
+            // segment instead: the last record before the gap, or
+            // the newest record when the gap is against the cached
+            // origin itself. Interpolation across the gap is still
+            // refused downstream (history_interpolation_source).
+            if (result.record)
+                return result;
+            // First record vs a stale cached origin: adopt it as the
+            // segment start and fall through to the assignment below.
+        }
         origin = record->origin;
         result = {record, i};
         // Native COMISS/JAE continues traversal for unordered values.

@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix129 (dormant minimum damage slider now shows HP instead of percent - packed HP suffix, value stays an absolute HP damage threshold; DA indicator fixed: any_dormant counts only currently dormant alive enemies, the dormant snapshot freeze moved before the history early-continue that skipped dormant players, and the dormant pass refreshes the indicator even on recorded-shot ticks without firing there)");
+    skeet::engine::debug_log_line("build: inventory-fix130 (aimbot never fired at fully open moving enemies: record selection discarded the whole target when consecutive lag-record origins sat over 64u apart - sparse choked records of a sprinting enemy or a stale cached origin - so no backtrack record was ever chosen; both record choice functions now keep the newest valid segment instead of returning empty)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;
