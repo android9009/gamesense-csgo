@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix96 (lagcomp vs enemy defensive AA: shifted peek segment dropped from the record ring on simtime regression, no ghost shots into tickbase-shifted poses, valid pre/post-shift ticks stay shootable)");
+    skeet::engine::debug_log_line("build: inventory-fix97 (fix96 defensive lagcomp reverted - original lagrecord logic restored; multipoint slider is the maximum with 0.55 clamp while resolver pose unresolved)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;

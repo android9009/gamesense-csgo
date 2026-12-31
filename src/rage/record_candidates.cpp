@@ -228,14 +228,6 @@ void append_target_record_ticks(const client::CommandFrame& frame, void* target,
     const auto raw_first = add(ceiling_tick(window.low), 1);
     const auto first = std::max(window.corrected, raw_first);
     const auto last = std::min(window.upper, sub(floor_tick(window.high), 1));
-    // fix96: newest record stamped ahead of the lag window = enemy
-    // defensive/tickbase-shift segment is active. That pose is
-    // unreachable with a normally stamped command (and the pre-shift
-    // pose is behind the wall he peeked from) - hold fire this tick
-    // instead of shooting a ghost; valid ticks return right after
-    // the shift regresses and the segment is dropped in recording.
-    if (sub(ring.at(0).header.simulation_tick, add(last, 2)) > 0)
-        return;
     std::uint32_t mask = 0;
     auto previous = player.native.cached_origin;
     for (std::uint32_t age = 0; age < ring.count; ++age) {
@@ -244,17 +236,9 @@ void append_target_record_ticks(const client::CommandFrame& frame, void* target,
         const float dx = origin[0] - previous[0], dy = origin[1] - previous[1],
                     dz = origin[2] - previous[2];
         if ((dy * dy + dx * dx) + dz * dz > 4096.0F) {
-            // fix96: a discontinuity (defensive peek return / choke
-            // flush) cuts interpolation, not the search - in-window
-            // ticks in the older segment past the break remain valid
-            // backtrack targets (server rewinds by tickcount).
-            previous = origin;
-            if (record.simulation_tick <= last) {
-                if (record.simulation_tick < first)
-                    break;
-                mask |= 1U << (age & 31U);
-            }
-            continue;
+            if (!mask)
+                mask = 1;
+            break;
         }
         if (record.simulation_tick <= last) {
             if (record.simulation_tick < first) {

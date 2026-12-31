@@ -15,16 +15,13 @@ TargetRecordChoice choose_target_record(const TargetRecordHistory& history,
         const auto x = record->origin[0] - origin[0];
         const auto y = record->origin[1] - origin[1];
         const auto z = record->origin[2] - origin[2];
+        if ((y * y + x * x) + z * z > 4096.0f)
+            return {};
         origin = record->origin;
         result = {record, i};
         // Native COMISS/JAE continues traversal for unordered values.
         if (requested_time >= float(record->simulation_tick) * interval)
             break;
-        // fix96: an origin discontinuity before the requested tick
-        // (enemy defensive peek segment / choke flush) ends the
-        // segment, not the search - the requested tick may live in
-        // the older valid segment. Interpolation across the break
-        // remains refused downstream (origin-jump guard).
     }
     return result;
 }
