@@ -1,12 +1,17 @@
 #pragma once
 #include "skeet/client/player_state.hpp"
 #include "skeet/lagcomp/entity_preparation.hpp"
+#include "skeet/resolver_runtime/hypotheses.hpp"
 #include "skeet/legit/historical_bones.hpp"
 
 namespace skeet::rage {
 // Native groups have an untouched 16-byte prefix, followed by these three
 // hitbox sets. The semantic view excludes those unconsumed prefix bytes.
 using ScanHypothesisMatrices = std::array<std::array<HitboxMatrices, 3>, 3>;
+// fix99: максимальный угол резолвера - 58 (GetMaxBodyRotation), а не 60.
+// Значение берётся из resolver_runtime::resolver_maximum_yaw.
+inline constexpr std::array<float, 3> scan_hypothesis_offsets{
+    -resolver_runtime::resolver_maximum_yaw, 0.0f, resolver_runtime::resolver_maximum_yaw};
 struct ScanHypothesisOffsets {
     std::ptrdiff_t field_6e9852d6;
     std::ptrdiff_t field_2a671b42;

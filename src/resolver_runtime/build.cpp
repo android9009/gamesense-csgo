@@ -42,8 +42,8 @@ std::uint32_t build_hypotheses(ResolverRecord& record, const HypothesisInput& in
         context.pose_parameters[11] = hypothesis.body_pose_parameter;
         context.pose_parameters[7] = hypothesis.move_pose_parameter;
         const auto count = animation::build_resolver_hitbox_matrices(
-            context.entity, context.model, context.origin, variant.yaw, variant.matrices,
-            context.engine, context.trigonometry);
+            context.entity, context.model, context.origin, variant.yaw, parameters.pitch,
+            variant.matrices, context.engine, context.trigonometry);
         if (count <= 0 || (context.strict && !complete_hitbox_matrices(count, variant.matrices)))
             return completed;
         ++completed;
@@ -73,8 +73,8 @@ std::uint32_t build_hypotheses(lagcomp::LagRecord& record, const HypothesisInput
         context.pose_parameters[11] = hypothesis.body_pose_parameter;
         context.pose_parameters[7] = hypothesis.move_pose_parameter;
         const auto count = animation::build_resolver_hitbox_matrices(
-            context.entity, context.model, context.origin, hypothesis.yaw, variant.matrices,
-            context.engine, context.trigonometry);
+            context.entity, context.model, context.origin, hypothesis.yaw, parameters.pitch,
+            variant.matrices, context.engine, context.trigonometry);
         if (count <= 0 || (context.strict && !complete_hitbox_matrices(count, variant.matrices)))
             return completed;
         ++completed;

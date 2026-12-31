@@ -1,4 +1,5 @@
 #include "skeet/lagcomp/history.hpp"
+#include "skeet/resolver_runtime/view_jitter.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include <algorithm>
 #include <bit>
@@ -118,6 +119,10 @@ ExtrapolationPlan plan_history_extrapolation(const RecordRing& ring, std::uint32
                                              std::int32_t prediction_limit) noexcept {
     ExtrapolationPlan result;
     if (!(options & 1u) || ordinal || ring.count < 2)
+        return result;
+    // fix99: по дрожащему взгляду экстраполяция бессмысленна - сторона тела
+    // меняется каждый апдейт, целиться можно только в точную запись.
+    if (resolver_runtime::detect_view_jitter(ring).exact_only())
         return result;
     const auto& newest = ring.at(0);
     const auto& previous = ring.at(1);

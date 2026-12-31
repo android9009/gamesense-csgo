@@ -81,6 +81,7 @@ const char* jitter_decision_name(JitterDecision decision) noexcept {
     case JitterDecision::ambiguous_pose: return "no-clear-pose";
     case JitterDecision::unchanged_pose: return "stock-pose-retained";
     case JitterDecision::history_pose: return "history-animation-yaw";
+    case JitterDecision::view_jitter: return "view-jitter-side";
     default: return "no-jitter-correction";
     }
 }

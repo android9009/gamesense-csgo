@@ -117,10 +117,10 @@ std::array<Hypothesis, 3> solve_hypotheses(const HypothesisInput& in) noexcept {
         feet = normalize(feet);
         float pose = difference(in.eye_yaw, feet);
         if (pose >= 0.0f && in.maximum_yaw != 0.0f)
-            pose = (pose / in.maximum_yaw) * 58.0f;
+            pose = (pose / in.maximum_yaw) * resolver_maximum_yaw;
         else if (in.minimum_yaw != 0.0f)
-            pose = (pose / in.minimum_yaw) * -58.0f;
-        output[index] = {feet, clamp_native(pose, -60.0f, 60.0f),
+            pose = (pose / in.minimum_yaw) * -resolver_maximum_yaw;
+        output[index] = {feet, clamp_native(pose, -resolver_maximum_yaw, resolver_maximum_yaw),
                          clamp_native((pose - -60.0f) / 120.0f + 0.0f, 0.0f, 1.0f),
                          clamp_native((movement - -180.0f) / 360.0f + 0.0f, 0.0f, 1.0f)};
     }

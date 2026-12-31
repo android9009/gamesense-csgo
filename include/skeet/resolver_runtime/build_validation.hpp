@@ -10,6 +10,7 @@ inline bool valid_hypothesis_input(const HypothesisInput& value) noexcept {
              value.speed_fraction, value.feet_yaw, value.movement_yaw, value.movement_yaw_target,
              value.duck_amount, value.running_fraction, value.ducking_fraction, value.minimum_yaw,
              value.maximum_yaw, value.eye_yaw, value.animation_fraction, value.velocity_x,
+             value.pitch,
              value.velocity_y, value.velocity_z, value.lower_body_yaw, value.interval})
         if (!std::isfinite(field))
             return false;

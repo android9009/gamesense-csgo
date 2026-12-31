@@ -71,10 +71,11 @@ bool build_bone_matrices(BoneEntityState&, const BoneModel&, const BoneRequest&,
 // 433899B3 selects at most 19 matrices through model hitbox bone indices.
 std::int32_t select_hitbox_bone_matrices(const BoneModel&, std::span<const Matrix3x4>,
                                          std::span<Matrix3x4>) noexcept;
-// Complete 433FF63C: zero time, yaw-only angles, 80300 mask, all bones, then
-// hitbox matrix selection. Nonpositive count is the resolver failure condition.
+// Complete 433FF63C: zero time, yaw angles, 80300 mask, all bones, then hitbox
+// matrix selection. Nonpositive count is the resolver failure condition.
+// fix99: pitch is the record's captured pitch instead of zero.
 std::int32_t build_resolver_hitbox_matrices(BoneEntityState&, const BoneModel&,
-                                            const RageVector& entity_origin, float yaw,
+                                            const RageVector& entity_origin, float yaw, float pitch,
                                             std::span<Matrix3x4> hitboxes, const BoneEngine&,
                                             const RageTrigonometry&);
 } // namespace skeet::animation

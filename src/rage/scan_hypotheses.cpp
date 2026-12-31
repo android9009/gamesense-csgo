@@ -80,7 +80,9 @@ void refresh_scan_hypothesis_sets(const ScanHypothesisContext& context, void* ta
 void build_scan_hypotheses(const ScanHypothesisContext& context, void* target,
                            const lagcomp::LagRecord& selected, const lagcomp::LagRecord& source,
                            ScanHypothesisMatrices& matrices, std::span<Matrix3x4, 256> scratch) {
-    constexpr std::array<float, 3> offsets{-60.0f, 0.0f, 60.0f};
+    // fix99: максимальный угол резолвера - 58, а не 60: настоящий предел
+    // десинка в CS:GO (GetMaxBodyRotation), варианты резолвера тоже ±58.
+    const auto& offsets = scan_hypothesis_offsets;
     const auto eye_yaw = context.preparation.entity.offsets.eye_angles + 4;
     for (std::size_t group = 0; group < offsets.size(); ++group) {
         const auto yaw = read<float>(target, eye_yaw);

@@ -1,4 +1,5 @@
 #include "skeet/lagcomp/interpolation.hpp"
+#include "skeet/resolver_runtime/view_jitter.hpp"
 #include "skeet/animation/bones.hpp"
 #include <bit>
 #include <cmath>
@@ -133,6 +134,11 @@ const LagRecord* history_interpolation_source(const RecordRing& ring, std::uint3
             if (!(yaw_flip_delta(old_yaw, new_yaw) <= kYawFlipDegrees))
                 return nullptr;
         }
+    // fix99: дрожащий взгляд (yaw jitter / jitter body yaw) существует только в
+    // точной записи апдейта: сервер смешивает углы между апдейтами, и
+    // промежуточная поза не совпадает ни с одной серверной (nori exactUpdate).
+    if (resolver_runtime::detect_view_jitter(ring).exact_only())
+        return nullptr;
     return &older;
 }
 float interpolate_history_fields(LagRecord& destination, const LagRecord& newer,

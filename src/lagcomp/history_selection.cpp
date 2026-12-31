@@ -2,6 +2,7 @@
 #include "skeet/lagcomp/record_validity.hpp"
 #include "skeet/rage/targeting.hpp"
 #include "skeet/movement/extrapolation.hpp"
+#include "skeet/resolver_runtime/view_jitter.hpp"
 #include <bit>
 #include <cstring>
 
@@ -57,7 +58,10 @@ bool select_target_history_record(client::CommandFrame& frame, void* player,
         effective_tick = window.last;
     }
     const bool had_alternatives = (choice.source->header.flags & 0x80u) != 0;
-    if ((options & 1u) && !choice.ordinal && owner.history.count > 1) {
+    // fix99: дрожащая цель существует только в точной записи апдейта (см.
+    // interpolation.cpp), поэтому обе ветки экстраполяции позы отключены.
+    const bool jitter_exact_only = resolver_runtime::detect_view_jitter(owner.history).exact_only();
+    if ((options & 1u) && !choice.ordinal && owner.history.count > 1 && !jitter_exact_only) {
         if (plan.ticks > 0) {
             const auto result = model_alternative_history_record(frame, player, owner, destination,
                                                                  plan.ticks, bindings.alternative);

@@ -64,7 +64,8 @@ void build_extrapolated_record_matrices(LagRecord& record,
                                         resolver_runtime::HypothesisBuildContext& context,
                                         std::span<Matrix3x4, 256> scratch) {
     record.header.flags &= ~4U;
-    const animation::BoneRequest request{{0.0f, record.header.animation_yaw, 0.0f},
+    const animation::BoneRequest request{{animation::captured_record_pitch(record),
+                                          record.header.animation_yaw, 0.0f},
                                          record.header.origin,
                                          0.0f,
                                          0x300u,
@@ -82,7 +83,8 @@ void build_extrapolated_record_matrices(void* player, LagRecord& record,
                                         const animation::BoneRuntime& bones,
                                         std::span<Matrix3x4, 256> scratch) {
     record.header.flags &= ~4U;
-    const animation::BoneRequest request{{0.0f, record.header.animation_yaw, 0.0f},
+    const animation::BoneRequest request{{animation::captured_record_pitch(record),
+                                          record.header.animation_yaw, 0.0f},
                                          record.header.origin,
                                          0.0f,
                                          0x300u,
@@ -115,6 +117,7 @@ capture_record_hypothesis_input(void* player, const client::PlayerState& owner,
     result.maximum_yaw = read<float>(animation, 0x338);
     result.eye_yaw = use_record_yaw ? std::bit_cast<float>(record.header.player_history_1ac)
                                     : owner.native.reference_yaw;
+    result.pitch = record.header.eye_pitch; // fix99
     result.animation_fraction = read<float>(&owner.native, 0x538);
     result.velocity_x = velocity[0];
     result.velocity_y = velocity[1];

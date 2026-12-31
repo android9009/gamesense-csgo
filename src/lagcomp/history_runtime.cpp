@@ -51,7 +51,7 @@ void set_absolute_origin(void* player, const Vector& value, const EntityStateRun
 }
 float maximum_yaw(const void* state) noexcept {
     if (!state)
-        return 58.0f;
+        return resolver_runtime::resolver_maximum_yaw;
     const anti_aim::AnimationYawInput input{read<float>(state, 0xA4),  read<float>(state, 0xF8),
                                             read<float>(state, 0xFC),  read<float>(state, 0x11C),
                                             read<float>(state, 0x334), read<float>(state, 0x338)};
@@ -168,8 +168,9 @@ void HistoryRecordingRuntime::build_record(client::PlayerState& owner, void* pla
         count = animation::build_captured_hitbox_matrices(player, record, b.bones, scratch,
                                                          record.matrices, 0x80300u);
     } else
-        count = b.bones.build_resolver_hitbox_matrices(player, record.header.animation_yaw,
-                                                       record.matrices);
+        count = b.bones.build_resolver_hitbox_matrices(
+            player, record.header.animation_yaw, animation::captured_record_pitch(record),
+            record.matrices);
     const bool complete = count > 0 && (!rebuild ||
                           resolver_runtime::complete_hitbox_matrices(count, record.matrices));
     if (complete)

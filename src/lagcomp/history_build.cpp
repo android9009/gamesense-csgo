@@ -1,4 +1,5 @@
 #include "skeet/lagcomp/history_build.hpp"
+#include "skeet/animation/record_pose_scope.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include <cstring>
 #include <stdexcept>
@@ -36,8 +37,9 @@ void build_deferred_history_record(LagRecord& record, void* player, float speed_
     context.entity.entity_flags |= 8u;
     context.entity.ik_mask = UINT32_MAX;
     const auto count = animation::build_resolver_hitbox_matrices(
-        context.entity, context.model, context.origin, record.header.animation_yaw, record.matrices,
-        context.engine, context.trigonometry);
+        context.entity, context.model, context.origin, record.header.animation_yaw,
+        animation::captured_record_pitch(record), record.matrices, context.engine,
+        context.trigonometry);
     if (count)
         record.header.flags |= 4u;
     if (should_build_history_hypotheses(policy, player)) {

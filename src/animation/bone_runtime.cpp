@@ -302,11 +302,11 @@ std::int32_t BoneRuntime::refresh_hitbox_attachments(void* player,
     return select_hitbox_bone_matrices(player, scratch, hitboxes);
 }
 
-std::int32_t BoneRuntime::build_resolver_hitbox_matrices(void* player, float yaw,
+std::int32_t BoneRuntime::build_resolver_hitbox_matrices(void* player, float yaw, float pitch,
                                                          std::span<Matrix3x4> hitboxes) const {
     const auto origin = read<RageVector>(player, fields.bone_origin_a9ee6062);
     std::array<Matrix3x4, maximum_bones> bones;
-    const BoneRequest request{{0.0f, yaw, 0.0f}, origin, 0.0f, 0x80300u, -1, 0, false};
+    const BoneRequest request{{pitch, yaw, 0.0f}, origin, 0.0f, 0x80300u, -1, 0, false};
     if (!build_bone_matrices(player, request, bones))
         return 0;
     return select_hitbox_bone_matrices(player, bones, hitboxes);

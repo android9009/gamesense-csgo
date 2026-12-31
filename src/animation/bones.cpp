@@ -140,11 +140,11 @@ std::int32_t select_hitbox_bone_matrices(const BoneModel& model, std::span<const
     return std::int32_t(count);
 }
 std::int32_t build_resolver_hitbox_matrices(BoneEntityState& state, const BoneModel& model,
-                                            const RageVector& origin, float yaw,
+                                            const RageVector& origin, float yaw, float pitch,
                                             std::span<Matrix3x4> hitboxes, const BoneEngine& engine,
                                             const RageTrigonometry& trig) {
     std::array<Matrix3x4, maximum_bones> bones;
-    if (!build_bone_matrices(state, model, {{0.0f, yaw, 0.0f}, origin, 0.0f, 0x80300, -1, 0, false},
+    if (!build_bone_matrices(state, model, {{pitch, yaw, 0.0f}, origin, 0.0f, 0x80300, -1, 0, false},
                              bones, engine, trig))
         return 0;
     return select_hitbox_bone_matrices(model, bones, hitboxes);

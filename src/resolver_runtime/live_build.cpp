@@ -55,13 +55,16 @@ std::uint32_t build_hypotheses(lagcomp::LagRecord& record, const HypothesisInput
         std::int32_t count = 0;
         if (strict) {
             std::array<Matrix3x4, animation::maximum_bones> matrices;
-            const animation::BoneRequest request{
-                {0.0f, hypothesis.yaw, 0.0f}, record.header.origin, 0.0f, 0x80300u, -1, 0, false};
+            const animation::BoneRequest request{{animation::captured_record_pitch(record),
+                                                    hypothesis.yaw, 0.0f},
+                                                   record.header.origin, 0.0f, 0x80300u, -1, 0,
+                                                   false};
             if (runtime.build_bone_matrices(player, request, matrices))
                 count = runtime.select_hitbox_bone_matrices(player, matrices, alternative.matrices);
         } else
-            count = runtime.build_resolver_hitbox_matrices(player, hypothesis.yaw,
-                                                           alternative.matrices);
+            count = runtime.build_resolver_hitbox_matrices(
+                player, hypothesis.yaw, animation::captured_record_pitch(record),
+                alternative.matrices);
         if (count <= 0 || (strict && !complete_hitbox_matrices(count, alternative.matrices)))
             return completed;
         ++completed;

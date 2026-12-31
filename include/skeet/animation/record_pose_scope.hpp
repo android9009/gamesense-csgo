@@ -47,6 +47,15 @@ public:
     RecordPoseScope& operator=(const RecordPoseScope&) = delete;
 };
 
+// fix99: питч записи, а не ноль. Сервер строит хитбоксы по присланным углам,
+// и skeet StoreMatrices восстанавливает углы записи перед SetupBones; с
+// нулевым питчем голова чужой модели с наклоном взгляда не совпадала с
+// серверной. Некорректный питч заменяется нулём.
+inline float captured_record_pitch(const lagcomp::LagRecord& record) noexcept {
+    const float pitch = record.header.eye_pitch;
+    return std::isfinite(pitch) ? pitch : 0.0f;
+}
+
 inline std::int32_t build_captured_hitbox_matrices(void* player,
                                                   const lagcomp::LagRecord& record,
                                                   const BoneRuntime& bones,
@@ -59,7 +68,7 @@ inline std::int32_t build_captured_hitbox_matrices(void* player,
     for (float coordinate : record.header.origin)
         if (!std::isfinite(coordinate))
             return 0;
-    const BoneRequest request{{0.0f, record.header.animation_yaw, 0.0f},
+    const BoneRequest request{{captured_record_pitch(record), record.header.animation_yaw, 0.0f},
                               record.header.origin, time, mask, -1, 0, false};
     if (!bones.build_bone_matrices(player, request, scratch))
         return 0;

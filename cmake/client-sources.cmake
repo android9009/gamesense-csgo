@@ -210,6 +210,7 @@ target_sources(skeet_core PRIVATE
   src/render/frame_runtime.cpp
   src/render/device_frame_hook.cpp
   src/resolver_runtime/next_attempt.cpp
+  src/resolver_runtime/view_jitter.cpp
   src/resolver_runtime/jitter.cpp
   src/resolver_runtime/environment_score.cpp
   src/resolver_runtime/environment_probe.cpp

@@ -17,6 +17,7 @@ struct HypothesisInput {
     float minimum_yaw; // +334
     float maximum_yaw; // +338
     float eye_yaw; // record +1AC
+    float pitch; // fix99: record header eye_pitch, used by the bone builds
     float animation_fraction; // record +538
     float velocity_x;
     float velocity_y;
@@ -26,6 +27,13 @@ struct HypothesisInput {
     std::uint32_t record_flags; // record +5C
     std::uint32_t moving; // animation state byte +108
 };
+
+// fix99: максимальный угол десинка (GetMaxBodyRotation) - 58 градусов, а не 60.
+// Единая точка для всех мест, где раньше стояло 60/120: варианты резолвера
+// (solve_hypotheses), скан-гипотезы (rage) и запасной maximum_yaw (lagcomp).
+// Поза движка кодируется в диапазоне ±60, поэтому обратное преобразование
+// pose-параметра остаётся (pose + 60) / 120.
+inline constexpr float resolver_maximum_yaw = 58.0f;
 
 struct Hypothesis {
     float yaw; // variant +0

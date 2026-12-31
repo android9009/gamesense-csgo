@@ -27,7 +27,8 @@ enum class JitterDecision : std::uint8_t {
     correction_disabled,
     ambiguous_pose,
     unchanged_pose,
-    history_pose
+    history_pose,
+    view_jitter
 };
 const char* jitter_decision_name(JitterDecision) noexcept;
 struct JitterRecordEvidence {

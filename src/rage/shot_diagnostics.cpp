@@ -1,4 +1,5 @@
 #include "skeet/rage/shot_diagnostics.hpp"
+#include "skeet/animation/record_pose_scope.hpp"
 #include "skeet/engine/owner_allocation.hpp"
 #include "skeet/engine/native_data_image.hpp"
 #include "skeet/rage/pending_shot_publication.hpp"
@@ -290,7 +291,8 @@ void publish_accepted_shot_model(const client::CommandFrame& frame,
     }
     force_opaque(clone, b);
     engine::invoke<void>(clone, 55, false);
-    const animation::BoneRequest request{{0.0f, record.header.animation_yaw, 0.0f},
+    const animation::BoneRequest request{{animation::captured_record_pitch(record),
+                                          record.header.animation_yaw, 0.0f},
                                          record.header.origin,
                                          read<float>(target, common.simulation_time),
                                          0xFFF00u,

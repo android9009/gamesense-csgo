@@ -79,9 +79,10 @@ struct BoneRuntime {
     // selection. The engine may change the selected studio/set during update.
     std::int32_t refresh_hitbox_attachments(void* player, std::span<Matrix3x4, 19>,
                                             std::span<Matrix3x4, 256> scratch) const;
-    // Complete433FF63C: fresh A9EE6062 origin, yaw-only angles, zero time,
-    // mask80300, all bones, then a fresh433899B3 model selection.
-    std::int32_t build_resolver_hitbox_matrices(void* player, float yaw,
+    // Complete433FF63C: fresh A9EE6062 origin, yaw angles, zero time,
+    // mask80300, all bones, then a fresh433899B3 model selection. fix99: pitch
+    // is the record's captured pitch instead of zero.
+    std::int32_t build_resolver_hitbox_matrices(void* player, float yaw, float pitch,
                                                 std::span<Matrix3x4>) const;
 };
 } // namespace skeet::animation
