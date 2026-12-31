@@ -241,7 +241,19 @@ void process_tick_shift_runtime(TickShiftRuntimeState& runtime, client::CommandF
                                      previous_move.side_move * previous_move.side_move +
                                      previous_move.up_move * previous_move.up_move;
     const bool revolver_moving = frame.scalar_c0 > 2.0f || previous_magnitude > 16.0f;
-    const bool revolver_defensive_peek = revolver_defensive && (revolver_firing || revolver_moving);
+    // fix125 (from the fatality/skeet analysis the user supplied):
+    // frame flag 0x04000000 is set by update_tick_shift_command (frame4)
+    // when the charged shifted range contains the next-attack window
+    // (player_next_attack inside, weapon_next_attack covered) - i.e. a
+    // shot discharged now actually registers despite the shift, which
+    // for the revolver is tied to its postpone-fire window. Treat an
+    // open window as a third way to arm the defensive send/flush paths
+    // (holding an angle stationary at a predicted peek included), on
+    // top of rage-committed and moving. Preamble field_33 stays
+    // weapon-64-excluded on purpose - not touched here.
+    const bool revolver_shot_window_open = (frame.flags & 0x04000000U) != 0;
+    const bool revolver_defensive_peek =
+        revolver_defensive && (revolver_firing || revolver_moving || revolver_shot_window_open);
     bool shifting = false;
     if (state.mode == 0) {
         if (state.available > 0) {

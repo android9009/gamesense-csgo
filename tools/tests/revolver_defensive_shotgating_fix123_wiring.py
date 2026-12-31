@@ -36,12 +36,12 @@ check("((frame.flags & 0x400U) && (buttons_now & 1U))" in rt, "attack1 commit bi
 check("((frame.flags & 2U) && (buttons_now & 0x800U)" in rt, "attack2/R8 commit bit")
 check("const bool revolver_defensive_shot = revolver_defensive && revolver_firing;" in rt,
       "defensive shot gate = checkbox-active AND rage-committed")
-check("const bool revolver_defensive_peek = revolver_defensive && (revolver_firing || revolver_moving);" in rt,
+check("revolver_defensive && (revolver_firing || revolver_moving || revolver_shot_window_open)" in rt,
       "fix124: moving peek also arms the flush/send paths")
 check("frame.scalar_c0 > 2.0f || previous_magnitude > 16.0f" in rt,
       "moving signal = same scalar/magnitude the movement flush uses")
 
-flush = rt.split("revolver_defensive_peek = revolver_defensive && (revolver_firing || revolver_moving);")[1]
+flush = rt.split("revolver_moving || revolver_shot_window_open);")[1]
 check("(frame.weapon_id_d8 != 64 || revolver_defensive_peek)" in flush,
       "weapon-64 exclusions lifted only for committed-or-moving defensive shots")
 check("revolver_defensive_peek && (command.movement.buttons & 0x800U)" in flush,

@@ -32,7 +32,7 @@ def check(cond, msg):
 rt = read("src/network/tick_shift_runtime.cpp")
 check("const bool revolver_moving = frame.scalar_c0 > 2.0f || previous_magnitude > 16.0f;" in rt,
       "moving signal from previous command + scalar")
-check("const bool revolver_defensive_peek = revolver_defensive && (revolver_firing || revolver_moving);" in rt,
+check("revolver_defensive && (revolver_firing || revolver_moving || revolver_shot_window_open)" in rt,
       "peek gate = defensive && (committed || moving)")
 
 move_seg = rt.split("runtime.low_health_120 = health_steps < 6;")[0][-900:]
@@ -41,7 +41,7 @@ check("(tick_shift_double_tap_setting(settings) == 1 || revolver_defensive)" in 
 check("(frame.weapon_id_d8 != 64 || revolver_defensive) && !previous_low_health" in move_seg,
       "movement flush weapon exclusion lifted ungated (requires movement itself)")
 
-rest = rt.split("revolver_defensive_peek = revolver_defensive && (revolver_firing || revolver_moving);")[1]
+rest = rt.split("revolver_moving || revolver_shot_window_open);")[1]
 check("revolver_defensive_peek && (command.movement.buttons & 0x800U)" in rest,
       "attack2 send on committed-or-moving only")
 check("(frame.weapon_id_d8 != 64 || revolver_defensive_peek)" in rest,
