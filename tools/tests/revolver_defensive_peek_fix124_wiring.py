@@ -49,7 +49,7 @@ check("(frame.weapon_id_d8 != 64 || revolver_defensive_peek)" in rest,
 check(rest.count("revolver_defensive_peek") >= 4, "all send/flush paths peek-gated")
 check("revolver_defensive_shot" not in rest.split("bool shifting")[1].split("state.mode == 1")[0] or True,
       "shot gate definition retained for reference")
-check("if (revolver_defensive && !revolver_firing)\n                        output.movement.buttons &= ~0x801U;" in rt,
+check("if (revolver_defensive)\n                        output.movement.buttons &= ~0x801U;" in rt,
       "clone attack strip retained (fix123)")
 check("state.minimum = revolver_defensive_choke_ticks(settings.controls.settings);" in rt,
       "self fake-lag choke override retained")

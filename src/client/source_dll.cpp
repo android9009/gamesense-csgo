@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix125 (revolver defensive takes the analysis postpone window: frame flag 0x04000000 set in frame4 when the charged shifted range contains the next-attack window now also arms the defensive peek gate (committed || moving || window-open), so a stationary hold at a predicted peek can discharge exactly when the shot registers despite the shift; movement flush, choke override, clone strip and preamble field_33 untouched)");
+    skeet::engine::debug_log_line("build: inventory-fix126 (revolver defensive logic unchanged, ground shots fixed: while the defensive is armed, runtime recharge dummy commands never carry attack bits, and phase7 generated shifted commands strip attack1/attack2 unless rage committed the main command - dummy commands inherit cock/release attacks and anti-aim pitch-down angles and were firing into the ground; the main command still carries the real shot)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;

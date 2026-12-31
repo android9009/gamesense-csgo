@@ -45,7 +45,7 @@ check("revolver_defensive_peek && (command.movement.buttons & 0x800U)" in rt,
 check("state.shot_command =" in rt.split("revolver_defensive_peek &&")[0].rsplit("if (fire.", 1)[-1] or
       rt.index("state.shot_command =") < rt.index("revolver_defensive_peek &&"),
       "shot_command (DT hit chance) assigned before the defensive branch")
-check("if (revolver_defensive && !revolver_firing)\n                        output.movement.buttons &= ~0x801U;" in rt,
+check("if (revolver_defensive)\n                        output.movement.buttons &= ~0x801U;" in rt,
       "clone attack strip retained")
 check("state.minimum = revolver_defensive_choke_ticks(settings.controls.settings);" in rt,
       "self fake-lag choke retained")

@@ -396,9 +396,13 @@ void process_tick_shift_runtime(TickShiftRuntimeState& runtime, client::CommandF
                     output.number = std::bit_cast<std::int32_t>(number);
                     output.tick = 0x7F7FFFFF;
                     output.movement.buttons |= command.movement.buttons & 0x420024U;
-                    // fix123: revolver defensive recharge dummies must not
-                    // carry cock/release attacks on un-aimed commands.
-                    if (revolver_defensive && !revolver_firing)
+                    // fix123/fix126: revolver defensive recharge dummies
+                    // must never carry cock/release attacks - they are
+                    // charge fillers with a sentinel tick, and any attack
+                    // they inherit fires with copied (raw/anti-aim) angles
+                    // straight into the ground. Defensive timing logic is
+                    // untouched; the main command still carries the shot.
+                    if (revolver_defensive)
                         output.movement.buttons &= ~0x801U;
                     output.predicted = 1;
                     client::save_final_command(output);

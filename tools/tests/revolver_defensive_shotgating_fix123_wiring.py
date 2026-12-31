@@ -51,7 +51,7 @@ check("|| revolver_defensive)" in move_seg and "revolver_defensive_shot" not in 
       "fix124: movement flush back to plain revolver_defensive (peek while moving)")
 check("state.minimum = revolver_defensive_choke_ticks(settings.controls.settings);" in rt,
       "self fake-lag choke override kept (ungated by design)")
-check("if (revolver_defensive && !revolver_firing)\n                        output.movement.buttons &= ~0x801U;" in rt,
+check("if (revolver_defensive)\n                        output.movement.buttons &= ~0x801U;" in rt,
       "recharge dummies strip attack bits on un-aimed defensive commands")
 
 print("fix123 wiring OK")
