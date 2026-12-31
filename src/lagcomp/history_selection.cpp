@@ -71,7 +71,8 @@ bool select_target_history_record(client::CommandFrame& frame, void* player,
                 output_flags |= 0x40u;
         } else {
             const auto newest_tick = owner.history.at(0).header.simulation_tick;
-            const auto ticks = subtract(effective_tick, newest_tick);
+            const auto gap = subtract(effective_tick, newest_tick);
+            const auto ticks = gap > 1 ? 1 : gap; // fix118: at most one tick
             if (effective_tick > newest_tick && ticks > 0) {
                 const auto result = extrapolate_lag_record(player, owner, destination, ticks,
                                                            extrapolation.movement);

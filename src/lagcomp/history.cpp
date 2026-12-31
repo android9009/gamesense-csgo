@@ -157,6 +157,11 @@ ExtrapolationPlan plan_history_extrapolation(const RecordRing& ring, std::uint32
     }
     result.ticks = capped_gap(sub(first->header.simulation_tick, second->header.simulation_tick),
                               prediction_limit);
+    // fix118: weapon extrapolation is capped at a single tick - the cheat
+    // no longer predicts poses many ticks into the future on ping spikes
+    // (an extrapolated record now surfaces as a -1 backtrack tick).
+    if (result.ticks > 1)
+        result.ticks = 1;
     return result;
 }
 HistoryTickTiming resolve_history_tick_timing(const HistoryTickTiming& source) noexcept {
