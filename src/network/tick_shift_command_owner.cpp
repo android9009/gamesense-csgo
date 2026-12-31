@@ -1,6 +1,7 @@
 #include "skeet/network/tick_shift_command_owner.hpp"
 #include "skeet/network/tick_shift_phase1.hpp"
 #include "skeet/network/tick_shift_phase7.hpp"
+#include "skeet/client/player_state.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include "skeet/esp/entity_overlay.hpp"
 #include "skeet/rage/targeting_commit.hpp"
@@ -27,6 +28,9 @@ void* frame_weapon(const client::CommandFrame& frame) noexcept {
 // and autowall-trace from the predicted local eye to the predicted head
 // (origin + view offset). Any damageable head means the peek is about to
 // happen, so the caller forces defensive for this command.
+// fix110: if the live predicted pose is not damageable, recent lag
+// records (backtrack) of the same enemy are traced from the same
+// predicted eye - a damageable backtrack pose forces defensive too.
 struct PeekTraceFilter {
     void* const* vtable;
     std::array<std::uint32_t, 5> fields_04{};
@@ -71,23 +75,72 @@ bool enemy_peek_damageable(const TickShiftCommandOwner& owner, const client::Com
         const auto origin = field<std::array<float, 3>>(enemy, offsets.origin_146c);
         const auto velocity = field<std::array<float, 3>>(enemy, offsets.velocity_1278);
         const auto view = field<std::array<float, 3>>(enemy, offsets.view_offset_14f8);
-        std::array<float, 3> predicted_origin, predicted_head, delta;
+        // Trace one pose of this enemy from the predicted local eye: move
+        // the live origin to the pose, autowall-trace to its head point,
+        // always restore the live origin afterwards.
+        const auto trace_pose = [&](const std::array<float, 3>& pose_origin,
+                                    const std::array<float, 3>& head) {
+            std::array<float, 3> delta;
+            for (std::size_t axis = 0; axis != 3; ++axis)
+                delta[axis] = head[axis] - predicted_eye[axis];
+            const auto length2 = delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2];
+            if (!(length2 > 1.0f) || length2 > 9000000.0f)
+                return std::int32_t(0);
+            const auto inverse = 1.0f / std::sqrt(length2);
+            const RageVector direction{delta[0] * inverse, delta[1] * inverse,
+                                       delta[2] * inverse};
+            store(enemy, offsets.origin_146c, pose_origin);
+            const auto damage = rage::trace_target_direction(bindings.ballistics, source,
+                                                             predicted_eye, direction,
+                                                             filter.binding(), query);
+            store(enemy, offsets.origin_146c, origin);
+            return damage;
+        };
+        std::array<float, 3> predicted_origin, predicted_head;
         for (std::size_t axis = 0; axis != 3; ++axis) {
             predicted_origin[axis] = origin[axis] + velocity[axis] * horizon;
             predicted_head[axis] = predicted_origin[axis] + view[axis];
-            delta[axis] = predicted_head[axis] - predicted_eye[axis];
         }
-        const auto length2 = delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2];
-        if (!(length2 > 1.0f))
-            continue;
-        const auto inverse = 1.0f / std::sqrt(length2);
-        const RageVector direction{delta[0] * inverse, delta[1] * inverse, delta[2] * inverse};
-        store(enemy, offsets.origin_146c, predicted_origin);
-        const auto damage = rage::trace_target_direction(bindings.ballistics, source, predicted_eye,
-                                                         direction, filter.binding(), query);
-        store(enemy, offsets.origin_146c, origin);
-        if (damage > 0)
+        if (trace_pose(predicted_origin, predicted_head) > 0)
             return true;
+        // fix110: backtrack peek records. The live predicted pose can
+        // still sit behind the corner while a lag record from the
+        // enemy's earlier peek line is damageable from the predicted
+        // eye - a defensive DT shot at that backtrack record is exactly
+        // what defensive double tap covers, so any recent record pose
+        // that traces forces defensive too. Records are the enemy's
+        // history ring (newest first); the live-model check above used
+        // only current netvar origin/velocity.
+        if (bindings.players) {
+            const auto* cached = bindings.players->find(std::uint32_t(index));
+            if (cached) {
+                const auto tick_base = frame.tick_base_c8;
+                for (std::uint32_t age = 0; age < cached->history.count; ++age) {
+                    const auto& record = cached->history.at(age);
+                    const auto& header = record.header;
+                    const std::int32_t record_age = tick_base - header.simulation_tick;
+                    if (record_age < -2 || record_age > 32)
+                        continue;
+                    bool finite = true;
+                    for (float value : header.origin)
+                        finite = finite && std::isfinite(value);
+                    if (!finite)
+                        continue;
+                    std::array<float, 3> head{record.matrices[0].rows[0][3],
+                                              record.matrices[0].rows[1][3],
+                                              record.matrices[0].rows[2][3]};
+                    bool head_ok = head[0] != 0.0f || head[1] != 0.0f || head[2] != 0.0f;
+                    for (float value : head)
+                        head_ok = head_ok && std::isfinite(value);
+                    if (!head_ok) {
+                        head = {header.origin[0] + view[0], header.origin[1] + view[1],
+                                header.origin[2] + view[2]};
+                    }
+                    if (trace_pose(header.origin, head) > 0)
+                        return true;
+                }
+            }
+        }
     }
     return false;
 }
@@ -240,16 +293,26 @@ void tick_shift_owner_phase4(TickShiftCommandOwner& owner, client::CommandFrame&
 void tick_shift_owner_phase5(TickShiftCommandOwner& owner, client::CommandFrame& frame, void* player,
                           client::Command& command, std::uint8_t& send_packet) {
     refresh_timing(owner);
-    // fix64/fix72: the Lua setup_command writes cmd.force_defensive every
-    // tick while double tap is active; here that is scheduler flag 0x80000,
-    // consumed by process_tick_shift_runtime below. Clear it first (Lua
-    // else-branch), then set it when an enemy peek is predicted damageable.
-    // Always on now (the Lua checkbox and its config were removed in fix72).
+    // fix64/fix72/fix110: scheduler flag 0x80000 is the force-defensive
+    // request consumed by process_tick_shift_runtime below. It has two
+    // writers: a Lua setup_command cmd.force_defensive write (script
+    // phase4, applied into this word) and the native peek prediction
+    // (fix64 live-pose + fix110 backtrack records). Fix110: the Lua bit
+    // is no longer cleared here - wiping it silently broke defensive
+    // anti-aim in luas (e.g. aesthetic) at plain double tap, because
+    // script phase4 runs before this phase5. Capture clears any stale
+    // bit before each script dispatch, so a set bit on entry was
+    // written by a script this very command (or is a native bit still
+    // pending its charged flush in the runtime below). Lua writes are
+    // honored as-is - scripts gate force_defensive themselves - and
+    // the native peek check ORs in on top for non-Lua configs.
     const auto& tick_shift_settings = owner.controls.settings;
     if (tick_shift_settings.double_tap.value &&
         hotkey_active(tick_shift_settings.double_tap_key.value.binding, owner.controls.keys)) {
+        const bool lua_forced = (owner.command_flags & 0x80000u) != 0;
         owner.command_flags &= ~0x80000u;
-        if (player && enemy_peek_damageable(owner, frame, player, frame_weapon(frame)))
+        if (lua_forced ||
+            (player && enemy_peek_damageable(owner, frame, player, frame_weapon(frame))))
             owner.command_flags |= 0x80000u;
     }
     const auto settings = current_settings(owner);

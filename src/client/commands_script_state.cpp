@@ -24,7 +24,7 @@ bool changed(float proposed, float previous) noexcept {
 ScriptCommandBaseline capture_script_command(ScriptCommand& state, const Command& command,
                                              float move_yaw, std::uint8_t send_packet,
                                              std::int32_t choked_commands,
-                                             std::uint32_t flags) noexcept {
+                                             std::uint32_t& flags) noexcept {
     state.choked_commands = choked_commands;
     state.command_number = command.number;
     state.angles = command.angles;
@@ -32,6 +32,12 @@ ScriptCommandBaseline capture_script_command(ScriptCommand& state, const Command
     state.side_move = command.movement.side_move;
     state.send_packet = send_packet != 0;
     state.force_defensive = 0;
+    // fix110: drop any stale scheduler force-defensive bit before the
+    // script dispatch, so apply_script_command re-sets it only when the
+    // script writes force_defensive this command. Tick-shift phase5
+    // preserves a set bit as the Lua request; without this clear it
+    // would stick across ticks until the DT flush consumes it.
+    flags &= ~0x80000u;
     state.buttons = command.movement.buttons;
     state.weapon_select = command.weapon_select;
     state.weapon_subtype = command.weapon_subtype;

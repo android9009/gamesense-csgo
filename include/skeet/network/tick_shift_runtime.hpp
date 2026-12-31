@@ -14,6 +14,7 @@ struct TickShiftSettings;
 namespace skeet::client {
 struct PredictionHistoryOwner;
 struct EntityCommandOwner;
+class PlayerStateCache;
 }
 namespace skeet::network {
 class TickShiftRechargeObserverRegistry;
@@ -104,6 +105,8 @@ struct TickShiftRuntimeBindings {
     void* const& entity_list; // 4346A890
     BallisticEngine& ballistics;
     void* const* trace_filter_vtable; // genuine external43475B90, slots0..4
+    // fix110: player cache for backtrack-record peek traces (optional).
+    client::PlayerStateCache* players = nullptr;
 };
 
 // Complete4336663F on its native valid-local-player/valid-command-buffer

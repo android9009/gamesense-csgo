@@ -124,7 +124,7 @@ struct ScriptCommandBaseline {
 };
 ScriptCommandBaseline capture_script_command(ScriptCommand&, const Command&, float move_yaw,
                                              std::uint8_t send_packet, std::int32_t choked_commands,
-                                             std::uint32_t scheduler_flags) noexcept;
+                                             std::uint32_t& scheduler_flags) noexcept;
 void apply_script_command(ScriptCommand&, Command&, float& move_yaw, std::uint8_t& send_packet,
                           std::uint32_t& scheduler_flags, ScriptCommandBaseline,
                           bool unrestricted_angles, bool block_roll) noexcept;

@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix109 (predictive revolver cock: cock starts timed to the predicted first viable shot tick - enemy peek or own peek extrapolated over the 0.23125s cock, hitchance/min-damage/lethal gates from last evaluation; tick-based deadlines so low-FPS gaps raise the required chance instead of releasing stale shots into the ground; cocked hammer is held with attack1 until the predicted tick, 6-tick grace fallback)");
+    skeet::engine::debug_log_line("build: inventory-fix110 (defensive DT: tick-shift peek check now also traces recent backtrack lag records from the predicted eye, not only the live predicted model - a damageable backtrack pose forces defensive; Lua setup_command force_defensive is preserved through tick-shift phase5 instead of being cleared, restoring defensive anti-aim in luas at plain double tap, stale bit dropped at script capture)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;
