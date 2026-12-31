@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix127 (revolver defensive still shot into the ground from the MAIN release command: on uncommitted cock-complete ticks anti-aim stamps pitch-down 89 into the command and the defensive flush sent it as-is - while the defensive is armed, attack2 is now dropped from exactly those uncommitted pitch-down main commands; choke/flush/window logic and committed shots unchanged, fix126 clone strips retained)");
+    skeet::engine::debug_log_line("build: inventory-fix128 (custom revolver defensive double tap removed entirely at user request: Rage/Other checkbox and choke slider, settings, controls helpers and every weapon-64 defensive path lift in tick shift runtime/phase7 deleted - native tick shift behavior for the R8 restored verbatim; the separate Predict defensive dt lagcomp feature stays)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;

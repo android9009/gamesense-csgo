@@ -38,8 +38,8 @@ menu = read("src/menu/rage_other_menu.cpp")
 check("{0x52445603, ConfigType::boolean}" in menu, "Other requirements include hash")
 seg = menu.split("RageOtherMenu::RageOtherMenu")[1].split("RageOtherMenu::~")[0]
 check('checkbox(0x52445603, u"Predict defensive dt")' in seg, "checkbox widget in Other")
-check(seg.index("Predict defensive dt") > seg.index("Revolver defensive choke"),
-      "checkbox sits with the fix121 revolver rows in Other")
+check(seg.index("Predict defensive dt") > seg.index("Remove recoil"),
+      "checkbox sits in the Other controls after Remove recoil")
 
 catalog = read("include/skeet/ui_catalog.hpp")
 check('{0x52445603u, u"Predict defensive dt"}' in catalog, "catalog name present")

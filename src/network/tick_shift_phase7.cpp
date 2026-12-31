@@ -294,19 +294,6 @@ void process_tick_shift_phase7(TickShiftRuntimeState& runtime, TickShiftPhaseSta
         generated.number = number;
         generated.tick = command.tick;
         generated.movement.buttons |= command.movement.buttons & 0x400000U;
-        // fix126: generated shifted commands inherit the previous
-        // command (including its attack bits) and then go through
-        // generated angle processing, which stamps anti-aim angles
-        // (pitch down) on them. While the revolver defensive is armed
-        // and rage did not commit this command, strip the attacks so
-        // the dummies cannot fire into the ground. Logic unchanged.
-        if (settings.controls.settings.revolver_defensive_dt.value &&
-            frame.weapon_id_d8 == 64 &&
-            !((frame.flags & 0x100000U) ||
-              ((frame.flags & 0x400U) && (command.movement.buttons & 1U)) ||
-              ((frame.flags & 2U) && (command.movement.buttons & 0x800U) &&
-               (frame.weapon_id_d8 == 64 || frame.weapon_kind_124 == 0))))
-            generated.movement.buttons &= ~0x801U;
         generated.predicted = 1;
         *targets.player_current_command = address(&generated);
         generated.random_seed = std::int32_t(bindings.seed_generator(command.number) & 0x7FFFFFFFU);

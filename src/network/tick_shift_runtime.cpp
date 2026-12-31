@@ -205,67 +205,6 @@ void process_tick_shift_runtime(TickShiftRuntimeState& runtime, client::CommandF
     const bool previous_shift = state.last_command == *bindings.last_outgoing;
     auto pending = pending_tick_shift_commands(state, *bindings.choked_commands);
     select_mode(state, player, settings, bindings, flags);
-    // fix121: custom defensive double tap for the R8. The native paths
-    // below hard-exclude weapon 64 from every defensive flush; with the
-    // Rage/Other checkbox on they treat the revolver like other guns.
-    // The choke override makes the cheat hold its own fake lag (slider
-    // ticks) while defensive double tap is armed, instead of the DT
-    // group's fake-lag limit.
-    const bool revolver_defensive = revolver_defensive_active(
-        settings.controls.settings, frame.weapon_id_d8, state.mode == 1);
-    if (revolver_defensive)
-        state.minimum = revolver_defensive_choke_ticks(settings.controls.settings);
-    // fix123: rage firing-commit predicate (the same shape phase6, the
-    // packet-angle guard and packet triggers use). Defensive flushes may
-    // only fire on commands rage actually aimed this tick; on plain
-    // cock-hold/release ticks the angles are raw/anti-aim and a flushed
-    // or cloned attack goes into the ground ("shooting under itself").
-    // The choke override above stays ungated - fake lag still holds.
-    const auto buttons_now = command.movement.buttons;
-    const bool revolver_firing = (frame.flags & 0x100000U) ||
-                                 ((frame.flags & 0x400U) && (buttons_now & 1U)) ||
-                                 ((frame.flags & 2U) && (buttons_now & 0x800U) &&
-                                  (frame.weapon_id_d8 == 64 || frame.weapon_kind_124 == 0));
-    const bool revolver_defensive_shot = revolver_defensive && revolver_firing;
-    // fix124: a moving peek is the other legitimate defensive case. The
-    // fix123 shot gate alone killed it - on peek ticks rage has usually
-    // not committed yet (enemy not hittable yet), so the flush that made
-    // defensive work while moving (fix121 movement flush) never ran and
-    // fake lag did not engage at the peek. Allow the flush/send paths
-    // when moving (previous-command magnitude / scalar, same signals
-    // the movement flush itself uses); stationary cock ticks stay
-    // behind the firing gate, so no un-aimed attacks are flushed there.
-    // Clone attacks remain stripped whenever rage did not commit.
-    const auto& previous_move = frame.previous_command.movement;
-    const float previous_magnitude = previous_move.forward_move * previous_move.forward_move +
-                                     previous_move.side_move * previous_move.side_move +
-                                     previous_move.up_move * previous_move.up_move;
-    const bool revolver_moving = frame.scalar_c0 > 2.0f || previous_magnitude > 16.0f;
-    // fix125 (from the fatality/skeet analysis the user supplied):
-    // frame flag 0x04000000 is set by update_tick_shift_command (frame4)
-    // when the charged shifted range contains the next-attack window
-    // (player_next_attack inside, weapon_next_attack covered) - i.e. a
-    // shot discharged now actually registers despite the shift, which
-    // for the revolver is tied to its postpone-fire window. Treat an
-    // open window as a third way to arm the defensive send/flush paths
-    // (holding an angle stationary at a predicted peek included), on
-    // top of rage-committed and moving. Preamble field_33 stays
-    // weapon-64-excluded on purpose - not touched here.
-    const bool revolver_shot_window_open = (frame.flags & 0x04000000U) != 0;
-    const bool revolver_defensive_peek =
-        revolver_defensive && (revolver_firing || revolver_moving || revolver_shot_window_open);
-    // fix127: the remaining ground-shot vector is the MAIN release
-    // command itself. On a cock-complete tick rage did not commit
-    // (no firing predicate), anti-aim has already stamped its
-    // pitch-down (89) into this command in frame4, and the defensive
-    // flush dutifully sends it - a shot into the ground. While the
-    // revolver defensive is armed, drop attack2 from exactly that
-    // command (pitch-down + uncommitted). Defensive choke/flush/shift
-    // logic is untouched, committed shots keep their attack2, and
-    // the clones stay attack-free from fix126.
-    if (revolver_defensive && !revolver_firing && (buttons_now & 0x800U) &&
-        command.angles[0] >= 88.9f)
-        command.movement.buttons &= ~0x800U;
     bool shifting = false;
     if (state.mode == 0) {
         if (state.available > 0) {
@@ -307,11 +246,10 @@ void process_tick_shift_runtime(TickShiftRuntimeState& runtime, client::CommandF
             (move.forward_move * move.forward_move + move.side_move * move.side_move) +
             move.up_move * move.up_move;
         if (state.mode == 1 && state.available >= state.limit &&
-            (tick_shift_double_tap_setting(settings) == 1 || revolver_defensive) &&
+            tick_shift_double_tap_setting(settings) == 1 &&
             (classified_weapon(bindings, weapon) || frame.weapon_kind_124 == 9 ||
-             frame.weapon_kind_124 == 0 || revolver_defensive) &&
-            (frame.weapon_id_d8 != 64 || revolver_defensive) && !previous_low_health &&
-            health_steps < 6 &&
+             frame.weapon_kind_124 == 0) &&
+            frame.weapon_id_d8 != 64 && !previous_low_health && health_steps < 6 &&
             !(state.flags & 8U) && !(command.movement.buttons & 0x801U) &&
             (frame.scalar_c0 > 2.0f || magnitude > 16.0f) &&
             runtime.last_flush_command_134 < *bindings.command_ack && !shot_window(state, bindings))
@@ -354,10 +292,6 @@ void process_tick_shift_runtime(TickShiftRuntimeState& runtime, client::CommandF
                             state.flags = (state.flags & ~1U) | 8U;
                             force_send(flags);
                         } else if ((frame.weapon_id_d8 == 64 && (command.movement.buttons & 1U)) ||
-                                   // fix121: defensive revolver release on the force-
-                                   // defensive tick (attack2 shot, peek predicted).
-                                   (revolver_defensive_peek && (command.movement.buttons & 0x800U) &&
-                                    (flags & 0x80000U)) ||
                                    (tick_shift_double_tap_setting(settings) == 1 &&
                                     shot_window(state, bindings))) {
                             state.flags = (state.flags & ~1U) | 8U;
@@ -368,10 +302,8 @@ void process_tick_shift_runtime(TickShiftRuntimeState& runtime, client::CommandF
                     state.timer_124 = 0.5f;
                 }
             }
-            if (state.available >= state.limit &&
-                (tick_shift_double_tap_setting(settings) == 1 || revolver_defensive_peek) &&
-                (frame.weapon_id_d8 != 64 || revolver_defensive_peek) && (state.flags & 8U) &&
-                (flags & 0x20000U) &&
+            if (state.available >= state.limit && tick_shift_double_tap_setting(settings) == 1 &&
+                frame.weapon_id_d8 != 64 && (state.flags & 8U) && (flags & 0x20000U) &&
                 shot_window(state, bindings)) {
                 state.flags &= ~1U;
                 force_send(flags);
@@ -382,8 +314,7 @@ void process_tick_shift_runtime(TickShiftRuntimeState& runtime, client::CommandF
             state.flags |= 0x10U;
         }
         if (state.available >= state.limit && send_packet && (state.flags & 0x10U) &&
-            !(state.flags & 0x20U) && (state.flags & 4U) &&
-            (frame.weapon_id_d8 != 64 || revolver_defensive_peek) &&
+            !(state.flags & 0x20U) && (state.flags & 4U) && frame.weapon_id_d8 != 64 &&
             frame.weapon_kind_124 != 9) {
             if (!(frame.flags & 0x20000000U) &&
                 runtime.last_flush_command_134 < *bindings.command_ack)
@@ -408,14 +339,6 @@ void process_tick_shift_runtime(TickShiftRuntimeState& runtime, client::CommandF
                     output.number = std::bit_cast<std::int32_t>(number);
                     output.tick = 0x7F7FFFFF;
                     output.movement.buttons |= command.movement.buttons & 0x420024U;
-                    // fix123/fix126: revolver defensive recharge dummies
-                    // must never carry cock/release attacks - they are
-                    // charge fillers with a sentinel tick, and any attack
-                    // they inherit fires with copied (raw/anti-aim) angles
-                    // straight into the ground. Defensive timing logic is
-                    // untouched; the main command still carries the shot.
-                    if (revolver_defensive)
-                        output.movement.buttons &= ~0x801U;
                     output.predicted = 1;
                     client::save_final_command(output);
                     auto& verified = bindings.verified_commands[number % 150];
