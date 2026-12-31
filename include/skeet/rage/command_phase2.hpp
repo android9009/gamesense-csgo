@@ -2,8 +2,12 @@
 #include "settings.hpp"
 #include "skeet/weapon/fire_state.hpp"
 
+namespace skeet::client {
+class PlayerStateCache;
+}
 namespace skeet::rage {
 struct PreambleState;
+struct TargetBindings;
 struct CommandPhase2Offsets {
     // These are the same live decoded fields used by evaluate_fire_state.
     const weapon::FireStateOffsets& fire_state;
@@ -18,6 +22,12 @@ struct CommandPhase2Bindings {
     void* const* game_rules; //4346A3A4; either level may be absent
     float interval; //*4346A338
     CommandPhase2Offsets offsets;
+    // fix115: prediction inputs used only to time when the legacy cock
+    // cycle starts (all optional; absent data keeps legacy always-cock).
+    // `targeting` is a prototype whose local_player is patched per call.
+    client::PlayerStateCache* players = nullptr;
+    void* entity_list = nullptr;
+    const TargetBindings* targeting = nullptr;
 };
 inline constexpr std::uint32_t rage_command_phase2_body = 0x43358716u;
 // Complete43358716..43358951. This runs before CommandFrame construction.

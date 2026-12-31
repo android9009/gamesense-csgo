@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix114 (revolver cocking fully reverted to the pre-fix109 legacy logic at user request: attack1 held constantly while the hammer cocks, attack2 released the moment the cock completes - no prediction, no lead, no release gating; predictive cocking state and track feeding removed)");
+    skeet::engine::debug_log_line("build: inventory-fix115 (revolver: legacy skeet cock mechanics kept verbatim - attack1 held while cocking, attack2 on cock complete - with peek prediction re-added only to time the START of that cycle: cocking begins early (15-tick cock + 16-tick lead) so the hammer finishes right at the predicted peek tick; no custom release logic)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;

@@ -1,6 +1,7 @@
 #pragma once
 #include "settings.hpp"
 #include "spread.hpp"
+#include "revolver_predict.hpp"
 #include "firing.hpp"
 #include "skeet/client/command_frame.hpp"
 #include "skeet/anti_aim/targets.hpp"
@@ -67,6 +68,10 @@ struct PreambleState {
         std::int32_t risk_tick = -1000000;
     };
     std::array<HitchanceTrack, 64> hitchance_tracks{};
+    // fix115: prediction state for timing the legacy revolver cock start
+    // (appended past the native-mirrored layout above, same as
+    // hitchance_tracks). Mechanics stay the legacy skeet ones.
+    RevolverCockState revolver{};
 };
 struct PreambleOffsets {
     std::ptrdiff_t weapon_reload_guard; // decoder B8969256

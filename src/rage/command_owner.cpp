@@ -88,6 +88,13 @@ void process_rage_command(CommandOwner& owner, client::CommandFrame& original, v
     }
     auto& frame = *preamble.frame;
     auto& selected_command = *preamble.command;
+    // fix115: local motion snapshot for revolver peek prediction
+    // (phase2 reads this next command to time the legacy cock start).
+    state.revolver.local.valid = true;
+    state.revolver.local.origin = {frame.origin_dc[0], frame.origin_dc[1], frame.origin_dc[2]};
+    state.revolver.local.velocity = {frame.velocity_150[0], frame.velocity_150[1],
+                                     frame.velocity_150[2]};
+    state.revolver.local.tick = frame.tick_base_c8;
     AcquisitionFrameBindings current(state, preamble, owner.preamble.prediction_time,
                                      owner.preamble.yaw_target.handle,
                                      owner.preamble.scheduler_flags, owner.single_target,
@@ -105,6 +112,35 @@ void process_rage_command(CommandOwner& owner, client::CommandFrame& original, v
     if (acquired)
         batch = rank_completed_target_candidates(storage.candidates, state.completed, state.flags,
                                                  state.target_mask, scanner.targeting);
+    // fix115: feed revolver prediction tracks with this command's
+    // evaluated candidates (chance/damage/minimums + record motion).
+    // Phase2's motion refresh owns origin/velocity between acquisitions;
+    // these fields keep the last known fire solution per enemy.
+    for (std::size_t index = 0; index < batch.count; ++index) {
+        const auto* candidate = batch.candidates[index];
+        if (!candidate)
+            continue;
+        const auto& evaluation =
+            storage.evaluations[std::size_t(candidate - storage.candidates.data())];
+        auto& track = state.revolver.tracks[candidate->entity_index & 63u];
+        track.valid = true;
+        track.origin = evaluation.record.header.origin;
+        track.velocity = evaluation.record.header.velocity;
+        track.sim_tick = evaluation.record.header.simulation_tick;
+        track.player_flags = evaluation.record.header.player_flags;
+        track.point = {candidate->primary.position[0], candidate->primary.position[1],
+                       candidate->primary.position[2]};
+        track.has_point = true;
+        track.chance = candidate->primary.chance;
+        track.damage = candidate->primary.damage;
+        track.has_damage = true;
+        track.health = candidate->health;
+        const auto policy = evaluation.settings.scan_policy();
+        track.min_chance = policy.minimum_chance;
+        track.min_damage = policy.minimum_damage;
+        track.has_mins = true;
+        track.seen_tick = frame.tick_base_c8;
+    }
     const auto final_target = owner.final_target.with_scan(scanner);
     auto choice = select_acquired_target_for_shot(batch, storage, frame, state, final_target);
     RageShotCommitState commit{state.flags, owner.preamble.scheduler_flags,
