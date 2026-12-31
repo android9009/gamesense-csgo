@@ -27,19 +27,19 @@ bool rage_sample_hits(const RageHitchanceInput& input, const RageSpreadSample& s
                       const RageBoxClipper& box_clipper) {
     constexpr std::array<std::uint32_t, 15> hitbox_order{0,  2, 3, 4, 6,  15, 16, 17,
                                                          18, 7, 8, 9, 10, 11, 12};
-    constexpr std::array<std::uint32_t, 16> hitgroup_rank{5, 0, 2, 1, 4, 4, 6, 6,
-                                                          3, 5, 5, 5, 5, 5, 5, 5};
+        // fix132: nearest surface along the sample ray wins (see
+        // intersect_scan_hitboxes). The old priority break counted a
+        // sample as hitting the preferred hitgroup whenever the ray
+        // touched that capsule anywhere, even behind a nearer leg/arm -
+        // inflated hitchance on occluded stomach/chest points.
         const auto ray = sample_ray(input, sample);
         RageTrace trace;
         float nearest_fraction = 1.0f;
-        std::uint32_t rank_limit = 0x7fffffffU;
         const RageScanHitbox* selected = nullptr;
         for (const auto index : hitbox_order) {
             if (index >= input.hitboxes.size())
                 break;
             const auto& hitbox = input.hitboxes[index];
-            if (hitgroup_rank[std::uint32_t(hitbox.hitgroup) & 15U] > rank_limit)
-                break;
             trace.fraction = 1.0f;
             const int clipped = hitbox.capsule.radius > 0.0f
                                     ? clip_rage_ray_to_capsule(ray, hitbox.capsule, trace)
@@ -48,9 +48,6 @@ bool rage_sample_hits(const RageHitchanceInput& input, const RageSpreadSample& s
                 continue;
             nearest_fraction = trace.fraction;
             selected = &hitbox;
-            if (hitbox.hitgroup != 1)
-                break;
-            rank_limit = 2;
         }
     if (!selected)
         return false;

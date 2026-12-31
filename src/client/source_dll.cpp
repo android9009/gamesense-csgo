@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix131 (backtrack record choice is now newest+safest: record_backtrack_score adds a freshness weight per tick from the newest record on top of the unchanged safety penalty, used by the single-record masked choice and multi-record tick ordering - settled poses near the newest still win for safe-point/easy hits, fake flicks and manual-switch boundaries still lose, stale standing poses no longer beat fresh records across the whole window; fix130 gap fallback retained so targets are never discarded)");
+    skeet::engine::debug_log_line("build: inventory-fix132 (aimed stomach but hit right leg: scan projection, scan hitchance, safe-point gate and final safe hitchance all judged hitboxes by a fixed priority order / any-capsule-on-segment instead of the nearest surface along the ray, so points occluded by a nearer leg capsule were admitted and labelled with the intended hitgroup while the server registered the leg; all four checks now take the nearest capsule along the ray, and a hit in a different hitgroup than aimed no longer confirms the resolver attempt)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;

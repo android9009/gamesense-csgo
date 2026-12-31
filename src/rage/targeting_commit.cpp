@@ -354,20 +354,23 @@ void evaluate_final_hitchance_sample(BallisticEngine& engine, const FinalHitchan
                         }
                     }
                 } else {
-                    const RageSegment shot{input.origin,
-                                           advance(input.origin, direction, query.range)};
+                    // fix132: nearest capsule along the ray decides, same
+                    // occlusion rule as rage_point_safe - a qualifying
+                    // capsule behind a nearer low-multiplier one (leg in
+                    // front of stomach) must not count as a safe hit.
+                    float nearest = 1.0f;
                     for (const auto& hitbox : hitboxes) {
-                        if (!(hitbox.capsule.radius > 0.0f) ||
-                            !(input.minimum_hitgroup_multiplier <=
-                              rage_detail::hitgroup_multipliers[std::uint32_t(hitbox.hitgroup) &
-                                                                15U]))
+                        if (!(hitbox.capsule.radius > 0.0f))
                             continue;
-                        if (hitbox.capsule.radius >=
-                            rage_segment_distance({hitbox.capsule.first, hitbox.capsule.second},
-                                                  shot)) {
-                            hit = true;
-                            break;
-                        }
+                        RageTrace trace;
+                        trace.fraction = 1.0f;
+                        if (clip_rage_ray_to_capsule(ray, hitbox.capsule, trace) < 0 ||
+                            !(trace.fraction < nearest))
+                            continue;
+                        nearest = trace.fraction;
+                        hit = input.minimum_hitgroup_multiplier <=
+                              rage_detail::hitgroup_multipliers[std::uint32_t(hitbox.hitgroup) &
+                                                                15U];
                     }
                 }
                 if (hit)

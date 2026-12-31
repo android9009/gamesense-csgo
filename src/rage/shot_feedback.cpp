@@ -180,22 +180,35 @@ lagcomp::PacketTimingSample packet_sample(const client::PlayerState& target,
                                           std::uint32_t index) noexcept {
     return target_field<lagcomp::PacketTimingSample>(target, 0x23c + index * 0x20);
 }
-void confirm_target_hit(client::PlayerState& target, ShotFeedbackRecord& record) {
-    for (std::uint32_t i = 0; i < target.history.count; ++i) {
-        auto& current = history_record(target, i);
-        if (current.header.simulation_tick <= ShotRecordView{record}.record_tick()) {
-            current.header.flags |= 1U;
-            break;
-        }
-    }
+void confirm_target_hit(client::PlayerState& target, ShotFeedbackRecord& record,
+                        std::int32_t actual_group = -1) {
+    // fix132: a hit in a different hitgroup than the aimed one (aimed
+    // stomach, server registered right leg) must not confirm the resolver
+    // attempt - the pose produced the wrong body part, so neither the
+    // record flag, the attempt slot/timer nor the miss streak may learn
+    // "this attempt is correct" from it. Generic hit bookkeeping below
+    // (hit counter, last-hit time, eye pitch) still runs: the bullet did
+    // connect. actual_group < 0 (inferred-hit path, group unknown) keeps
+    // the old unconditional confirmation.
+    const bool group_match =
+        actual_group < 0 || actual_group == ShotRecordView{record}.script_shot().hitgroup;
     const auto mode = record.state.record.header.resolver_index;
     const auto attempt = record.state.record.header.resolver_mode;
-    target_field(target, attempt_offset(mode, attempt), 0.0f);
-    if (mode < target.miss_streak.size()) {
-        target.miss_streak[mode] = 0;
-        target.miss_streak_attempt[mode] = -1;
+    if (group_match) {
+        for (std::uint32_t i = 0; i < target.history.count; ++i) {
+            auto& current = history_record(target, i);
+            if (current.header.simulation_tick <= ShotRecordView{record}.record_tick()) {
+                current.header.flags |= 1U;
+                break;
+            }
+        }
+        target_field(target, attempt_offset(mode, attempt), 0.0f);
+        if (mode < target.miss_streak.size()) {
+            target.miss_streak[mode] = 0;
+            target.miss_streak_attempt[mode] = -1;
+        }
+        target.native.resolver_slots[mode].attempt = attempt;
     }
-    target.native.resolver_slots[mode].attempt = attempt;
     target_field(target, 0xa4, std::uint8_t(target_field<std::uint8_t>(target, 0xa4) + 1U));
     target_field(target, 0x1a0, 0.0f);
     target_field(target, 0x108, bits(record.state.record.header.eye_pitch));
@@ -668,7 +681,8 @@ void reconcile_shot_feedback_body(ShotFeedbackState& state, ShotFeedbackRuntime&
         if (hurt) {
             notify_hit(state, runtime, shot, *hurt);
             if (!(shot.flags() & 0x20U) && runtime.engine.entity_by_index(shot.target()).exists)
-                confirm_target_hit(target_state(runtime, shot.target()), record);
+                confirm_target_hit(target_state(runtime, shot.target()), record,
+                                   integer(hurt->payload[1]));
         } else if (!(shot.flags() & 0x20U))
             classify_shot_ray_body(state, record, origin_argument, direction_argument, runtime,
                                    values);
