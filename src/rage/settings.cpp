@@ -29,6 +29,11 @@ void initialize_global_settings(ConfigRegistries& r, GlobalSettings& c) noexcept
     initialize_boolean_config(d, c.reduce_aim_step, 0x4034958C);
     initialize_integer_config(d, c.aim_step_limit, 0x20E889DE, 15);
     initialize_boolean_config(d, c.pattern_recoil_correction, 0xA434F7C7);
+    initialize_boolean_config(d, c.experimental_rage, experimental_rage_hash);
+    for (const auto option : active_experimental_rage_options) {
+        const auto i = std::size_t(option);
+        initialize_boolean_config(d, c.experimental_options[i], experimental_rage_option_hashes[i]);
+    }
 }
 void initialize_aimbot_settings(ConfigRegistries& r, AimbotSettings& c) noexcept {
     auto& d = r.descriptors;
@@ -60,7 +65,6 @@ void initialize_tick_shift_settings(ConfigRegistries& r, TickShiftSettings& c) n
     initialize_boolean_config(d, c.double_tap, 0x0889939F);
     initialize_hotkey_config(r, c.double_tap_key, 0x67C9986D, 0x1B, HotkeyMode::hold);
     initialize_integer_config(d, c.double_tap_mode, 0x31E2D7DD, 0);
-    initialize_boolean_config(d, c.predict_defensive_dt, 0x52445603);
 }
 void initialize_shot_log_settings(ConfigRegistries& r, ShotLogSettings& c) noexcept {
     initialize_boolean_config(r.descriptors, c.spread_misses, 0xE82BE8DD);

@@ -4,7 +4,6 @@
 #include "skeet/lagcomp/packet_capture.hpp"
 #include "skeet/lagcomp/prediction_scope.hpp"
 #include "skeet/resolver.hpp"
-#include "skeet/resolver_runtime/view_jitter.hpp"
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -286,31 +285,6 @@ void choose_resolver_yaw(client::PlayerState& owner, void* player, void* animati
                            ? 3
                            : std::uint8_t(!(state.flags & 4u)) + 1;
             update_inline_feedback(owner, player, mode, span, flags, scratch, bindings);
-            // fix99: сторона тела по дрожанию взгляда и по LBY. Только пока нет
-            // сильных улик (окружение, общий режим, свежий выстрел, анимационная
-            // оценка) и попытка ещё не выбрана - иначе эвристика затрёт
-            // выученную сторону.
-            if ((mode == 1 || mode == 2) && state.resolver_status == 0 && !evidence.applied() &&
-                !use_prior && state.resolver_slots[mode].attempt == 0 && owner.history.count > 0) {
-                const auto& newest = owner.history.at(0).header;
-                const auto jitter = resolver_runtime::detect_view_jitter(owner.history);
-                // jitter body yaw: сторона тела читается прямо из animation_yaw.
-                // yaw jitter: тело следует за взглядом с другой стороны.
-                const auto hint =
-                    jitter.body_jitters
-                        ? resolver_runtime::body_attempt_from_animation(newest.animation_yaw,
-                                                                       state.reference_yaw)
-                    : jitter.jittering
-                        ? resolver_runtime::jitter_body_attempt(jitter.side)
-                        : resolver_runtime::lower_body_attempt(resolver_runtime::lower_body_side(
-                              newest.eye_pitch, newest.field_a2a8247f, state.reference_yaw,
-                              std::sqrt(newest.velocity[0] * newest.velocity[0] +
-                                        newest.velocity[1] * newest.velocity[1])));
-                if (hint) {
-                    state.resolver_slots[mode].attempt = hint;
-                    evidence.decision = JitterDecision::view_jitter;
-                }
-            }
             if (use_prior && mode > 0 && mode < 3) {
                 auto& decision = evidence.decision;
                 if (state.resolver_status != 0) {

@@ -81,7 +81,7 @@ private:
     Tab& tab_;
     Category category_;
     std::unique_ptr<QuickPeekMenu> quick_peek_;
-    std::array<VisibilityLink, 2> dependencies_{};
+    std::array<VisibilityLink, 2> experimental_links_{};
 };
 // Старые (gamesense) имена строк, которых в переработанном меню RAGE нет:
 // для скриптов они читают и пишут настоящие настройки, на экране их не видно.

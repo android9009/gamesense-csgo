@@ -98,7 +98,7 @@ DWORD WINAPI initialize_source_application(void* loaded_module) noexcept {
     // Delivery tag: must be bumped on every inventory-changer fix so a
     // debug log self-identifies which DLL actually ran (stale-cache
     // injections otherwise look identical to current-build crashes).
-    skeet::engine::debug_log_line("build: inventory-fix136 (dormant aimbot removed entirely at user request: it fired through its own settings/mask path even on clearly non-dormant visible enemies, bypassing the normal rage gates and min damage; the dormant pass, snapshot freeze, per-weapon dormant settings, rage menu controls and DA indicator are all deleted - only the normal rage path shoots, and multipoint refinement still cannot publish an interpolated point below the admitted minimum damage)");
+    skeet::engine::debug_log_line("build: inventory-fix137 (lag record reverted to makavtoJJ1/Skeet-hook-source main at user request: upstream lagcomp recording/selection/extrapolation restored verbatim - gap fallback fix130, freshness record score + record_safety files fix131, record floors/two-pass candidates fix133, Predict defensive dt fix122, DefensiveGuard and the one-tick extrapolation cap fix118 all deleted; upstream ExperimentalSwitch plumbing restored (Experimental RAGE master in Rage Other, off by default) and extrapolation_model restored; only the fix132/fix134 actual-hitgroup guards outside lagcomp remain)");
     skeet::engine::debug_log_line("worker start pid=%lu tid=%lu module=%p", GetCurrentProcessId(),
                            GetCurrentThreadId(), loaded_module);
     HMODULE worker_reference = nullptr;

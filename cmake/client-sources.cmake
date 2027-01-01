@@ -300,6 +300,7 @@ target_sources(skeet_core PRIVATE
   src/misc/rebuy_fix.cpp
   src/movement/air_input.cpp
   src/movement/command_state.cpp
+  src/movement/extrapolation_model.cpp
   src/movement/extrapolation.cpp
   src/movement/extrapolation_command.cpp
   src/movement/prediction_local.cpp
@@ -323,7 +324,6 @@ target_sources(skeet_core PRIVATE
   src/rage/multiple_targets.cpp
   src/rage/preamble.cpp
   src/rage/preamble_tail.cpp
-  src/rage/record_safety.cpp
   src/rage/record_candidates.cpp
   src/rage/scan_hypotheses.cpp
   src/rage/scanning.cpp

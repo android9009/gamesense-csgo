@@ -21,13 +21,10 @@ struct HistorySelectionBindings {
     float current_time; // actual *43467EB8
     float interpolation; // actual43476928
     std::int32_t maximum_unlag_ms; // actual43468230
-    bool jitter_fix = false, animation_rebuild = false, resolver_corrections = false;
-    // fix122: live pointer to the Rage/Other "Predict defensive dt"
-    // checkbox value (null = feature off). A pointer, not a bool copy,
-    // so menu toggles apply without rebuilding bindings.
-    const std::uint8_t* predict_defensive_dt = nullptr;
+    rage::ExperimentalSwitch jitter_fix{}, animation_rebuild{}, resolver_corrections{};
     bool use_captured_endpoint_pose() const noexcept {
-        return jitter_fix || animation_rebuild || resolver_corrections;
+        return extrapolation.validate_record || extrapolation.rebuild_pose || jitter_fix ||
+               animation_rebuild || resolver_corrections;
     }
 };
 // Complete4336C53B for a valid nonzero player networkable index. selected_source, if requested,

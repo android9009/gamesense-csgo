@@ -1,6 +1,5 @@
 #pragma once
 #include "skeet/lagcomp/rebuild_usage.hpp"
-#include "skeet/lagcomp/defensive_guard.hpp"
 #include "skeet/engine/jobs.hpp"
 #include "skeet/esp/player_geometry.hpp"
 #include "skeet/lagcomp/history.hpp"
@@ -113,7 +112,6 @@ struct PlayerState {
     // fix86: consecutive confirmed misses per resolver mode/attempt.
     std::array<std::uint8_t, 4> miss_streak{};
     std::array<std::int8_t, 4> miss_streak_attempt{-1, -1, -1, -1};
-    lagcomp::DefensiveGuard defensive_guard;
     // fix136: dormant snapshot/active flag removed with dormant aimbot.
     resolver_runtime::EnvironmentOwner environment() const noexcept;
     void environment(const resolver_runtime::EnvironmentOwner&) noexcept;

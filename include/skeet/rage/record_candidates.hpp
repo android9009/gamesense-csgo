@@ -1,7 +1,7 @@
 #pragma once
 #include "skeet/client/command_frame.hpp"
 #include "skeet/client/player_state.hpp"
-#include "skeet/rage/record_safety.hpp"
+#include "skeet/rage/experimental_switch.hpp"
 #include <vector>
 #include <optional>
 
@@ -19,7 +19,12 @@ struct RecordCandidateBindings {
     std::int32_t maximum_unlag_ms; // global43468230
     std::optional<std::int32_t> prediction_limit; // explicit decoded fixture input only
     const client::CommandBudgetBindings* live_budget = nullptr;
+    ExperimentalSwitch validate_record{};
+    ExperimentalSwitch rebuild_pose{};
 };
+
+std::optional<std::int32_t> requested_pose_record_tick(const client::CommandFrame&, void* target,
+    const client::PlayerState&, const RecordCandidateBindings&);
 
 // Complete433AEBA8. Appends simulation ticks to the existing output, retaining
 // its prefix and the native priority/cap rules. The canonical player cache is
@@ -27,8 +32,7 @@ struct RecordCandidateBindings {
 // actual target virtual. Its nonzero index resolves the supplied PlayerState.
 // Rings contain at most32 nonnull records.
 void append_target_record_ticks(const client::CommandFrame&, void* target, client::PlayerState&,
-                                std::uint32_t maximum,
-                                const RecordCandidateBindings&,
+                                std::uint32_t maximum, const RecordCandidateBindings&,
                                 std::vector<std::int32_t>& output);
 std::vector<std::int32_t> collect_target_record_ticks(const client::CommandFrame&, void* target,
                                                       client::PlayerState&, std::uint32_t maximum,

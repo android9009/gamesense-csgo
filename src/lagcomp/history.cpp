@@ -1,5 +1,4 @@
 #include "skeet/lagcomp/history.hpp"
-#include "skeet/resolver_runtime/view_jitter.hpp"
 #include "skeet/engine/interface_call.hpp"
 #include <algorithm>
 #include <bit>
@@ -120,10 +119,6 @@ ExtrapolationPlan plan_history_extrapolation(const RecordRing& ring, std::uint32
     ExtrapolationPlan result;
     if (!(options & 1u) || ordinal || ring.count < 2)
         return result;
-    // fix99: по дрожащему взгляду экстраполяция бессмысленна - сторона тела
-    // меняется каждый апдейт, целиться можно только в точную запись.
-    if (resolver_runtime::detect_view_jitter(ring).exact_only())
-        return result;
     const auto& newest = ring.at(0);
     const auto& previous = ring.at(1);
     if (newest.header.flags & 0x200u)
@@ -157,11 +152,6 @@ ExtrapolationPlan plan_history_extrapolation(const RecordRing& ring, std::uint32
     }
     result.ticks = capped_gap(sub(first->header.simulation_tick, second->header.simulation_tick),
                               prediction_limit);
-    // fix118: weapon extrapolation is capped at a single tick - the cheat
-    // no longer predicts poses many ticks into the future on ping spikes
-    // (an extrapolated record now surfaces as a -1 backtrack tick).
-    if (result.ticks > 1)
-        result.ticks = 1;
     return result;
 }
 HistoryTickTiming resolve_history_tick_timing(const HistoryTickTiming& source) noexcept {
@@ -183,26 +173,6 @@ HistoryTickTiming resolve_history_tick_timing(const HistoryTickTiming& source) n
 }
 HistoryTickWindow history_tick_window(const HistoryTickTiming& source) noexcept {
     const auto timing = resolve_history_tick_timing(source);
-    // fix105: pure function of the resolved timing; the same window is
-    // requested several times per tick from identical fields. Single-entry
-    // memo on the exact resolved bit patterns - hits return the identical
-    // window, misses fall through to the original computation.
-    struct TickWindowMemo {
-        std::uint32_t current_time = 0, latency_198 = 0, interpolation = 0, interval = 0;
-        std::int32_t maximum_unlag_ms = 0, tick_d4 = 0, tick_18c = 0;
-        HistoryTickWindow window{0, 0, 0};
-        bool valid = false;
-    };
-    static thread_local TickWindowMemo memo;
-    const std::uint32_t key_current_time = std::bit_cast<std::uint32_t>(timing.current_time);
-    const std::uint32_t key_latency = std::bit_cast<std::uint32_t>(timing.latency_198);
-    const std::uint32_t key_interpolation = std::bit_cast<std::uint32_t>(timing.interpolation);
-    const std::uint32_t key_interval = std::bit_cast<std::uint32_t>(timing.interval);
-    if (memo.valid && memo.current_time == key_current_time && memo.latency_198 == key_latency &&
-        memo.interpolation == key_interpolation && memo.interval == key_interval &&
-        memo.maximum_unlag_ms == timing.maximum_unlag_ms && memo.tick_d4 == timing.tick_d4 &&
-        memo.tick_18c == timing.tick_18c)
-        return memo.window;
     const float maximum = float(timing.maximum_unlag_ms) * 0.001f;
     const float delay = _mm_cvtss_f32(
         _mm_min_ss(_mm_set_ss(timing.latency_198 + timing.interpolation), _mm_set_ss(maximum)));
@@ -211,10 +181,7 @@ HistoryTickWindow history_tick_window(const HistoryTickTiming& source) noexcept 
     const auto last = sub(time_to_tick(centered + 0.2f, timing.interval), 1);
     const auto seconds = _mm_cvtt_ss2si(
         _mm_set_ss(float(add(timing.tick_d4, timing.tick_18c)) * timing.interval - maximum));
-    const HistoryTickWindow window{first, last, time_to_tick(float(seconds), timing.interval)};
-    memo = {key_current_time, key_latency, key_interpolation, key_interval,
-            timing.maximum_unlag_ms, timing.tick_d4, timing.tick_18c, window, true};
-    return window;
+    return {first, last, time_to_tick(float(seconds), timing.interval)};
 }
 std::int32_t mean_history_timing_ticks(const TickTimingSamples& samples) noexcept {
     if (samples.count <= 0)

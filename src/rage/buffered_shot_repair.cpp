@@ -38,38 +38,24 @@ void clear_mask(std::array<std::uint32_t, 2>& mask, std::uint32_t entity) noexce
 }
 void group_completed(PreambleState& state, AcquisitionStorage& storage,
                      BufferedShotRepairScratch& scratch) {
-    // fix133: same two-pass newest-first + safest-fallback grouping as
-    // collect_target_candidates, so a buffered shot whose newest record
-    // fails hitchance falls back to the safest existing record in the
-    // same tick instead of waiting.
     std::array<std::int8_t, 64> groups;
     groups.fill(-1);
     auto& batch = scratch.candidates;
-    for (std::size_t pass = 0; pass != 2; ++pass) {
-        for (std::uint32_t ordinal = 0; ordinal < 80; ++ordinal) {
-            if (!(state.completed[ordinal >> 5] & (1U << (ordinal & 31U))))
+    for (std::uint32_t ordinal = 0; ordinal < 80; ++ordinal) {
+        if (!(state.completed[ordinal >> 5] & (1U << (ordinal & 31U))))
+            continue;
+        auto& candidate = storage.candidates[ordinal];
+        const auto entity = candidate.entity_index & 63U;
+        if (!(state.flags & 1U))
+            state.target_mask[entity >> 5] |= 1U << (entity & 31U);
+        const auto group = groups[entity];
+        if (group == -1) {
+            if (batch.count >= 16 || !scratch.inline_storage)
                 continue;
-            auto& candidate = storage.candidates[ordinal];
-            const auto entity = candidate.entity_index & 63U;
-            if (pass == 0) {
-                if (!(state.flags & 1U))
-                    state.target_mask[entity >> 5] |= 1U << (entity & 31U);
-                if (groups[entity] != -1)
-                    continue;
-                if (batch.count >= 16 || !scratch.inline_storage)
-                    continue;
-                groups[entity] = std::int8_t(batch.count);
-                batch.candidates[batch.count++] = &candidate;
-            } else {
-                if (groups[entity] == -1 || batch.count >= 16 || !scratch.inline_storage)
-                    continue;
-                bool present = false;
-                for (std::size_t slot = 0; slot != batch.count; ++slot)
-                    present |= batch.candidates[slot] == &candidate;
-                if (!present)
-                    batch.candidates[batch.count++] = &candidate;
-            }
-        }
+            groups[entity] = std::int8_t(batch.count);
+            batch.candidates[batch.count++] = &candidate;
+        } else if (candidate.priority > batch.candidates[std::uint32_t(group)]->priority)
+            batch.candidates[std::uint32_t(group)] = &candidate;
     }
 }
 void acquire_repair_target(PreambleState& state, PreambleResult& preamble,

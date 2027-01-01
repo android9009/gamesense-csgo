@@ -14,17 +14,6 @@ void clear_target_bit(std::array<std::uint32_t, 2>& words, std::uint32_t entity)
     const auto index = entity & 63U;
     words[index >> 5] &= ~(1U << (index & 31U));
 }
-// fix84: players without a real pose in their newest record (header-only
-// records from the fix83 focus gate) scan to nothing; probe traces on them
-// are waste. No history at all keeps the probes (extrapolated records are
-// built from live bones and do carry a pose).
-bool record_has_pose(const client::PlayerState& player) noexcept {
-    if (!player.history.count)
-        return true;
-    static const HitboxMatrices zero_matrices{};
-    return std::memcmp(&player.history.at(0).matrices, &zero_matrices,
-                       sizeof(player.history.at(0).matrices)) != 0;
-}
 }
 void acquire_multiple_targets(PreambleState& state, PreambleResult& preamble,
                               AcquisitionStorage& storage, const MultipleTargetBindings& bindings) {
@@ -51,21 +40,19 @@ void acquire_multiple_targets(PreambleState& state, PreambleResult& preamble,
                                             settings, preparation);
         if (!(state.flags & 9U))
             clear_target_bit(state.previous_targets, std::uint32_t(entity));
-        if (record_has_pose(*cached)) {
-            auto body = bindings.body_probe;
-            body.context_flags = state.flags;
-            body.weapon_flags = state.weapon_flags;
-            body.weapon = reinterpret_cast<void*>(std::uintptr_t(frame.weapon_address));
-            probe_body_aim(frame, settings, target, body);
-            const TargetPredictionBindings prediction{body,
-                                                      bindings.prediction.record_selection,
-                                                      bindings.prediction.engine_trace,
-                                                      bindings.prediction.local_maximum_speed,
-                                                      bindings.prediction.scheduler_flags,
-                                                      bindings.prediction.command};
-            refine_acquisition_minimum_damage(frame, target, *cached, settings, prediction,
-                                              bindings.records.bone_runtime);
-        }
+        auto body = bindings.body_probe;
+        body.context_flags = state.flags;
+        body.weapon_flags = state.weapon_flags;
+        body.weapon = reinterpret_cast<void*>(std::uintptr_t(frame.weapon_address));
+        probe_body_aim(frame, settings, target, body);
+        const TargetPredictionBindings prediction{body,
+                                                  bindings.prediction.record_selection,
+                                                  bindings.prediction.engine_trace,
+                                                  bindings.prediction.local_maximum_speed,
+                                                  bindings.prediction.scheduler_flags,
+                                                  bindings.prediction.command};
+        refine_acquisition_minimum_damage(frame, target, *cached, settings, prediction,
+                                          bindings.records.bone_runtime);
         auto ticks = acquisition_target_ticks(frame, target, *cached, settings, preparation,
                                               bindings.record_candidates);
         prepare_and_submit_target_records(state, preamble, storage, target, *cached, ticks.values,

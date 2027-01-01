@@ -57,11 +57,15 @@ std::int32_t variable_integer(const void* variable) noexcept {
                                        std::uint32_t(reinterpret_cast<std::uintptr_t>(variable)));
 }
 std::int32_t prediction_limit(const HistoryAlternativePredictionLimit& bindings) noexcept {
-    // fix118: movement-model extrapolation on the weapon path is capped at
-    // one tick regardless of the configured prediction limit (the cheat
-    // must not predict poses far into the future on ping spikes).
-    (void)bindings;
-    return 1;
+    void* const local = bindings.local_player ? *bindings.local_player : nullptr;
+    if (local) {
+        if (!read<std::uint8_t>(local, bindings.field_bf567619))
+            return *bindings.configured;
+        if (read<std::uint8_t>(local, bindings.field_dda99ab5) &&
+            read<std::int32_t>(local, bindings.field_b7ea8fda) == 1)
+            return 3;
+    }
+    return 7;
 }
 std::int32_t cap(std::int32_t value, std::int32_t limit) noexcept {
     if (limit < 1)
@@ -239,9 +243,6 @@ std::int32_t model_alternative_history_record(client::CommandFrame& context, voi
                 break;
         }
         if (has_cutoff && cutoff > initial_tick && schedule > cutoff && add(schedule, ticks) >= now)
-            break;
-        // fix118: never simulate past a single extrapolated tick.
-        if (sub(motion.tick, initial_tick) >= 1)
             break;
         const Motion batch_start = motion;
         for (std::int32_t i = 0; i < step; i = add(i, 1)) {

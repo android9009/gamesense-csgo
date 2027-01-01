@@ -260,14 +260,24 @@ AcquisitionTargetTicks acquisition_target_ticks(const client::CommandFrame& fram
                                                 AcquisitionTargetSettings& settings,
                                                 const TargetPreparationBindings& b,
                                                 const RecordCandidateBindings& timing) {
-    // fix133: floor of 3 scanned records in every mode - the newest record
-    // is always scanned first and the safest remaining records are
-    // fallbacks in the same tick, so a newest record without a safe point
-    // no longer makes the aimbot wait for the next update.
-    constexpr std::array<std::uint32_t, 5> maximum_records{3, 3, 3, 3, 5}; //43474950
-    const auto maximum = maximum_records[settings.words[0]];
+    const auto maximum = settings.record_limit();
     AcquisitionTargetTicks result;
-    result.values.reserve(maximum); // fix105: bounded by maximum_records
+    const auto predicted = requested_pose_record_tick(frame, target, player, timing);
+    const auto finish = [&]() -> AcquisitionTargetTicks {
+        if (timing.rebuild_pose && player.history.count) {
+            const auto newest = player.history.at(0).header.simulation_tick;
+            std::erase_if(result.values, [&](int tick) { return tick > newest; });
+        }
+        if (result.values.size() > maximum)
+            result.values.resize(maximum);
+        // Only accepted records consume scan slots. Keep the measured forecast first.
+        if (predicted) {
+            result.values.insert(result.values.begin(), *predicted);
+            if (settings.words[0])
+                result.descriptor_flags = 4;
+        }
+        return std::move(result);
+    };
     const auto window = lagcomp::history_tick_window(
         {timing.current_time, field<float>(&frame, 0x198), timing.interpolation, timing.interval,
          timing.maximum_unlag_ms, field<std::int32_t>(&frame, 0xD4),
@@ -284,81 +294,17 @@ AcquisitionTargetTicks acquisition_target_ticks(const client::CommandFrame& fram
     if (settings.words[0]) {
         append_target_record_ticks(frame, target, player, maximum, timing, result.values);
         if (!result.values.empty()) {
-            if (result.values.size() >= 2) {
-                // fix87: сначала самые безопасные рекорды (по ним проще всего
-                // попасть в сейф-пойнт), при равенстве штрафа - свежее.
-                // fix131: порядок по комбинированному скору (сейф +
-                // свежесть), чтобы первым сканировался новейший удобный
-                // рекорд, а не самый старый стабильный из окна.
-                // fix133: newest record always first, the rest by combined
-                // score - if the newest has no safe point the safest
-                // existing record is tried in the same tick instead of
-                // waiting for the next update.
-                // fix105: каждый штраф считается один раз на запись вместо
-                // пересчёта внутри компаратора сортировки; значения те же,
-                // порядок после сортировки идентичен.
-                struct ScoredTick {
-                    std::int32_t tick;
-                    float penalty;
-                };
-                std::array<ScoredTick, 64> scored{};
-                const std::size_t count = result.values.size();
-                if (count <= scored.size()) {
-                    for (std::size_t i = 0; i < count; ++i) {
-                        const auto tick = result.values[i];
-                        float penalty = std::numeric_limits<float>::max();
-                        for (std::uint32_t age = 0; age < player.history.count; ++age)
-                            if (player.history.at(age).header.simulation_tick == tick) {
-                                penalty = record_backtrack_score(player.history, age);
-                                break;
-                            }
-                        scored[i] = {tick, penalty};
-                    }
-                    std::int32_t newest_tick = scored[0].tick;
-                    for (std::size_t i = 1; i < count; ++i)
-                        if (std::uint32_t(scored[i].tick) > std::uint32_t(newest_tick))
-                            newest_tick = scored[i].tick;
-                    std::sort(scored.begin(), scored.begin() + count,
-                              [newest_tick](const ScoredTick& left, const ScoredTick& right) {
-                                  const bool left_newest = left.tick == newest_tick;
-                                  const bool right_newest = right.tick == newest_tick;
-                                  if (left_newest != right_newest)
-                                      return left_newest;
-                                  if (left.penalty != right.penalty)
-                                      return left.penalty < right.penalty;
-                                  return std::uint32_t(left.tick) > std::uint32_t(right.tick);
-                              });
-                    for (std::size_t i = 0; i < count; ++i)
-                        result.values[i] = scored[i].tick;
-                } else {
-                    const auto penalty_of = [&](std::int32_t tick) {
-                        for (std::uint32_t age = 0; age < player.history.count; ++age)
-                            if (player.history.at(age).header.simulation_tick == tick)
-                                return record_backtrack_score(player.history, age);
-                        return std::numeric_limits<float>::max();
-                    };
-                    std::int32_t newest_tick = result.values[0];
-                    for (const auto tick : result.values)
-                        if (std::uint32_t(tick) > std::uint32_t(newest_tick))
-                            newest_tick = tick;
-                    std::sort(result.values.begin(), result.values.end(),
-                              [&](std::int32_t left, std::int32_t right) {
-                                  const bool left_newest = left == newest_tick;
-                                  const bool right_newest = right == newest_tick;
-                                  if (left_newest != right_newest)
-                                      return left_newest;
-                                  const float left_penalty = penalty_of(left);
-                                  const float right_penalty = penalty_of(right);
-                                  if (left_penalty != right_penalty)
-                                      return left_penalty < right_penalty;
-                                  return std::uint32_t(left) > std::uint32_t(right);
-                              });
-                }
-            }
+            if (result.values.size() >= 2)
+                std::qsort(result.values.data(), result.values.size(), sizeof(std::int32_t),
+                           [](const void* left, const void* right) {
+                               return std::bit_cast<std::int32_t>(
+                                   std::uint32_t(*static_cast<const std::int32_t*>(right)) -
+                                   std::uint32_t(*static_cast<const std::int32_t*>(left)));
+                           });
             result.descriptor_flags = 4;
         } else {
             if (!player.history.count)
-                return result;
+                return finish();
             const auto first = window.corrected > window.first ? window.corrected : window.first;
             std::int32_t stop_tick = player.history.at(0).header.simulation_tick;
             for (std::uint32_t n = 0; n < player.history.count; ++n) {
@@ -368,7 +314,7 @@ AcquisitionTargetTicks acquisition_target_ticks(const client::CommandFrame& fram
                     break;
             }
             if (window.last < stop_tick)
-                return result;
+                return finish();
             const auto* layers = field<const std::byte*>(target, b.offsets.animation_layers);
             if (0.00150000001303851604461669921875f > field<float>(layers, 0x178)) {
                 if (target_history_yaw_changed(target, player, b.offsets.animation_state))
@@ -382,48 +328,17 @@ AcquisitionTargetTicks acquisition_target_ticks(const client::CommandFrame& fram
                 const auto difference =
                     std::bit_cast<std::int32_t>(std::uint32_t(tick) - std::uint32_t(receive_tick));
                 if (difference > 2)
-                    return result;
+                    return finish();
             }
             result.values.push_back(clamp_newest(first, window.last));
-            // fix133: same newest-first + safest-fallback policy as the
-            // masked path - add the safest in-window records after the
-            // newest tick so one unusable newest record does not stall
-            // the shot until the next update.
-            while (result.values.size() < maximum) {
-                float best = std::numeric_limits<float>::max();
-                std::int32_t best_tick = 0;
-                bool found = false;
-                for (std::uint32_t age = 0; age < player.history.count; ++age) {
-                    const auto& record = player.history.at(age).header;
-                    const auto tick = record.simulation_tick;
-                    if (tick < first || tick > window.last)
-                        continue;
-                    bool present = false;
-                    for (const auto value : result.values)
-                        present |= value == tick;
-                    if (present)
-                        continue;
-                    const float score = record_backtrack_score(player.history, age);
-                    if (!found || score < best) {
-                        best = score;
-                        best_tick = tick;
-                        found = true;
-                    }
-                }
-                if (!found)
-                    break;
-                result.values.push_back(best_tick);
-            }
         }
     }
     if (result.values.empty()) {
         if ((b.state.flags & 1U) || !player.history.count)
-            return result;
+            return finish();
         result.values.push_back(clamp_newest(window.first, window.last));
     }
-    if (result.values.size() > maximum)
-        result.values.resize(maximum);
-    return result;
+    return finish();
 }
 namespace {
 bool prediction_damage_gate(const client::CommandFrame& frame, const client::PlayerState& player,
@@ -452,17 +367,16 @@ void refine_prediction_record(const client::CommandFrame& frame, void* target,
     if (!query.point_count)
         return;
     const auto target_entity = BallisticEntity(reinterpret_cast<std::uintptr_t>(target));
+    // fix134: the bbox-center probe must use the trace's actual hitgroup
+    // (valid engine hitgroup), not assume the aimed stomach group 3.
+    const auto trace_hitgroup = query.trace.hitgroup;
+    const auto probe_hitgroup =
+        trace_hitgroup >= 1 && trace_hitgroup <= 7 ? trace_hitgroup : 3;
     const auto damage = [&] {
         const auto info = trace.ballistics.entity_info(target_entity);
-        // fix134: the bbox-center probe must use the trace's actual
-        // hitgroup when available instead of always assuming stomach (3);
-        // a leg-first center trace otherwise understates the damage the
-        // refined minimum-damage gate should require.
-        const auto trace_hitgroup = query.trace.hitgroup;
-        const auto hitgroup = trace_hitgroup >= 1 && trace_hitgroup <= 7 ? trace_hitgroup : 3;
         return final_bullet_damage(query.damage, query.armor_ratio,
                                    std::bit_cast<std::int32_t>(query.reserved), query.weapon_id,
-                                   hitgroup, info.armor, info.helmet);
+                                   probe_hitgroup, info.armor, info.helmet);
     };
     const auto health = engine::invoke<std::int32_t>(target, 122);
     const auto present_damage = damage();
